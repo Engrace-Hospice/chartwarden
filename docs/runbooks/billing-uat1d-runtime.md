@@ -97,25 +97,28 @@ tenant state, and its active synthetic provider. The local synthetic wage-index 
 limited to the active fictional billing membership. Synthetic M40 assessment is exposed only through
 the existing isolated Test evidence context for this fictional organization/provider.
 
-Ordinary production boot does not compose either exception. This composition does not create a
-clearinghouse account or payer route, does not turn synthetic evidence into genuine verification,
-and does not enable dispatch. Actual claim assembly through these inputs remains unqualified until
-the tenant route and operational NOE transport are qualified; `dispatchEnabled` stays false.
+Ordinary production boot does not compose either exception. This composition does not turn
+synthetic evidence into genuine verification and does not enable dispatch. The initial UAT1E2
+domain-only state had no qualified transport and was not a READY claim. UAT1F2/G later qualified
+the exact offline Claim.MD contract path using a server-owned synthetic Test account/route and the
+local no-egress interceptor. Synthetic notice response and 999/277CA evidence remain local
+simulation evidence; they are not genuine MAC acceptance, Medicare adjudication, or payment. The
+exact UAT1G source reached M23 READY and completed the intercepted customer journey, but that does
+not qualify the newer continuation source. Dispatch remains disabled outside the explicit offline
+composition.
 
-The operational NOE row remains `DRAFT`. On admission day 0 the actual frozen M23
-`noe_timeliness_5d` rule returns `not_applicable`; this is not an accepted NOE. When an actual claim
-is validated after the five-day window, the normal M23 path must require accepted operational evidence
-or an explicitly isolated synthetic Test-only validation composition. Do not write a simulated
-acknowledgment to operational NOE history.
+The earlier UAT1E2 note that the operational notice was `DRAFT` describes that domain-only point
+in time. In the qualified UAT1F2/G offline scenario, M23 persisted a notice outcome backed by
+explicit synthetic interceptor evidence. Do not convert that result to a genuine operational MAC
+acknowledgment, and do not use it to authorize vendor traffic or production billing.
 
 For the 2026-12-22 fixture read-back, M23's actual RHC calculator evaluated 28 routine-home-care
 days in the days-1–60 tier at 23,633 cents per day (661,724 cents gross). The M23 sequestration
 service applied the effective 2% policy for 648,490 cents net. The labor factor is explicitly
 synthetic and isolated; ordinary M23 wage-index resolution refuses it. These calculations qualify
-the fixture inputs, not a claim or an amount submitted to a payer. Because the 28-day service window
-extends beyond the NOE deadline, UAT1F must use the actual M23 Test notice flow and its intercepted
-response contract before claim validation can be qualified. The in-memory #1407 helper cannot
-replace the persisted `DRAFT` NOE and is not wired into this runtime's ordinary composition.
+the fixture inputs, not an amount submitted to a payer. UAT1F2/G later used the actual M23 Test
+notice flow with its local interceptor; the in-memory #1407 helper did not replace persisted notice
+history. All resulting notice and claim evidence is synthetic and offline only.
 
 `browser` runs only the portable Billing navigation/missing-clearinghouse scenario. It enrolls a
 passkey and establishes a fresh passkey-backed session through the normal application routes. To
@@ -372,3 +375,23 @@ To stop or remove only this task-owned
 runtime, use `bun run billing:uat1d -- down` or the identity-checked `down --purge` command.
 
 The customer-facing steps are also available in the [Billing Test customer walkthrough](../implementation/billing-test-customer-walkthrough.md). It contains no operator credentials; fixture provisioning and cleanup remain operator-only.
+
+## UAT3A customer sandbox boundary
+
+This launcher is a local, task-owned engineering runtime. It is not a hosted customer sandbox and
+does not create a customer hostname, public ingress, invitation, or remote customer account. The
+qualified offline workflow can be offered as an offline demonstration without genuine Claim.MD
+Test access, but only after a release owner approves a separate environment and its access model.
+
+That environment must have a dedicated hostname with approved TLS and authenticated,
+invitation-only ingress; independent PostgreSQL, Redis, protected object storage and encryption
+keys; restricted application/platform roles; no application or worker egress; audit and operational
+monitoring; backup/restore validation; a named support owner; and a reset/additional-fictional-case
+workflow that does not erase existing submission history. Customer accounts must be isolated to the
+fictional tenant, use normal passkey and billing authorization, and see a clear **Offline
+simulation** label. No production or genuine vendor credential belongs in this environment.
+
+UAT3A remains partial until those infrastructure decisions are approved, the dedicated environment
+is deployed under the release process, and invitation-only customer access plus tenant isolation
+are verified. This runbook update does not authorize deployment. The current engineering runtime's
+egress and resource identities are documented above and must not be reused as customer hosting.

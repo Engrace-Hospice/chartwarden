@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 /**
  * Proves the unowned account-wide Claim.MD inbox is invisible to chartwarden_app and
  * serialized by PostgreSQL for competing capture workers. Run only on a private disposable PG:
@@ -208,6 +208,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD response inbox — LIVE Postgres", () => 
       connectionString: await appRoleConnectionString(admin, DB_URL as string),
     });
     const adminDb = createDbClient({ connectionString: DB_URL as string });
+    const outboundX12 = "synthetic-fixture-artifact-not-a-submission";
     try {
       // The real tenant store, on the real NOBYPASSRLS chartwarden_app pool (withOrgContext inside reserve()).
       const evidenceId = await createTenantClaimMdEvidence({ db: appDb.db, cipher })
@@ -236,8 +237,8 @@ describe.skipIf(!DB_URL)("M23 Claim.MD response inbox — LIVE Postgres", () => 
             gs06: "201",
             st02: "0201",
           },
-          payloadSha256: "b".repeat(64),
-          outboundX12: "synthetic-fixture-artifact-not-a-submission",
+          payloadSha256: createHash("sha256").update(outboundX12, "utf8").digest("hex"),
+          outboundX12,
           outboundReference: "tenant-acct-attempt-1",
           reservedAt: new Date(),
         });

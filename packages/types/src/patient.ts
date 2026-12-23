@@ -561,6 +561,14 @@ export interface PatientCoverage {
   readonly effectiveTo: string | null;
 }
 
+/** PHI-minimal identity shown by M23's assembly selector for an active patient with primary Medicare FFS coverage. */
+export interface PatientBillingAssemblySelection {
+  readonly patientId: string;
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly mrn: string;
+}
+
 /**
  * The §3.4 PatientCoverageReader seam — the coverage list the BILLING modules resolve a claim's payer
  * from. M23 (Medicare) and M24 (Medicaid) both need "which coverage does this claim bill, and was it
@@ -572,6 +580,15 @@ export interface PatientCoverage {
  * M5 registers the real impl over the M1 deny-stub at boot.
  */
 export interface PatientCoverageReader {
+  /**
+   * Batch projection used by M23's claim-assembly selector. M5 owns the patient and coverage join;
+   * only active patients whose rank-1 Medicare FFS coverage is in force on `asOf` are returned.
+   */
+  activeMedicareFfsPatientsForOrg(input: {
+    organizationId: string;
+    patientIds: readonly string[];
+    asOf: string;
+  }): Promise<readonly PatientBillingAssemblySelection[]>;
   coveragesForPatient(input: {
     organizationId: string;
     patientId: string;

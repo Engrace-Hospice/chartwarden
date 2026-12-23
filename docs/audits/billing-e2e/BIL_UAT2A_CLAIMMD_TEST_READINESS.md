@@ -162,3 +162,94 @@ No merge, PR closure, issue closure, self-approval, or deployment was performed.
 - Latest CI-tested PR #1415 head: `e73d04899680b5b0fd2bcb467366158813a690f4`. The closeout evidence update is documentation-only. At the latest status check, supported manual `ci.yml` run [51338297312](https://github.com/Engrace-Hospice/chartwarden/actions/runs/51338297312) was queued overall at 2026-12-23 13:07:27 UTC, with two jobs in progress, 158 queued, two completed and no failures reported. No full CI result or pass is claimed.
 - The successful UAT1G browser journey was not repeated: no application source, migration, or runtime-composition change was made in this task. Only a test-double type correction and CI disposable-resource isolation change were scoped.
 - Offline qualification and genuine-vendor readiness remain distinct. This task's genuine request count is zero.
+
+## BIL-UAT2A2 / UAT1R2 refresh (2026-12-23)
+
+The historical November 4–5 genuine Test observations were re-read from the approved repository
+report only. They still establish the behavior of that historical account setup, not a current
+account binding. No current account key was read, no unrelated credential store was searched, no
+Claim.MD request was made, and no vendor message was sent. The current task process had no
+Claim.MD/Stedi credential variable names. The retained UAT1D offline runtime's route check refused
+the expected exact synthetic account, while re-provisioning refused because the fixture clock was
+not fresh. Neither result says whether the historical genuine vendor account remains available.
+
+The CI evidence is separate from vendor readiness. Run 51338297312 targets an older #1415 SHA and
+has failed jobs; it does not qualify a current genuine or offline vendor exchange. The complete
+local UAT1G disposition remains valid for its exact historical source only. This continuation has
+not rerun the full browser submission workflow.
+
+### Minimal current account recovery handoff
+
+Only these current facts remain necessary from the authorized Claim.MD/customer account owner:
+
+1. Confirm whether the historically observed vendor Test account still exists, its Test mode and
+   account owner/admin; no new account request is needed unless the owner says the historical one
+   is unavailable.
+2. Provision its current AccountKey through the approved secret manager and provide only an opaque
+   secret reference plus a server-verified Test-mode/account binding.
+3. Confirm the current institutional 837I payer, billing-provider and submitter route, plus any
+   per-provider enrollment required for the intended transaction.
+4. Confirm, for this account, 81A/NOE and 81B/NOTR Test support and response handling, upload
+   receipt/error behavior, status cursor/poll limits, duplicate/update behavior, and ERA
+   availability. Historical success does not answer whether these settings remain enabled.
+5. Have the responsible human confirm applicable agreement/compliance evidence and approved
+   synthetic identifiers. Do not send credentials in source, PR comments, ordinary email, or logs.
+
+Until those facts are recorded in the approved account configuration and verified by the vendor
+account owner, genuine Test readiness remains `BIL_UAT2A_TEST_READINESS_PARTIAL`; no campaign is
+authorized. The separate offline sandbox may proceed through an approved no-egress customer
+deployment without treating its local synthetic account as genuine.
+
+### Refreshed Track A and sandbox state
+
+PR #1415 remains open/Ready for Review at published head
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, on stacked base
+`74e6cbc8a5fc053a93ff701781f5379ce9f50a40`; requested `fabwebdev` review has not been submitted.
+Run 51338297312 is not green and did not target that head. PR #1406 and #1407 remain open pending
+requested owner reviews; #1409 remains Draft; #1418 remains open while its separate Draft
+correction PR #1419 awaits review. Issues #727, #820, #1075, #1238, #1143, #1145 and #1146 remain
+open because their distinct Stedi, M41 recovery, Medicaid, outbound transport, agreement,
+least-privilege and genuine webhook acceptance criteria are not met by the offline journey.
+
+Track C remains partial: no dedicated customer hostname or hosted sandbox was provisioned. The
+release owner must approve a dedicated offline environment, invitation and ingress model, support
+ownership, data retention/reset, backup/restore, and release window. No merge, closure, deployment,
+vendor message or genuine request was performed.
+
+### New migration integrity
+
+The forward-only local Billing migrations added during this continuation have these SHA-256 values:
+
+| Migration | SHA-256 |
+| --- | --- |
+| `1637_m23_claimmd_evidence_audit_search_path.sql` | `67e8c814ac7a1f5a26ae0158c4e9230d0e64a6fdbf9ae072aa060050466cf715` |
+| `1638_m40_physician_license_audit_search_path.sql` | `7d0264504935ab0f34fdab79fd91ae1259bea5d0a1d9169edd064334567c01ff` |
+| `1639_m40_physician_license_canonical_index.sql` | `4795f6d5474dc00a1a187d4a5905eb6bbc1d25f4ae994268dbbe33bc598cbd6b` |
+
+They were exercised by task-owned disposable PostgreSQL suites. They do not rewrite published
+migrations and were not applied to a protected or deployed database.
+
+### Current continuation verification
+
+- Final-source `bun run billing:uat1d -- up --rebuild` built and started the application composition
+  with isolated PostgreSQL, Redis, RustFS, API, worker, and web components. `verify-domain` passed
+  for the retained fictional fixture. It read one existing claim and zero submissions; this did
+  not assemble a new claim or repeat the customer journey.
+- `verify-transport` refused with `tenant account resolver did not return the exact synthetic
+  Claim.MD Test account`. Re-provisioning refused with `seed-transport requires a fresh fixture
+  clock at the pinned election reference date`. The existing database, Redis, storage, and fixture
+  history were preserved; no route/account authority was bypassed.
+- `NODE_OPTIONS=--max-old-space-size=8192 bun run typecheck` passed. The focused PostgreSQL M23
+  suites passed 150 tests with one existing skip. Changed-file Biome passed with 27 warnings and
+  no errors. Migration numbering and compatibility passed.
+- `bun run arch:fitness` had 55/57 gates pass in the full invocation. The Docling lock gate passed
+  when rerun with task-local pinned `uv 0.9.10`. The remaining failure is `arch:audit-exceptions`
+  for GHSA-r9w7-75q6-r884 in BullMQ's nested `cron-parser` 4.9.0. No audit exception or broad
+  BullMQ major upgrade was introduced.
+- `bun run harness:phi-scan` passed for 14,372 files; the staged PHI scan passed on 32 changed
+  files, staged Gitleaks found no leaks, and `git diff --cached --check` passed.
+- Current-source full browser journey and current-head CI remain unqualified. The GitHub workflow
+  run 51338297312 targets older source `e73d048…`, remains queued overall, and has failures in
+  architecture fitness, full-stack browser workflows, SECURITY DEFINER/FK-index checks, G009, and
+  G026. Local corrections passed the directly affected disposable PostgreSQL cases; this does not
+  convert the old workflow run into a pass.

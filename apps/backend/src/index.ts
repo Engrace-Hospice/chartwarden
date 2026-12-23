@@ -4151,6 +4151,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       db: dbHandle.db,
       env: { ...process.env, PROCESS_ROLE: role },
       cipher: fingerprintCipher,
+      siteReader: buildFoundationSiteReader(),
     });
     if (!capability) throw new Error("offline Claim.MD execution capability could not be composed");
     return capability;
@@ -4634,7 +4635,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   }
   const billingUat1dSyntheticEvidenceAccess =
     dbHandle && billingUat1dSyntheticEvidenceTarget
-      ? createBillingUat1dSyntheticEvidenceAccess(dbHandle.db, billingUat1dSyntheticEvidenceTarget)
+      ? createBillingUat1dSyntheticEvidenceAccess(
+          dbHandle.db,
+          billingUat1dSyntheticEvidenceTarget,
+          (tx, organizationId) =>
+            readTenantAccountIdentityFactsOnTx(tx, organizationId).then((facts) =>
+              facts ? { status: facts.status, activatedAt: facts.activatedAt } : null,
+            ),
+        )
       : undefined;
   if (syntheticBillingTestTarget && !dbHandle) {
     throw new Error(
@@ -9194,6 +9202,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                       // Incl. a transfer-in's sending-hospice span (same election, carries into the count).
                       return rhcPriorStayFacts(episodes);
                     },
+                  },
+                  // The assembly selector composes M6's bounded active-admission identity pages with M5's batched
+                  // billing-safe patient/coverage projection; M23 does not read either owner's tables.
+                  assemblyDirectory: {
+                    listActiveAdmissionPatientPage: (scope, input) =>
+                      getSeam("AdmissionCensusReader").listActiveAdmissionPatientPage(scope, input),
+                    activeMedicareFfsPatientsForOrg: (input) =>
+                      getSeam("PatientCoverageReader").activeMedicareFfsPatientsForOrg(input),
+                    coveragesForPatient: (input) =>
+                      getSeam("PatientCoverageReader").coveragesForPatient(input),
                   },
                 }),
                 writeService: buildM23ApplicationNoticeWriteService(dbHandle.db, {

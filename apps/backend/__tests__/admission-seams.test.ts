@@ -240,6 +240,46 @@ describe("AdmissionCensusReader (§4.7)", () => {
     const reader = createAdmissionCensusReader(store());
     expect(await reader.listActiveAdmissions({ orgId: "org-2" })).toHaveLength(0);
   });
+
+  it("pages active admission identities in stable order and enforces tenant/provider scope", async () => {
+    const second: AdmissionSummary = {
+      ...admission,
+      admissionId: "adm-2",
+      patientId: "pat-2",
+    };
+    const otherProvider: AdmissionSummary = {
+      ...admission,
+      admissionId: "adm-3",
+      patientId: "pat-3",
+      providerEntityId: "prov-2",
+    };
+    const reader = createAdmissionCensusReader(
+      store({ admissions: [otherProvider, second, admission] }),
+    );
+
+    const firstPage = await reader.listActiveAdmissionPatientPage(
+      { orgId: ORG, providerEntityId: "prov-1" },
+      { limit: 1 },
+    );
+    const secondPage = await reader.listActiveAdmissionPatientPage(
+      { orgId: ORG, providerEntityId: "prov-1" },
+      { afterAdmissionId: "adm-1", limit: 1 },
+    );
+    const wrongTenant = await reader.listActiveAdmissionPatientPage(
+      { orgId: "other-org", providerEntityId: "prov-1" },
+      { limit: 100 },
+    );
+
+    expect(firstPage).toEqual({
+      entries: [{ admissionId: "adm-1", patientId: "pat-1" }],
+      nextCursor: "adm-1",
+    });
+    expect(secondPage).toEqual({
+      entries: [{ admissionId: "adm-2", patientId: "pat-2" }],
+      nextCursor: null,
+    });
+    expect(wrongTenant.entries).toEqual([]);
+  });
 });
 
 describe("boot wiring (registerAdmissionSeams)", () => {

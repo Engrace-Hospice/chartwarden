@@ -1,6 +1,6 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 const FIXTURE_ORG_SLUG = "juniper-valley-hospice-uat";
 const FIXTURE_ORG_NAME = "Juniper Valley Hospice UAT";
@@ -84,6 +84,16 @@ export interface BillingUat1dSyntheticEvidenceAccess {
   readonly allowSyntheticM40EvidenceForOrg: (organizationId: string) => Promise<boolean>;
 }
 
+export interface BillingUat1dTenantAccountFacts {
+  readonly status: string;
+  readonly activatedAt: Date | string | null;
+}
+
+type ReadTenantAccountFactsOnTx = (
+  tx: DbClient,
+  organizationId: string,
+) => Promise<BillingUat1dTenantAccountFacts | null>;
+
 /**
  * Rechecks the fictional org/provider through the app-role RLS path on every use. The wage-index
  * exception is limited to an active billing-finance member whose default provider is this exact
@@ -93,6 +103,7 @@ export interface BillingUat1dSyntheticEvidenceAccess {
 export function createBillingUat1dSyntheticEvidenceAccess(
   db: DbClient,
   target: BillingUat1dSyntheticEvidenceTarget,
+  readTenantAccountFactsOnTx: ReadTenantAccountFactsOnTx,
 ): BillingUat1dSyntheticEvidenceAccess {
   async function fixtureProviderIdForOrg(organizationId: string): Promise<string | null> {
     return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
@@ -126,17 +137,7 @@ export function createBillingUat1dSyntheticEvidenceAccess(
           ),
         )
         .limit(1);
-      const [tenant] = await tx
-        .select({ id: schema.tenantAccount.id })
-        .from(schema.tenantAccount)
-        .where(
-          and(
-            eq(schema.tenantAccount.organizationId, organizationId),
-            eq(schema.tenantAccount.status, "active"),
-            isNotNull(schema.tenantAccount.activatedAt),
-          ),
-        )
-        .limit(1);
+      const tenant = await readTenantAccountFactsOnTx(tx as DbClient, organizationId);
       const [provider] = await tx
         .select({ id: schema.providerEntities.id })
         .from(schema.providerEntities)
@@ -149,7 +150,9 @@ export function createBillingUat1dSyntheticEvidenceAccess(
           ),
         )
         .limit(1);
-      return organization && tenant && provider ? provider.id : null;
+      return organization && tenant?.status === "active" && tenant.activatedAt && provider
+        ? provider.id
+        : null;
     });
   }
 

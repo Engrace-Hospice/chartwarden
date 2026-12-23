@@ -30,8 +30,13 @@ import {
 import * as schema from "@chartwarden/db/schema";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { NotFoundError } from "@chartwarden/types";
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
+import type {
+  AdmissionCensusReader,
+  PatientBillingAssemblySelection,
+  PatientCoverageReader,
+} from "@chartwarden/types";
+import { ChartWardenError, NotFoundError } from "@chartwarden/types";
+import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import {
   type ClaimAttentionView,
   type ClaimStayEndFactsPort,
@@ -43,7 +48,6 @@ import { projectHospicePeriods } from "./hospice-periods";
 import { mapNoe, mapNotr } from "./notice-views";
 import type {
   ClaimAcknowledgmentView,
-  ClaimAssemblyPatientView,
   ClaimAssemblyPayerCoverageView,
   ClaimDetailView,
   ClaimLineView,
@@ -99,6 +103,9 @@ export interface M23ReadServicePorts {
    * the carry-over counts the HETS history alone.
    */
   readonly priorStays?: PriorStaysPort;
+  /** Owner-module readers for the assembly selector. Missing wiring fails closed when it is called. */
+  readonly assemblyDirectory?: Pick<AdmissionCensusReader, "listActiveAdmissionPatientPage"> &
+    Pick<PatientCoverageReader, "activeMedicareFfsPatientsForOrg" | "coveragesForPatient">;
 }
 
 /** M6 — a patient's earlier (ended) stays with us, org-explicit. */
@@ -430,6 +437,17 @@ export function buildDrizzleM23ReadService(
       fn,
     );
 
+  const assemblyDirectory = (): NonNullable<M23ReadServicePorts["assemblyDirectory"]> => {
+    if (!ports.assemblyDirectory) {
+      throw new ChartWardenError(
+        "M23_ASSEMBLY_DIRECTORY_UNAVAILABLE",
+        "patient selection is temporarily unavailable",
+        503,
+      );
+    }
+    return ports.assemblyDirectory;
+  };
+
   /** Resolve a claim by id under RLS, enforcing the org match (404 otherwise). */
   const loadClaim = async (
     tx: BillingDb,
@@ -748,120 +766,79 @@ export function buildDrizzleM23ReadService(
       return source as InDoubtSubmissionView;
     },
     async listAssemblyPatients(actor, providerEntityId, search, limit) {
-      const normalizedSearch = search?.trim();
-      const conditions = [
-        eq(schema.admissions.organizationId, actor.organizationId),
-        eq(schema.admissions.providerEntityId, providerEntityId),
-        eq(schema.admissions.status, "active"),
-        eq(schema.patients.organizationId, actor.organizationId),
-        eq(schema.patients.status, "active"),
-        eq(schema.patientPayers.organizationId, actor.organizationId),
-        eq(schema.patientPayers.rank, 1),
-        eq(schema.patientPayers.coverageKind, "medicare_ffs"),
-        sql`${schema.patientPayers.effectiveFrom} <= CURRENT_DATE`,
-        sql`(${schema.patientPayers.effectiveTo} IS NULL OR ${schema.patientPayers.effectiveTo} >= CURRENT_DATE)`,
-      ];
-      if (normalizedSearch) {
-        const pattern = `%${normalizedSearch.replace(/[\\%_]/g, "\\$&")}%`;
-        conditions.push(
-          or(
-            ilike(schema.patients.legalFirstName, pattern),
-            ilike(schema.patients.legalLastName, pattern),
-            ilike(schema.patients.mrn, pattern),
-            ilike(
-              sql`${schema.patients.legalLastName} || ', ' || ${schema.patients.legalFirstName}`,
-              pattern,
-            ),
-          ) as (typeof conditions)[number],
+      const directory = assemblyDirectory();
+      const normalizedSearch = search?.trim().toLocaleLowerCase();
+      const resultLimit = Math.max(1, Math.min(limit ?? 25, 50));
+      const selected = new Map<string, PatientBillingAssemblySelection>();
+      const asOf = now().toISOString().slice(0, 10);
+      const comparePatients = (
+        a: PatientBillingAssemblySelection,
+        b: PatientBillingAssemblySelection,
+      ): number => {
+        const byLastName = a.lastName.localeCompare(b.lastName);
+        if (byLastName !== 0) return byLastName;
+        const byFirstName = a.firstName.localeCompare(b.firstName);
+        return byFirstName !== 0 ? byFirstName : a.patientId.localeCompare(b.patientId);
+      };
+      let afterAdmissionId: string | undefined;
+      do {
+        const page = await directory.listActiveAdmissionPatientPage(
+          { orgId: actor.organizationId, providerEntityId },
+          { afterAdmissionId, limit: 100 },
         );
-      }
-      return read(actor, async (tx) => {
-        const rows = await tx
-          .select({
-            patientId: schema.patients.id,
-            firstName: schema.patients.legalFirstName,
-            lastName: schema.patients.legalLastName,
-            mrn: schema.patients.mrn,
-          })
-          .from(schema.admissions)
-          .innerJoin(
-            schema.patients,
-            and(
-              eq(schema.patients.id, schema.admissions.patientId),
-              eq(schema.patients.organizationId, schema.admissions.organizationId),
-            ),
-          )
-          .innerJoin(
-            schema.patientPayers,
-            and(
-              eq(schema.patientPayers.patientId, schema.patients.id),
-              eq(schema.patientPayers.organizationId, schema.patients.organizationId),
-            ),
-          )
-          .where(and(...conditions))
-          .orderBy(
-            schema.patients.legalLastName,
-            schema.patients.legalFirstName,
-            schema.patients.id,
-          )
-          .limit(Math.max(1, Math.min(limit ?? 25, 50)));
-        const unique = new Map<string, ClaimAssemblyPatientView>();
-        for (const row of rows) unique.set(row.patientId, row);
-        return [...unique.values()];
-      });
+        const patients = await directory.activeMedicareFfsPatientsForOrg({
+          organizationId: actor.organizationId,
+          patientIds: [...new Set(page.entries.map((admission) => admission.patientId))],
+          asOf,
+        });
+        for (const patient of patients) {
+          if (
+            !normalizedSearch ||
+            [
+              patient.firstName,
+              patient.lastName,
+              patient.mrn,
+              `${patient.lastName}, ${patient.firstName}`,
+            ].some((value) => value.toLocaleLowerCase().includes(normalizedSearch))
+          ) {
+            selected.set(patient.patientId, patient);
+          }
+        }
+        const firstPage = [...selected.values()].sort(comparePatients).slice(0, resultLimit);
+        selected.clear();
+        for (const patient of firstPage) selected.set(patient.patientId, patient);
+        afterAdmissionId = page.nextCursor ?? undefined;
+        if (page.nextCursor === null) break;
+      } while (afterAdmissionId !== undefined);
+      return [...selected.values()].sort(comparePatients);
     },
 
     async listAssemblyPatientPayers(actor, providerEntityId, patientId) {
-      return read(actor, async (tx) => {
-        const rows = await tx
-          .select({
-            id: schema.patientPayers.id,
-            coverageKind: schema.patientPayers.coverageKind,
-            rank: schema.patientPayers.rank,
-            effectiveFrom: schema.patientPayers.effectiveFrom,
-            effectiveTo: schema.patientPayers.effectiveTo,
-          })
-          .from(schema.admissions)
-          .innerJoin(
-            schema.patients,
-            and(
-              eq(schema.patients.id, schema.admissions.patientId),
-              eq(schema.patients.organizationId, schema.admissions.organizationId),
-            ),
-          )
-          .innerJoin(
-            schema.patientPayers,
-            and(
-              eq(schema.patientPayers.patientId, schema.patients.id),
-              eq(schema.patientPayers.organizationId, schema.patients.organizationId),
-            ),
-          )
-          .where(
-            and(
-              eq(schema.admissions.organizationId, actor.organizationId),
-              eq(schema.admissions.providerEntityId, providerEntityId),
-              eq(schema.admissions.patientId, patientId),
-              eq(schema.admissions.status, "active"),
-              eq(schema.patients.organizationId, actor.organizationId),
-              eq(schema.patients.status, "active"),
-              eq(schema.patientPayers.organizationId, actor.organizationId),
-            ),
-          )
-          .orderBy(
-            schema.patientPayers.rank,
-            schema.patientPayers.effectiveFrom,
-            schema.patientPayers.id,
-          );
-        return rows.map(
-          (row): ClaimAssemblyPayerCoverageView => ({
-            id: row.id,
-            coverageKind: row.coverageKind,
-            rank: row.rank,
-            effectiveFrom: row.effectiveFrom,
-            effectiveTo: row.effectiveTo,
-          }),
-        );
+      const directory = assemblyDirectory();
+      const admissions = await directory.listActiveAdmissionPatientPage(
+        { orgId: actor.organizationId, providerEntityId },
+        { patientId, limit: 1 },
+      );
+      if (admissions.entries.length === 0) return [];
+      const eligiblePatients = await directory.activeMedicareFfsPatientsForOrg({
+        organizationId: actor.organizationId,
+        patientIds: [patientId],
+        asOf: now().toISOString().slice(0, 10),
       });
+      if (!eligiblePatients.some((patient) => patient.patientId === patientId)) return [];
+      const rows = await directory.coveragesForPatient({
+        organizationId: actor.organizationId,
+        patientId,
+      });
+      return rows.map(
+        (row): ClaimAssemblyPayerCoverageView => ({
+          id: row.id,
+          coverageKind: row.coverageKind,
+          rank: row.rank,
+          effectiveFrom: row.effectiveFrom,
+          effectiveTo: row.effectiveTo,
+        }),
+      );
     },
 
     async listClaims(actor, filter: ClaimListFilter, cursor, limit) {

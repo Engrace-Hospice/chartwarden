@@ -1,7 +1,8 @@
 # Billing Test customer walkthrough
 
 This guide describes the fictional, offline Claim.MD Test journey in an authorized ChartWarden
-Billing UAT environment. It does not describe a genuine vendor submission.
+Billing UAT environment. The qualified runtime is currently an operator-managed local engineering
+environment, not a hosted customer sandbox. This does not describe a genuine vendor submission.
 
 ## Assemble and validate a claim
 

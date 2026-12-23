@@ -156,5 +156,19 @@ export function createAdmissionCensusReader(store: AdmissionReaderStore): Admiss
       const rows: readonly AdmissionSummary[] = await store.activeAdmissions(scope);
       return rows.map(toCensusEntry);
     },
+    async listActiveAdmissionPatientPage(scope, input) {
+      const limit = Math.max(1, Math.min(input.limit ?? 100, 100));
+      const rows = await store.activeAdmissionPatientPage(scope, {
+        afterAdmissionId: input.afterAdmissionId,
+        patientId: input.patientId,
+        limit: limit + 1,
+      });
+      const hasMore = rows.length > limit;
+      const entries = hasMore ? rows.slice(0, limit) : rows;
+      return {
+        entries,
+        nextCursor: hasMore ? (entries.at(-1)?.admissionId ?? null) : null,
+      };
+    },
   };
 }

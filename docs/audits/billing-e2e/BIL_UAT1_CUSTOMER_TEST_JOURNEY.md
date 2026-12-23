@@ -1233,3 +1233,144 @@ prerequisites are in
 
 No genuine vendor, healthcare or claim POST requests were made. No production activation or
 deployment occurred.
+
+## BIL-UAT1R2 / UAT2A2 / UAT3A refreshed status (2026-12-23)
+
+This section supersedes the earlier same-day snapshot of CI run `51338297312`; that snapshot was
+taken while most jobs were still queued. The authorized checkout remained the primary repository,
+on `task/bil-uat1f2-continuation-20261222`, starting at
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`. PR #1415 still points at that published SHA and
+remains open, Ready for Review, based on `task/bil-uat1e2-qualification-20261221` at
+`74e6cbc8a5fc053a93ff701781f5379ce9f50a40`. The six pre-existing stashes were unchanged. The
+scoped source and evidence changes are committed locally in this continuation; they have not been
+published to PR #1415 because the full architecture gate still has the unresolved dependency
+advisory described below.
+
+The historical `BIL_UAT1_CUSTOMER_JOURNEY_QUALIFIED` disposition remains valid for the exact
+application source `6f1709bffde410a2edea94f810e483ce69474752`. The customer journey was not rerun on
+this continuation source because the retained UAT1D fixture had advanced beyond the fixture clock
+required for route provisioning. It must not be represented as a fresh full-journey pass for the
+newer source.
+
+### Track A — integration and CI
+
+The current branch ancestry confirms that #1409 (`3218a409…`), #1406
+(`f1a56cb9…`), and #1407 (`8089b9f0…`) are ancestors of the UAT1E2 base; #1415 descends from that
+base. The Billing stack therefore preserves those patches without copying their commits. #1406 and
+#1407 remain separate main-targeting PRs and still require their requested owner review. #1409
+remains Draft because the qualified #1415 application source is not integrated into an approved
+main-targeting candidate. No PR was merged, retargeted, closed, or self-approved.
+
+The migration chains still conflict at ordinal 1626:
+
+- Billing: `1626_m23_offline_uat_claimmd_route_provenance.sql`.
+- Stedi: `1626_m23_s2q_disposable_stedi_test_role.sql`.
+
+`main` ends at 1624; the UAT1E2, #1415 and Stedi branches continue independently through 1625,
+1636 and 1634 respectively. Published migrations were not rewritten or renumbered. New additive
+Billing migrations 1637–1639 are forward-only. Their local SHA-256 values are recorded in the
+UAT2A readiness report. There is no evidence here that these branch-only migrations have been
+applied or deployed to a protected environment.
+
+Run [51338297312](https://github.com/Engrace-Hospice/chartwarden/actions/runs/51338297312) targets
+the older #1415 SHA `e73d04899680b5b0fd2bcb467366158813a690f4`, not the current published head or
+this continuation. At the refreshed check, it had failures in `build-and-verify`, Critical-workflow
+E2E, SECURITY DEFINER search-path, FK-index coverage, Lifecycle G009 (M11, unrelated), and
+Lifecycle G026 (M23 Claim.MD response suites); additional jobs remained queued or in progress. It
+is not a completed CI pass. The two RLS failures and G026 response fixture failure have focused
+local corrections and disposable PostgreSQL evidence below. This does not convert the old run into
+a pass. The full-stack E2E job did not provide a completed customer journey result.
+
+The API still reports the workflow run itself as `queued` while several jobs have concluded. The
+failed job steps are `Architecture fitness gates (arch:fitness)`, `Chromium browser workflows and
+axe-core WCAG 2A/AA scans (real stack)`, the RLS search-path test, the RLS FK-index test, the M11
+G009 lifecycle group, and the M23 G026 live suite. Check-run summaries did not include a diagnostic
+annotation, so the exact CI runner stderr for the browser step was not available from the status
+metadata. The local PostgreSQL reproduction isolated the concrete M23 inbox test issue to its
+fixture digest and verified the updated test; it does not establish what happened in the older CI
+browser workflow.
+
+This continuation adds owner-reader composition for M23's billing patient selector rather than
+direct M23 joins to M5/M6 records, plus bounded M6 admission paging and M5 coverage projection.
+It corrects the Claim.MD response-inbox test's stale artifact digest and adds forward migrations
+for M23/M40 audit-trigger search paths and the missing M40 canonical-physician FK index. The actual
+final-source UAT1D image build/start succeeded; `verify-domain` read the existing fictional domain
+facts through its supported checks. The account/route verification then refused because the
+retained runtime did not contain the exact synthetic account binding. `seed-transport` refused to
+re-provision because the runtime's pinned fixture clock was no longer fresh. No runtime data was
+reset and no direct database mutation was used to bypass that refusal. A fresh task-owned runtime
+or a separately authorized reset is required for full current-source browser requalification.
+
+The local disposable PostgreSQL runs passed: SECURITY DEFINER search-path 4/4; FK index coverage
+4/4; M23 clearinghouse attempts 22/22; Claim.MD webhook 89 passed / 1 skipped; Claim.MD response
+inbox 5/5 after the digest correction; EDI profile 15/15; and clearinghouse submission 19/19.
+Together, G026's directly affected suites passed 150 tests with one existing skip. These are local
+focused results, not evidence that CI run 513382 passed.
+
+Issue #1418 remains open. Its exact fixture mismatch is reproduced in its issue text; the
+owner-contract correction is separately reviewable in Draft PR #1419 at
+`2ea603d2311393f3197cf80f0414ccd0063bc2c1`. That PR annotates the WardenLens fixture with the
+generated M22 workspace API response type and uses immutable response replacement for updates. It
+is not integrated or approved, so #1418 is not closed and its result is not silently folded into
+the Billing branch.
+
+The repository audit still fails its dependency-exception gate: BullMQ 5.81.6 pins vulnerable
+`cron-parser` 4.9.0 and calls its v4 `parseExpression` API. The patched `cron-parser` 5.10.7 no
+longer exports that API; the current BullMQ 6.9.1 moves to it but its application-facing queue
+changes are not a narrow drop-in correction. No override, audit exception, or broad BullMQ upgrade
+was committed. The dependency owner must plan and qualify the compatible upgrade before the full
+architecture gate can pass.
+
+### Track B — genuine Claim.MD Test account
+
+The account-specific genuine observations dated 2026-11-04/05 remain historical evidence only.
+They record 837I, 81A/NOE and 81B/NOTR behavior for that historical test setup; public generic 837I
+support does not establish current account ownership, current credentials, provider enrollment, or
+current route state. No current vendor key was read, no unrelated personal credential store was
+searched, and no Claim.MD request was made. The current process exposed no Claim.MD or Stedi
+credential variable names. The retained UAT1D transport resolver's exact-account refusal is local
+offline state, not proof about the historical genuine account.
+
+The exact missing customer/vendor inputs and official-contract matrix remain in
+[BIL_UAT2A_CLAIMMD_TEST_READINESS.md](BIL_UAT2A_CLAIMMD_TEST_READINESS.md). In brief, the owner
+must supply current account ownership/mode, a secure Test-only credential reference, approved
+synthetic identifiers, institutional payer/provider/submitter route and enrollment facts, and
+current hospice notice/status/ERA behavior. Genuine Test preflight remains unprovisioned and
+dispatch-disabled. No external test campaign is ready for authorization.
+
+### Track C — customer sandbox
+
+The local UAT1D Compose runtime remains an engineering-only environment. No customer hostname,
+external ingress, invitation, remote access, or hosted sandbox was created or verified. A separate
+offline demo does not depend on genuine Claim.MD qualification, but requires release-owner approval
+and dedicated infrastructure for TLS/authenticated invitation-only access, isolated PostgreSQL,
+Redis and protected storage, independent keys, no application egress, monitoring/audit retention,
+backup/restore, support ownership, and scenario reset/additional-fictional-admission workflows.
+There was no deployment. PR #1409 remains Draft.
+
+### Latest verification and disposition
+
+- `NODE_OPTIONS=--max-old-space-size=8192 bun run typecheck`: passed. This ran the repository
+  build, all TypeScript project batches, all nine test typecheck shards, and the DOM test shard.
+- Focused Billing/live PostgreSQL suites: passed 150 cases with one existing skip as detailed above.
+- `bunx biome check` on 17 changed TypeScript files: passed with zero errors and 27 warning-only
+  diagnostics (mostly existing composition-file import warnings and pre-existing suggestions).
+- `bun run arch:migration-numbering` and `bun run arch:migration-compat`: passed.
+- Full `bun run arch:fitness`: 55 of 57 gates passed. `arch:docling-lock` initially could not find
+  `uv` on PATH; after installing pinned task-local `uv 0.9.10`, the isolated Docling gate passed.
+  The only remaining red gate is `arch:audit-exceptions` for GHSA-r9w7-75q6-r884 through
+  `bullmq@5.81.6 → cron-parser@4.9.0`. No exception or incompatible override was added.
+- `bun run harness:phi-scan`: passed, 14,372 files clean. `bun run harness:phi-scan --staged`
+  passed with 32 changed files clean; `gitleaks protect --staged --no-banner --redact` found no
+  leaks; `git diff --cached --check` passed.
+- The full repository Vitest suite was not run after the pre-PR architecture gate remained red;
+  the directly affected Billing and disposable PostgreSQL suites were run instead.
+
+No current-source full browser journey or final-head GitHub CI pass is claimed. The old workflow
+51338297312 remains queued overall with failed steps on older source `e73d048…`; it is not
+qualification for this continuation.
+
+Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`; Track B remains
+`BIL_UAT2A_TEST_READINESS_PARTIAL`; Track C remains `BIL_UAT3A_CUSTOMER_SANDBOX_PARTIAL`. The
+historical offline journey remains qualified only for its exact recorded source. Genuine vendor
+requests: 0. Genuine healthcare requests: 0. Genuine claim POSTs: 0.

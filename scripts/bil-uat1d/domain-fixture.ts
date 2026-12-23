@@ -61,6 +61,7 @@ import {
   buildM23ReferenceDataAdapter,
   buildM23TerminologyAdapter,
 } from "../../apps/backend/src/modules/23-billing-medicare/services/claim-assembly-seam-adapters";
+import { readTenantAccountIdentityFactsOnTx } from "../../apps/backend/src/modules/34-saas-tenant-platform/onboarding/tenant-account-identity-reader";
 import { buildKeyProvider } from "../../apps/backend/src/modules/34-saas-tenant-platform/seam-registration";
 import { createDbTerminologyStore } from "../../apps/backend/src/modules/38-terminology/terminology-store-db";
 import { createDbMdmStore } from "../../apps/backend/src/modules/40-mdm/mdm-store-db";
@@ -1849,13 +1850,17 @@ async function verifyDomain(): Promise<void> {
       from: fixtureReferenceDate,
       to: diagnosisTo,
     });
-    const syntheticM40ApplicationGate = await createBillingUat1dSyntheticEvidenceAccess(app.db, {
-      project: requiredEnv("CHARTWARDEN_BIL_UAT_PROJECT"),
-      databaseName: requiredEnv("CHARTWARDEN_BIL_UAT_DATABASE_NAME"),
-      // The fixture command runs with the restricted application role and an explicit user actor.
-      // It does not inherit the background worker's userless local-rate allowance.
-      processRole: "api",
-    }).allowSyntheticM40EvidenceForOrg(identity.organizationId);
+    const syntheticM40ApplicationGate = await createBillingUat1dSyntheticEvidenceAccess(
+      app.db,
+      {
+        project: requiredEnv("CHARTWARDEN_BIL_UAT_PROJECT"),
+        databaseName: requiredEnv("CHARTWARDEN_BIL_UAT_DATABASE_NAME"),
+        // The fixture command runs with the restricted application role and an explicit user actor.
+        // It does not inherit the background worker's userless local-rate allowance.
+        processRole: "api",
+      },
+      readTenantAccountIdentityFactsOnTx,
+    ).allowSyntheticM40EvidenceForOrg(identity.organizationId);
     const m23Terminology = await withOrgContext(
       app.db,
       { organizationId: identity.organizationId, userId: identity.billingUserId },

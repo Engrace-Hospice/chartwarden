@@ -1,6 +1,8 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, sql } from "drizzle-orm";
+import type { FoundationSiteReader } from "../../bootstrap/foundation-site-reader";
+import { readTenantAccountIdentityFactsOnTx } from "../34-saas-tenant-platform/onboarding/tenant-account-identity-reader";
 import { tenantClaimMdAccountReference } from "./claimmd-evidence/store";
 import { credentialAccountReference } from "./credential-account-reference";
 import type { ConfigRow } from "./tenant-clearinghouse/config-store";
@@ -127,8 +129,9 @@ export function offlineClearinghouseExecutionFromEnv(input: {
   db: DbClient;
   env: Env;
   cipher: ClearinghouseSecretCipher;
+  siteReader?: Pick<FoundationSiteReader, "activeProviderEntityForBillingIdentity">;
 }): OfflineClearinghouseExecution | null {
-  const { db, env, cipher } = input;
+  const { db, env, cipher, siteReader } = input;
   const requested = env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD;
   const runtimeProject = env.CHARTWARDEN_BIL_UAT_PROJECT?.trim() ?? "";
   const databaseName = env.CHARTWARDEN_BIL_UAT_DATABASE_NAME?.trim() ?? "";
@@ -212,6 +215,7 @@ export function offlineClearinghouseExecutionFromEnv(input: {
     ) {
       return false;
     }
+    if (!siteReader) return false;
     return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
       const [org] = await tx
         .select({
@@ -224,14 +228,7 @@ export function offlineClearinghouseExecutionFromEnv(input: {
           and(eq(schema.organizations.id, organizationId), eq(schema.organizations.slug, ORG_SLUG)),
         )
         .limit(1);
-      const [account] = await tx
-        .select({
-          status: schema.tenantAccount.status,
-          activatedAt: schema.tenantAccount.activatedAt,
-        })
-        .from(schema.tenantAccount)
-        .where(eq(schema.tenantAccount.organizationId, organizationId))
-        .limit(1);
+      const account = await readTenantAccountIdentityFactsOnTx(tx as DbClient, organizationId);
       const [config] = await tx
         .select({
           organizationId: schema.tenantClearinghouseConfig.organizationId,
@@ -250,18 +247,12 @@ export function offlineClearinghouseExecutionFromEnv(input: {
         .from(schema.tenantClearinghouseConfig)
         .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
         .limit(1);
-      const [provider] = await tx
-        .select({ id: schema.providerEntities.id })
-        .from(schema.providerEntities)
-        .where(
-          and(
-            eq(schema.providerEntities.organizationId, organizationId),
-            eq(schema.providerEntities.ccn, PROVIDER_CCN),
-            eq(schema.providerEntities.npi, PROVIDER_NPI),
-            eq(schema.providerEntities.status, "active"),
-          ),
-        )
-        .limit(1);
+      const provider = await siteReader.activeProviderEntityForBillingIdentity(
+        tx as DbClient,
+        organizationId,
+        PROVIDER_NPI,
+        PROVIDER_CCN,
+      );
       if (
         !org ||
         org.slug !== ORG_SLUG ||
