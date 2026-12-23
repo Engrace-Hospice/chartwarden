@@ -203,6 +203,7 @@ per-module build truth is the generated matrix (`bun run status:matrix`).
 | [`implementation/evidence/07-acceptance-report.md`](./implementation/evidence/07-acceptance-report.md) | Workflow 07 engineering acceptance: delivered behavior, exact automated results, security controls, and the remaining clinician/live-DB/rollback release gates. |
 | [`implementation/evidence/07-discipline-plans-current-state.md`](./implementation/evidence/07-discipline-plans-current-state.md) | Workflow 07 WP0 evidence: current UI/API/lifecycle/security inventory, regulatory verification, usability evidence, test results, risks, wireframes, and staged delivery decision. |
 | [`implementation/evidence/07-initial-version-contract-proposal.md`](./implementation/evidence/07-initial-version-contract-proposal.md) | Approved and implemented contract for opening initial and interim discipline-plan versions and the additive server-derived overview action projection. |
+| [`implementation/billing-test-customer-walkthrough.md`](./implementation/billing-test-customer-walkthrough.md) | Customer-facing steps for the isolated offline Billing Test claim journey and the meaning of its synthetic clearinghouse evidence. |
 
 ---
 

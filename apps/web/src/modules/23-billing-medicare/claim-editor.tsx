@@ -130,6 +130,7 @@ interface PayerRoutePreview {
   readonly configuredClearinghouse?: {
     readonly vendor: "claimmd" | "stedi";
     readonly mode?: "test" | "production";
+    readonly offlineExecution?: "synthetic_uat";
   };
   readonly previewVersion: number;
   readonly previewExpiresAt: string | null;
@@ -140,6 +141,7 @@ interface PayerRoutePreview {
   readonly clearinghouse?: {
     readonly vendor: "claimmd" | "stedi";
     readonly mode: "test" | "production";
+    readonly offlineExecution?: "synthetic_uat";
   };
   readonly rendererGaps: readonly { readonly field: string; readonly reason: string }[];
   readonly billingPreview?: {
@@ -172,6 +174,7 @@ interface ClaimPreparationResponse {
     readonly configuredClearinghouse?: {
       readonly vendor: "claimmd" | "stedi";
       readonly mode?: "test" | "production";
+      readonly offlineExecution?: "synthetic_uat";
     };
   };
   readonly previewVersion: number;
@@ -425,6 +428,7 @@ export function ClaimEditor(): JSX.Element {
         ? "Stedi"
         : null;
   const isTestRoute = configuredClearinghouse?.mode === "test";
+  const isOfflineSimulation = configuredClearinghouse?.offlineExecution === "synthetic_uat";
   const validationReady = v?.outcome === "all_pass" || v?.outcome === "ready_for_submission";
   const submissionReadiness =
     claim.state === "ready" && canSubmit && isTestRoute
@@ -590,6 +594,12 @@ export function ClaimEditor(): JSX.Element {
                   Medicare adjudication or payment decision.
                 </p>
               ) : null}
+              {isOfflineSimulation ? (
+                <p role="status" aria-live="polite">
+                  Offline simulation: this submission will use the isolated local interceptor. No
+                  external clearinghouse request will be made.
+                </p>
+              ) : null}
               <p aria-live="polite">
                 Submission readiness: <strong>{submissionReadiness}</strong>
               </p>
@@ -712,13 +722,15 @@ export function ClaimEditor(): JSX.Element {
       <CeremonyModal
         open={ceremony === "submit"}
         title={
-          isTestRoute && clearinghouseName
-            ? `Submit ${clearinghouseName} Test claim`
-            : clearinghouseName
-              ? `Submit claim through ${clearinghouseName}`
-              : routePreview?.status === "verified"
-                ? "Submit claim through Claim.MD"
-                : "Submit claim"
+          isOfflineSimulation && clearinghouseName
+            ? `Review offline ${clearinghouseName} Test simulation`
+            : isTestRoute && clearinghouseName
+              ? `Submit ${clearinghouseName} Test claim`
+              : clearinghouseName
+                ? `Submit claim through ${clearinghouseName}`
+                : routePreview?.status === "verified"
+                  ? "Submit claim through Claim.MD"
+                  : "Submit claim"
         }
         attestation={
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -732,6 +744,12 @@ export function ClaimEditor(): JSX.Element {
                 label="Configured clearinghouse route"
                 value={`${clearinghouseName} · ${routePreview.clearinghouse.mode === "test" ? "Test mode" : "Production mode"}`}
               />
+            ) : null}
+            {isOfflineSimulation ? (
+              <p role="status">
+                Offline simulation only. The request stays inside the isolated UAT runtime and is
+                not sent to Claim.MD or Medicare.
+              </p>
             ) : null}
             <Field label="Active MAC jurisdiction" value={claim.macJurisdiction} mono />
             <Field
@@ -759,17 +777,21 @@ export function ClaimEditor(): JSX.Element {
           </div>
         }
         legalText={
-          isTestRoute && clearinghouseName
-            ? `I reviewed this claim and confirm it should be sent to the configured ${clearinghouseName} Test account for test processing, not for Medicare adjudication or payment.`
-            : "I attest this claim is accurate, supported by the record, and ready for transmission to the MAC."
+          isOfflineSimulation && clearinghouseName
+            ? `I reviewed this claim and confirm it should run through the isolated local ${clearinghouseName} Test simulation. It will not be sent to the vendor or Medicare and is not an adjudication or payment decision.`
+            : isTestRoute && clearinghouseName
+              ? `I reviewed this claim and confirm it should be sent to the configured ${clearinghouseName} Test account for test processing, not for Medicare adjudication or payment.`
+              : "I attest this claim is accurate, supported by the record, and ready for transmission to the MAC."
         }
         signer={{ name: "Billing manager", role: "This session" }}
         commitLabel={
           busy
             ? "Submitting…"
-            : isTestRoute && clearinghouseName
-              ? `Submit to ${clearinghouseName} Test`
-              : "Submit to MAC"
+            : isOfflineSimulation
+              ? "Run offline Test simulation"
+              : isTestRoute && clearinghouseName
+                ? `Submit to ${clearinghouseName} Test`
+                : "Submit to MAC"
         }
         commitDisabled={busy}
         commitBlocked={!canSubmit}

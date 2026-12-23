@@ -110,6 +110,23 @@ export interface ClaimSummaryView {
   readonly latestValidationSummary?: ClaimValidationSummaryView | null;
 }
 
+/** Minimal patient identity shown to a provider-scoped billing user in the assembly wizard. */
+export interface ClaimAssemblyPatientView {
+  readonly patientId: string;
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly mrn: string;
+}
+
+/** Billing-safe coverage facts used by the assembly wizard's early payer check (never includes subscriber id). */
+export interface ClaimAssemblyPayerCoverageView {
+  readonly id: string;
+  readonly coverageKind: string;
+  readonly rank: number;
+  readonly effectiveFrom: string;
+  readonly effectiveTo: string | null;
+}
+
 export interface ClaimPricingView {
   readonly perDiemClass: {
     /** INTERNAL per-diem class code (the stored `per_diem_class_code` column); not a Medicare HIPPS code. */
@@ -281,6 +298,8 @@ export interface ClaimAcknowledgmentView {
   readonly outcomeStatus: string;
   /** X12 status/reason codes only — never PHI/MBI (§8.7). */
   readonly parsedPayload: Json;
+  /** Safe indication that this normalized acknowledgment came from isolated offline UAT. */
+  readonly offlineSimulation: boolean;
   readonly createdAt: string;
 }
 
@@ -667,6 +686,17 @@ export interface MetricsFilter {
  */
 export interface M23ReadRouteService {
   // ── claims ──
+  listAssemblyPatients(
+    actor: M23ReadActor,
+    providerEntityId: string,
+    search: string | undefined,
+    limit: number | undefined,
+  ): Promise<readonly ClaimAssemblyPatientView[]>;
+  listAssemblyPatientPayers(
+    actor: M23ReadActor,
+    providerEntityId: string,
+    patientId: string,
+  ): Promise<readonly ClaimAssemblyPayerCoverageView[]>;
   listClaims(
     actor: M23ReadActor,
     filter: ClaimListFilter,

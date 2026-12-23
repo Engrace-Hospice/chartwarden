@@ -39,6 +39,8 @@ export const claimmdSubmissionEvidence = pgTable(
     serviceFrom: text("service_from"),
     serviceTo: text("service_to"),
     payloadSha256: text("payload_sha256").notNull(),
+    /** Tenant-DEK sealed exact outbound 837I; never projected through ordinary claim APIs. */
+    payloadCiphertext: text("payload_ciphertext"),
     payloadFormat: text("payload_format").notNull().default("x12"),
     outboundReference: text("outbound_reference").notNull(),
     reservedAt: timestamp("reserved_at", { withTimezone: true }).notNull(),

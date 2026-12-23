@@ -6701,6 +6701,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/claims/assembly-patients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active Medicare hospice patients eligible for provider-scoped claim assembly */
+        get: operations["getApiV1BillingClaimsAssemblypatients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/claims/assembly-patients/{patientId}/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read safe payer coverage facts for a provider-scoped billing assembly patient */
+        get: operations["getApiV1BillingClaimsAssemblypatientsByPatientIdCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/claims/in-doubt-submissions": {
         parameters: {
             query?: never;
@@ -52741,6 +52775,74 @@ export interface operations {
                         initialValidationRunId: string;
                         initialValidationOutcome: "all_pass" | "failures_present" | "overrides_required";
                     };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BillingClaimsAssemblypatients: {
+        parameters: {
+            query: {
+                providerEntityId: string;
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            patientId: string;
+                            firstName: string;
+                            lastName: string;
+                            mrn: string;
+                        }[];
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    getApiV1BillingClaimsAssemblypatientsByPatientIdCoverage: {
+        parameters: {
+            query: {
+                providerEntityId: string;
+            };
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        coverageKind: string;
+                        rank: number;
+                        /** Format: date */
+                        effectiveFrom: string;
+                        effectiveTo: string | null;
+                    }[];
                 };
             };
             "4XX": components["responses"]["Error"];

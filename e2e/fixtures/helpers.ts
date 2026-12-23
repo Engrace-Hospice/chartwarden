@@ -82,6 +82,23 @@ export async function signInAs(page: Page, account: DemoAccount): Promise<void> 
  */
 export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount): Promise<void> {
   signedInEmail.set(page.context(), account.email);
+  const savedFile = savedPasskeyPath(account.email);
+  const saved = readSavedPasskey(savedFile);
+  const held = heldPasskeys.get(page.context());
+  if (held?.savedFile === savedFile && saved) {
+    // A fresh Better Auth session in the same browser context can reuse its already registered
+    // virtual authenticator. Chromium permits only one internal authenticator per context.
+    await page.goto("/login");
+    await page.getByRole("button", { name: "Use a passkey" }).click();
+    await page.waitForURL("**/login/organization", { timeout: 20_000 });
+    await saveHeldPasskey(page.context());
+    await declinePasskeyPromptAfter(page, async () => {
+      await page.getByRole("button", { name: new RegExp(DEMO_ORG_NAME) }).click();
+      await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
+    });
+    return;
+  }
+
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable", { enableUI: false });
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -96,8 +113,6 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
     },
   });
 
-  const savedFile = savedPasskeyPath(account.email);
-  const saved = readSavedPasskey(savedFile);
   if (saved) {
     await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: saved });
     heldPasskeys.set(page.context(), { cdp, authenticatorId, savedFile });

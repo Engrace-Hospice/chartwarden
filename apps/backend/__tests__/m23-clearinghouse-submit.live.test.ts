@@ -26,12 +26,13 @@ import {
   repositories,
   visitLinesReportable,
 } from "@chartwarden/billing";
-import { type DbClient, createDbClient } from "@chartwarden/db";
+import { type DbClient, createDbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { createX12835Client } from "@chartwarden/x12-835-client";
 import {
   type AckEvent,
   CONTRACT_OPERATOR_ID,
+  ClaimMdTransport,
   type ClearinghouseContext,
   type ClearinghouseTransport,
   type DirectMacGateway,
@@ -45,6 +46,7 @@ import { registerSeam } from "../src/bootstrap/index";
 import { createOutboxDispatcher } from "../src/bootstrap/outbox-dispatcher";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { fixedValidationSeams } from "../src/modules/23-billing-medicare/__tests__/_validation-seams-fixture";
+import { tenantClaimMdAccountReference } from "../src/modules/23-billing-medicare/claimmd-evidence/store";
 import { createDrizzleAttemptStore } from "../src/modules/23-billing-medicare/clearinghouse-attempt-store";
 import { buildM23ClaimSubmissionReader } from "../src/modules/23-billing-medicare/cost-report-seams";
 import {
@@ -56,6 +58,7 @@ import {
   buildM23RemittanceConsumer,
   buildSubmissionControlNumberReader,
 } from "../src/modules/23-billing-medicare/index";
+import { buildClearinghouseContextPort } from "../src/modules/23-billing-medicare/jobs/clearinghouse-context";
 import {
   type ClaimSubmitJob,
   type ClaimSubmitRetryJob,
@@ -66,6 +69,7 @@ import {
   runClaimSubmitRetry,
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { buildClaimValidationRunner } from "../src/modules/23-billing-medicare/jobs/m23-worker-ports";
+import { buildClaimMdMedicareRoutingService } from "../src/modules/23-billing-medicare/routes/claimmd-medicare-routing-service";
 import { buildClaimAssemblyService } from "../src/modules/23-billing-medicare/services/claim-assembly";
 import { buildClearinghouseAttemptResolutionService } from "../src/modules/23-billing-medicare/services/clearinghouse-attempt-resolution-service";
 import {
@@ -122,6 +126,16 @@ describe.skipIf(!DB_URL)("M23 workers over the clearinghouse transport - LIVE Po
     withBlockingFailure: boolean;
     /** When true, the attempt is a historical one (sent before external patient control numbers): none is stored. */
     historical?: boolean;
+    /** Test-only immutable routing identity installed when the attempt is first persisted. */
+    prepareSubmissionBinding?: (claimId: string) => Promise<{
+      clearinghouseVendor: "claimmd";
+      clearinghouseAccountReference: string;
+      clearinghouseMode: "test";
+      clearinghouseConfigId: string;
+      clearinghouseConfigVersion: number;
+      clearinghouseCredentialFingerprint: string;
+      expectedRouteFingerprint: string;
+    }>;
   }): Promise<{
     claimId: string;
     submissionId: string;
@@ -181,22 +195,52 @@ describe.skipIf(!DB_URL)("M23 workers over the clearinghouse transport - LIVE Po
       );
     }
 
-    const submissionId = (
-      await admin.query(
-        `INSERT INTO claim_submission (organization_id, provider_entity_id, kind, claim_id, claim_control_number,
-         external_patient_control_number, attempt_index, outcome, reviewed_source_fingerprint)
-       VALUES ($1,$2,'claim_837i',$3,$4,$5,$6,'queued',$7) RETURNING id`,
-        [
-          ORG,
-          PE,
-          claimId,
-          ccn,
-          opts.historical ? null : externalPatientControlNumber,
-          opts.attemptIndex,
-          REVIEWED_SOURCE_FINGERPRINT,
-        ],
-      )
-    ).rows[0].id as string;
+    const submissionBinding = await opts.prepareSubmissionBinding?.(claimId as string);
+    const submissionId = submissionBinding
+      ? ((
+          await admin.query(
+            `INSERT INTO claim_submission (
+               organization_id, provider_entity_id, kind, claim_id, claim_control_number,
+               external_patient_control_number, attempt_index, outcome, reviewed_source_fingerprint,
+               clearinghouse_vendor, clearinghouse_account_reference, clearinghouse_mode,
+               clearinghouse_config_id, clearinghouse_config_version, clearinghouse_credential_fingerprint,
+               expected_route_fingerprint)
+             VALUES ($1,$2,'claim_837i',$3,$4,$5,$6,'queued',$7,$8,$9,$10,$11,$12,$13,$14)
+             RETURNING id`,
+            [
+              ORG,
+              PE,
+              claimId,
+              ccn,
+              opts.historical ? null : externalPatientControlNumber,
+              opts.attemptIndex,
+              REVIEWED_SOURCE_FINGERPRINT,
+              submissionBinding.clearinghouseVendor,
+              submissionBinding.clearinghouseAccountReference,
+              submissionBinding.clearinghouseMode,
+              submissionBinding.clearinghouseConfigId,
+              submissionBinding.clearinghouseConfigVersion,
+              submissionBinding.clearinghouseCredentialFingerprint,
+              submissionBinding.expectedRouteFingerprint,
+            ],
+          )
+        ).rows[0].id as string)
+      : ((
+          await admin.query(
+            `INSERT INTO claim_submission (organization_id, provider_entity_id, kind, claim_id, claim_control_number,
+             external_patient_control_number, attempt_index, outcome, reviewed_source_fingerprint)
+           VALUES ($1,$2,'claim_837i',$3,$4,$5,$6,'queued',$7) RETURNING id`,
+            [
+              ORG,
+              PE,
+              claimId,
+              ccn,
+              opts.historical ? null : externalPatientControlNumber,
+              opts.attemptIndex,
+              REVIEWED_SOURCE_FINGERPRINT,
+            ],
+          )
+        ).rows[0].id as string);
 
     return { claimId, submissionId, ccn, externalPatientControlNumber };
   }
@@ -471,6 +515,304 @@ describe.skipIf(!DB_URL)("M23 workers over the clearinghouse transport - LIVE Po
     expect(sub.generated_file_uri).toMatch(/^clearinghouse:in_memory:/);
     const status = await clearinghouse.fetchClaimStatus(CTX, externalPatientControlNumber);
     expect(status).toMatchObject({ ok: true, data: { state: "received" } });
+  });
+
+  it("a persisted route closed at the final worker fence leaves a durable refusal and no upload", async () => {
+    const adapterFetch = vi.fn<typeof fetch>(
+      async () => new Response("synthetic receipt", { status: 200 }),
+    );
+    const claimMdAdapter = new ClaimMdTransport({
+      keys: { test: "synthetic-test-key" },
+      attempts: createDrizzleAttemptStore(handle.db),
+      fetch: adapterFetch,
+    });
+    const membershipId = (
+      await admin.query("SELECT id FROM membership WHERE user_id = $1 AND organization_id = $2", [
+        CONTRACT_OPERATOR_ID,
+        ORG,
+      ])
+    ).rows[0]?.id as string;
+    const configId = randomUUID();
+    const payerId = randomUUID();
+    const routeId = randomUUID();
+    const accountReference = tenantClaimMdAccountReference(ORG);
+
+    // This is a disposable fixture seed: normal RLS-scoped M23 reads and the supported route-close
+    // owner operation are exercised below. No vendor or BAA status is asserted by this fixture.
+    await withOrgContext(handle.db, { organizationId: ORG, userId: CONTRACT_OPERATOR_ID }, (tx) =>
+      tx.insert(schema.tenantClearinghouseConfig).values({
+        id: configId,
+        organizationId: ORG,
+        vendor: "claimmd",
+        mode: "test",
+        status: "draft",
+        secretCipher: "synthetic-test-envelope",
+        secretDekVersion: 1,
+        credentialFingerprint: "c".repeat(64),
+        credentialFingerprintKeyId: "d".repeat(16),
+        setByMembershipId: membershipId,
+        version: 1,
+      }),
+    );
+    await withOrgContext(
+      handle.db,
+      { organizationId: ORG, userId: CONTRACT_OPERATOR_ID },
+      async (tx) => {
+        await tx.insert(schema.medicareProviderRouting).values({
+          organizationId: ORG,
+          providerEntityId: PE,
+          macJurisdiction: "ngs_j6",
+          effectiveFrom: "2025-01-01",
+          provenance: "manual",
+          setByMembershipId: membershipId,
+          setReason: "legacy_review",
+        });
+        await tx.insert(schema.claimmdMedicarePayerRoute).values({
+          id: routeId,
+          organizationId: ORG,
+          providerEntityId: PE,
+          payerId,
+          macJurisdiction: "ngs_j6",
+          accountReference,
+          usage: "test",
+          externalPayerId: "SYNTEST",
+          transactionType: "837i",
+          effectiveFrom: "2025-01-01",
+          status: "active",
+          provenance: "offline_uat_contract",
+          createdByMembershipId: membershipId,
+        });
+        await tx.insert(schema.claimmdMedicarePayerEnrollment).values({
+          organizationId: ORG,
+          providerEntityId: PE,
+          payerId,
+          accountReference,
+          usage: "test",
+          transactionType: "837i",
+          status: "pending",
+          verificationSource: "offline_uat_contract",
+          verificationRef: "offline:route-race:837i",
+          effectiveFrom: "2025-01-01",
+        });
+      },
+    );
+
+    const offlineExecution = {
+      organizationId: ORG,
+      providerEntityId: PE,
+      accountReference,
+      credentialReference: "credential-reference-synthetic",
+      authorizeConfiguration: async (organizationId: string, row: { id: string }) =>
+        organizationId === ORG && row.id === configId,
+      authorizeRoute: async (input: {
+        organizationId: string;
+        providerEntityId: string;
+        accountReference: string;
+        usage: string;
+        transactionType: string;
+        provenance: string;
+      }) =>
+        input.organizationId === ORG &&
+        input.providerEntityId === PE &&
+        input.accountReference === accountReference &&
+        input.usage === "test" &&
+        input.transactionType === "837i" &&
+        input.provenance === "offline_uat_contract",
+      authorizePendingEnrollment: async () => true,
+      allowsTransaction: async () => true,
+    };
+    const actualContexts = buildClearinghouseContextPort({
+      db: handle.db,
+      env: {},
+      binding: { vendor: "claimmd", account: "tenant" },
+      usageFor: async () => "test",
+      offlineExecution: offlineExecution as never,
+      providerNpi: async () => "1234567893",
+      coveragePayerFacts: async () => ({
+        payerId,
+        coverageKind: "medicare_ffs",
+        effectiveFrom: "2025-01-01",
+        effectiveTo: null,
+      }),
+      activeMedicarePayerById: async (_tx, id) =>
+        id === payerId
+          ? {
+              id: payerId,
+              x12PayerId: "SYNTEST",
+              name: "Synthetic Medicare Test Payer",
+              updatedAt: new Date("2025-01-01T00:00:00.000Z"),
+            }
+          : null,
+    });
+    let routeFingerprint: string | undefined;
+    const seeded = await seedReadyClaim({
+      patient: "f1f1f1f1-f1f1-41f1-81f1-f1f1f1f1f1f1",
+      attemptIndex: 0,
+      withBlockingFailure: false,
+      prepareSubmissionBinding: async (claimId) => {
+        const initialContext = await actualContexts.contextFor(ORG, PE, {
+          effectiveDate: "2026-01-01",
+          claimId,
+        });
+        const fingerprint = initialContext.claimMdRouteFingerprint;
+        if (!fingerprint || !/^[a-f0-9]{64}$/.test(fingerprint)) {
+          throw new Error("test fixture did not resolve its route fingerprint");
+        }
+        routeFingerprint = fingerprint;
+        return {
+          clearinghouseVendor: "claimmd",
+          clearinghouseAccountReference: accountReference,
+          clearinghouseMode: "test",
+          clearinghouseConfigId: configId,
+          clearinghouseConfigVersion: 1,
+          clearinghouseCredentialFingerprint: "c".repeat(64),
+          expectedRouteFingerprint: fingerprint,
+        };
+      },
+    });
+    const expectedRouteFingerprint = routeFingerprint;
+    if (!expectedRouteFingerprint) throw new Error("test fixture did not bind its reviewed route");
+
+    let reachedFinalFence!: () => void;
+    const finalFence = new Promise<void>((resolve) => {
+      reachedFinalFence = resolve;
+    });
+    let releaseFinalFence!: () => void;
+    const release = new Promise<void>((resolve) => {
+      releaseFinalFence = resolve;
+    });
+    let outboundX12 = "";
+    const evidence = {
+      accountReference,
+      usage: "test" as const,
+      reserve: async (input: { outboundX12: string }) => {
+        outboundX12 = input.outboundX12;
+        reachedFinalFence();
+        await release;
+        return "synthetic-route-race-evidence";
+      },
+      readOutboundX12: async () => outboundX12,
+      observe: async () => {},
+    };
+    const transport = {
+      binding: {
+        vendor: "claimmd",
+        account: "tenant",
+        accountReference: "credential-reference-synthetic",
+        transport: claimMdAdapter,
+      },
+      contexts: actualContexts,
+      offlineExecution: offlineExecution as never,
+      attempts: createDrizzleAttemptStore(handle.db),
+      tenantClaimMdEvidence: {
+        submission: () => evidence,
+        notice: () => ({}) as never,
+      },
+    } as never;
+    const source = readFileSync(
+      join(
+        __dirname,
+        "..",
+        "..",
+        "..",
+        "packages",
+        "x12-837-client",
+        "src",
+        "clearinghouse",
+        "__fixtures__",
+        "stedi-claim.x12",
+      ),
+      "utf8",
+    );
+    const base = depsFor(claimMdAdapter);
+    const deps: M23WorkerDeps = {
+      ...base,
+      transport,
+      renderClaim: async ({ claimControlNumber }) => ({
+        x12: source.replaceAll("WXHOSP0001", claimControlNumber),
+        sourceFingerprint: REVIEWED_SOURCE_FINGERPRINT,
+      }),
+    };
+    const job: ClaimSubmitJob = {
+      organizationId: ORG,
+      claimId: seeded.claimId,
+      submissionId: seeded.submissionId,
+      claimControlNumber: seeded.ccn,
+      externalPatientControlNumber: seeded.externalPatientControlNumber,
+      attemptIndex: 0,
+      expectedRouteFingerprint,
+      reviewedSourceFingerprint: REVIEWED_SOURCE_FINGERPRINT,
+    };
+
+    const runningWorker = runInOrg((tx) => runClaimSubmit(tx, deps, job));
+    let timeoutHandle: ReturnType<typeof setTimeout>;
+    const routeRaceTimeout = new Promise<"timed-out">((resolve) => {
+      timeoutHandle = setTimeout(() => resolve("timed-out"), 10_000);
+    });
+    const reachedFence = await Promise.race([
+      finalFence.then(() => true),
+      runningWorker.then(() => false),
+      routeRaceTimeout,
+    ]);
+    clearTimeout(timeoutHandle!);
+    if (reachedFence === "timed-out") {
+      throw new Error(
+        "worker did not reach the protected artifact reservation before the final dispatch fence",
+      );
+    }
+    if (!reachedFence) {
+      const early = await submissionRow(seeded.submissionId);
+      throw new Error(
+        `worker ended before the final route fence (${early.outcome}/${early.outcome_reason ?? "no reason"})`,
+      );
+    }
+    const routeService = buildClaimMdMedicareRoutingService(
+      handle.db,
+      { ccnForProviderEntity: async () => "SYN001" },
+      {},
+      async (_tx, id) =>
+        id === payerId
+          ? {
+              id: payerId,
+              x12PayerId: "SYNTEST",
+              name: "Synthetic Medicare Test Payer",
+              updatedAt: new Date("2025-01-01T00:00:00.000Z"),
+            }
+          : null,
+    );
+    await routeService.closeRoute(
+      {
+        organizationId: ORG,
+        userId: CONTRACT_OPERATOR_ID,
+        membershipId,
+        actorKind: "user",
+        roles: ["org_admin"],
+        stepUpRecent: true,
+      } as never,
+      { providerEntityId: PE, routeId, effectiveTo: "2025-12-31" },
+    );
+    releaseFinalFence();
+    await runningWorker;
+
+    expect(adapterFetch).not.toHaveBeenCalled();
+    expect(await submissionRow(seeded.submissionId)).toMatchObject({
+      outcome: "failed_portal",
+      outcome_reason: "CLEARINGHOUSE_AUTHORITY_CHANGED",
+      dispatch_state: "finished",
+      generated_file_uri: null,
+    });
+    const route = (await routeService.list(
+      {
+        organizationId: ORG,
+        userId: CONTRACT_OPERATOR_ID,
+        membershipId,
+        actorKind: "user",
+        roles: ["org_admin"],
+        stepUpRecent: true,
+      } as never,
+      PE,
+    )) as { routes: Array<{ id: string; effectiveTo: string | null }> };
+    expect(route.routes.find((row) => row.id === routeId)?.effectiveTo).toBe("2025-12-31");
   });
 
   /** The REAL loader over a claim row with no lines, no admission and no parties: every gap, no beneficiary read. */

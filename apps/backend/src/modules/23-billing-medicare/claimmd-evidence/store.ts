@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type {
@@ -35,6 +35,8 @@ export interface ClaimMdEvidenceInput {
     readonly chargeCents: number | null;
   }[];
   readonly payloadSha256: string;
+  /** Exact bytes passed to the Claim.MD adapter, sealed before any network call. */
+  readonly outboundX12: string;
   readonly outboundReference: string;
   readonly reservedAt: Date;
 }
@@ -72,6 +74,17 @@ export interface ClaimMdSubmissionEvidencePort {
     readonly usage: "test" | "production";
   } | null>;
   reserve(evidence: ClaimMdEvidenceInput): Promise<string>;
+  readOutboundX12?(input: {
+    readonly evidenceId: string;
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly claimId: string;
+    readonly submissionId: string;
+    readonly attemptKey: string;
+    readonly accountReference: string;
+    readonly usage: "test" | "production";
+    readonly payloadSha256: string;
+  }): Promise<string>;
   observe(input: {
     evidenceId: string;
     organizationId: string;
@@ -126,6 +139,9 @@ export function createClaimMdSubmissionEvidenceStore(input: {
       });
     },
     async reserve(evidence: ClaimMdEvidenceInput): Promise<string> {
+      const digest = createHash("sha256").update(evidence.outboundX12, "utf8").digest("hex");
+      if (digest !== evidence.payloadSha256)
+        throw new Error("CLAIMMD_EVIDENCE_PAYLOAD_DIGEST_CONFLICT");
       const id = randomUUID();
       const sealed = await input.cipher.seal({
         evidenceId: id,
@@ -133,6 +149,13 @@ export function createClaimMdSubmissionEvidenceStore(input: {
         providerEntityId: evidence.providerEntityId,
         attemptKey: evidence.attemptKey,
         tin: evidence.x12Claim.billingTin,
+      });
+      const payloadCiphertext = await input.cipher.sealPayload({
+        evidenceId: id,
+        organizationId: evidence.organizationId,
+        providerEntityId: evidence.providerEntityId,
+        attemptKey: evidence.attemptKey,
+        payload: evidence.outboundX12,
       });
       return withOrgContext(
         input.db,
@@ -224,6 +247,7 @@ export function createClaimMdSubmissionEvidenceStore(input: {
               serviceFrom: evidence.x12Claim.serviceFrom,
               serviceTo: evidence.x12Claim.serviceTo,
               payloadSha256: evidence.payloadSha256,
+              payloadCiphertext,
               payloadFormat: "x12",
               outboundReference: evidence.outboundReference,
               reservedAt: evidence.reservedAt,
@@ -253,6 +277,15 @@ export function createClaimMdSubmissionEvidenceStore(input: {
             attemptKey: existing.attemptKey,
             sealed: existing.billingTinCiphertext,
           });
+          const oldPayload = existing.payloadCiphertext
+            ? await input.cipher.openPayload({
+                evidenceId: existing.id,
+                organizationId: existing.organizationId,
+                providerEntityId: existing.providerEntityId,
+                attemptKey: existing.attemptKey,
+                sealed: existing.payloadCiphertext,
+              })
+            : null;
           if (
             existing.payloadSha256 !== evidence.payloadSha256 ||
             existing.claimId !== evidence.claimId ||
@@ -262,11 +295,61 @@ export function createClaimMdSubmissionEvidenceStore(input: {
             existing.billingNpi !== evidence.x12Claim.billingNpi ||
             existing.payerId !== evidence.x12Claim.payerId ||
             existing.pcn !== evidence.x12Claim.pcn ||
-            oldTin !== evidence.x12Claim.billingTin
+            oldTin !== evidence.x12Claim.billingTin ||
+            oldPayload !== evidence.outboundX12
           )
             throw new Error("CLAIMMD_EVIDENCE_CONFLICT");
           await persistSubmittedLines(existing.id);
           return existing.id;
+        },
+      );
+    },
+    async readOutboundX12(expected: {
+      evidenceId: string;
+      organizationId: string;
+      providerEntityId: string;
+      claimId: string;
+      submissionId: string;
+      attemptKey: string;
+      accountReference: string;
+      usage: "test" | "production";
+      payloadSha256: string;
+    }): Promise<string> {
+      return withOrgContext(
+        input.db,
+        { organizationId: expected.organizationId, userId: "" },
+        async (tx) => {
+          const [row] = await tx
+            .select()
+            .from(E)
+            .where(
+              and(
+                eq(E.id, expected.evidenceId),
+                eq(E.organizationId, expected.organizationId),
+                eq(E.billingModule, "M23"),
+                eq(E.providerEntityId, expected.providerEntityId),
+                eq(E.claimId, expected.claimId),
+                eq(E.submissionId, expected.submissionId),
+                eq(E.attemptKey, expected.attemptKey),
+                eq(E.accountReference, expected.accountReference),
+                eq(E.usage, expected.usage),
+                eq(E.payloadSha256, expected.payloadSha256),
+              ),
+            )
+            .limit(1);
+          if (!row?.payloadCiphertext)
+            throw new Error("CLAIMMD_PROTECTED_OUTBOUND_ARTIFACT_NOT_FOUND");
+          const payload = await input.cipher.openPayload({
+            evidenceId: row.id,
+            organizationId: row.organizationId,
+            providerEntityId: row.providerEntityId,
+            attemptKey: row.attemptKey,
+            sealed: row.payloadCiphertext,
+          });
+          const digest = createHash("sha256").update(payload, "utf8").digest("hex");
+          if (digest !== row.payloadSha256)
+            throw new Error("CLAIMMD_PROTECTED_OUTBOUND_ARTIFACT_DIGEST_INVALID");
+          return payload;
         },
       );
     },

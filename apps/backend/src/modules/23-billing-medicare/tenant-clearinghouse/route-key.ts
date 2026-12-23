@@ -16,7 +16,23 @@ export function buildOrgRouteKeyReader(
     if (row) {
       if (row.status === "active" && row.vendor !== "outside") return row.vendor;
       // Draft stays draft in persisted state. Only the disposable composition can select its EDI profile.
-      if (offlineExecution?.matchesConfiguration(organizationId, row)) return "claimmd";
+      if (
+        offlineExecution?.matchesConfiguration(organizationId, {
+          organizationId: row.organizationId,
+          vendor: row.vendor,
+          mode: row.mode,
+          status: row.status,
+          credentialFingerprint: row.credentialFingerprint,
+          credentialFingerprintKeyId: row.credentialFingerprintKeyId,
+          baaVendor: row.baaVendor,
+          baaEffectiveDate: row.baaEffectiveDate,
+          baaDocumentRef: row.baaDocumentRef,
+          baaVerifiedAt: row.baaVerifiedAt,
+          baaRevokedAt: row.baaRevokedAt,
+          hasSecretCipher: row.secretCipher !== null,
+        })
+      )
+        return "claimmd";
       return null;
     }
     return platformFallback(organizationId)?.vendor ?? null;

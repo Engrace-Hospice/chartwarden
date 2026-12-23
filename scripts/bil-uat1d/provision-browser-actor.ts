@@ -145,19 +145,41 @@ async function main(): Promise<void> {
     );
     await client.query(
       `INSERT INTO membership_role (organization_id,membership_id,role_id,scope,granted_by,expires_at)
-       SELECT organization_id,$1,role_id,scope,granted_by,expires_at
+       SELECT organization_id,$1,role_id,
+              CASE WHEN $5::uuid IS NULL THEN scope
+                   ELSE jsonb_build_object('providerEntityIds', jsonb_build_array($5::text)) END,
+              granted_by,expires_at
        FROM membership_role WHERE membership_id=$2 AND organization_id=$3 AND role_id=$4`,
-      [membershipId, row.source_membership_id, row.organization_id, row.role_id],
+      [
+        membershipId,
+        row.source_membership_id,
+        row.organization_id,
+        row.role_id,
+        typeof providerEntityId === "string" ? providerEntityId : null,
+      ],
     );
     await client.query("COMMIT");
 
+    const priorCredentials = await readFile(CREDENTIALS_PATH, "utf8").catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+      throw error;
+    });
+    // seed-domain stores separately authenticated fictional clinical actors in this task-private
+    // file. Replacing it with the billing-only browser account made later clinical handoff runs
+    // unable to authenticate those actors (and could leave their database password hashes out of
+    // sync with the recoverable fixture credentials). Preserve only account-shaped table rows;
+    // no caller can supply this path outside the verified task-owned runtime above.
+    const preservedCredentialRows = priorCredentials
+      .split(/\r?\n/)
+      .filter((line) => /^\|\s*[^|]+\s*\|\s*`[^`]+`\s*\|\s*`[^`]+`\s*\|/.test(line));
     const credentials = [
-      "# Task-local Billing UAT browser identity",
+      "# Task-local Billing UAT browser identities",
       "",
-      `> Fictional billing-only account for disposable database ${DATABASE_NAME}. Generated for one browser run; never use in another environment.`,
+      `> Fictional accounts for disposable database ${DATABASE_NAME}; never use outside this runtime.`,
       "",
       "| Role | Email | Password | Permissions | Username |",
       "|---|---|---|---|---|",
+      ...preservedCredentialRows,
       `| Billing UAT Operator | \`${email}\` | \`${password}\` | inherited billing_manager only | \`billing.uat.${suffix}\` |`,
       "",
     ].join("\n");

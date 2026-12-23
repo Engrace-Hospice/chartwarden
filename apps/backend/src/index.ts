@@ -8953,12 +8953,21 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                       const [row] = await (tx as DbClient)
                         .select({
                           id: schema.tenantClearinghouseConfig.id,
+                          organizationId: schema.tenantClearinghouseConfig.organizationId,
                           vendor: schema.tenantClearinghouseConfig.vendor,
                           mode: schema.tenantClearinghouseConfig.mode,
                           status: schema.tenantClearinghouseConfig.status,
                           version: schema.tenantClearinghouseConfig.version,
                           credentialFingerprint:
                             schema.tenantClearinghouseConfig.credentialFingerprint,
+                          credentialFingerprintKeyId:
+                            schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+                          baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+                          baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+                          baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+                          baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+                          baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+                          hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
                         })
                         .from(schema.tenantClearinghouseConfig)
                         .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
@@ -8971,6 +8980,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     configSnapshot?.status === "active" &&
                     configSnapshot.vendor === clearinghouseVendor &&
                     configSnapshot.mode !== null;
+                  const tenantConfigIsOfflineAuthorized = Boolean(
+                    configSnapshot &&
+                      clearinghouseVendor === "claimmd" &&
+                      context.usage === "test" &&
+                      configSnapshot.mode === "test" &&
+                      offlineClearinghouseExecution &&
+                      (await offlineClearinghouseExecution.authorizeConfiguration(
+                        organizationId,
+                        configSnapshot,
+                      )),
+                  );
+                  const tenantConfigBindingAuthorized =
+                    tenantConfigIsActive || tenantConfigIsOfflineAuthorized;
                   return withOrgContext(
                     dbHandle.db,
                     { organizationId, userId: actorUserId },
@@ -9008,15 +9030,18 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                             ...(clearinghouseVendor === "claimmd" || clearinghouseVendor === "stedi"
                               ? {
                                   clearinghouseVendor,
-                                  clearinghouseConfigId: tenantConfigIsActive
-                                    ? configSnapshot.id
-                                    : null,
-                                  clearinghouseConfigVersion: tenantConfigIsActive
-                                    ? configSnapshot.version
-                                    : null,
-                                  clearinghouseCredentialFingerprint: tenantConfigIsActive
-                                    ? configSnapshot.credentialFingerprint
-                                    : null,
+                                  clearinghouseConfigId:
+                                    tenantConfigBindingAuthorized && configSnapshot
+                                      ? configSnapshot.id
+                                      : null,
+                                  clearinghouseConfigVersion:
+                                    tenantConfigBindingAuthorized && configSnapshot
+                                      ? configSnapshot.version
+                                      : null,
+                                  clearinghouseCredentialFingerprint:
+                                    tenantConfigBindingAuthorized && configSnapshot
+                                      ? configSnapshot.credentialFingerprint
+                                      : null,
                                 }
                               : {}),
                           }

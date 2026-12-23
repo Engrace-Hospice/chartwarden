@@ -61,6 +61,11 @@ import {
 import type { SensitiveValue } from "../services/sensitive-value";
 import { type M23WriteActor, writeActorOf } from "./actor";
 import {
+  ClaimAssemblyPatientCoverageQuerySchema,
+  ClaimAssemblyPatientCoverageResponseSchema,
+  ClaimAssemblyPatientListResponseSchema,
+  ClaimAssemblyPatientParamsSchema,
+  ClaimAssemblyPatientQuerySchema,
   ClaimIdParamsSchema,
   ClaimListQuerySchema,
   ClaimPatchDraftBodySchema,
@@ -74,6 +79,7 @@ import {
   STEP_UP,
   targetClaimId,
   targetProviderFromBody,
+  targetProviderFromQuery,
 } from "./guards";
 import type { ClaimLineView, M23ReadRouteService } from "./read-service";
 import type {
@@ -241,6 +247,7 @@ export function resolveClaimProviderScope(request: FastifyRequest): readonly str
 
 const ASSEMBLE = P("billing.claim.assemble");
 const ASSEMBLE_ABAC = PROVIDER_SCOPE("billing.claim.assemble", targetProviderFromBody);
+const ASSEMBLE_LOOKUP_ABAC = PROVIDER_SCOPE("billing.claim.assemble", targetProviderFromQuery);
 const UPDATE = P("billing.claim.update_draft");
 const UPDATE_ABAC = CLAIM_CASELOAD("billing.claim.update_draft");
 const DELETE = P("billing.claim.delete_draft");
@@ -353,6 +360,57 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         q.cursor,
         q.limit,
       );
+    },
+  );
+
+  // Billing assembly has its own provider-scoped patient lookup. M5's ordinary patient census is
+  // intentionally care-team scoped and must not be widened for billing users.
+  app.get(
+    "/api/v1/billing/claims/assembly-patients",
+    {
+      preHandler: [ASSEMBLE, ASSEMBLE_LOOKUP_ABAC],
+      schema: {
+        querystring: ClaimAssemblyPatientQuerySchema,
+        response: { 200: ClaimAssemblyPatientListResponseSchema },
+      },
+      config: { auditRead: { resourceKind: "patient", list: true } },
+    },
+    async (request) => {
+      const actor = actorOf(request);
+      const query = parse(ClaimAssemblyPatientQuerySchema, request.query);
+      return {
+        items: await readService.listAssemblyPatients(
+          actor,
+          query.providerEntityId,
+          query.q,
+          query.limit,
+        ),
+      };
+    },
+  );
+
+  app.get(
+    "/api/v1/billing/claims/assembly-patients/:patientId/coverage",
+    {
+      preHandler: [ASSEMBLE, ASSEMBLE_LOOKUP_ABAC],
+      schema: {
+        params: ClaimAssemblyPatientParamsSchema,
+        querystring: ClaimAssemblyPatientCoverageQuerySchema,
+        response: { 200: ClaimAssemblyPatientCoverageResponseSchema },
+      },
+      config: {
+        auditRead: {
+          resourceKind: "patient_payer",
+          patientIdParam: "patientId",
+          list: true,
+        },
+      },
+    },
+    async (request) => {
+      const actor = actorOf(request);
+      const params = parse(ClaimAssemblyPatientParamsSchema, request.params);
+      const query = parse(ClaimAssemblyPatientCoverageQuerySchema, request.query);
+      return readService.listAssemblyPatientPayers(actor, query.providerEntityId, params.patientId);
     },
   );
 
@@ -588,7 +646,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
           claimId: id,
           providerEntityId: claim.providerEntityId,
         });
-        if (!result || result.status !== "rendered") {
+        if (result?.status !== "rendered") {
           const gaps = result?.gaps ?? [];
           throw new ChartWardenError(
             "SYNTHETIC_837I_PREVIEW_BLOCKED",

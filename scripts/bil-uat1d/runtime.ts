@@ -89,6 +89,15 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
+function latestBillingUatOperatorEmail(credentials: string): string | undefined {
+  // The isolated fixture keeps the clinical actor passwords alongside successive billing-only
+  // passkey users. Each browser phase provisions a fresh billing actor; selecting the first table
+  // row can pick the base seed account (which has no provider binding) and then correctly fail an
+  // M23 object-level provider ABAC check. The newest appended row is the actor just created for
+  // this phase and is bound to the exact provider loaded from the private domain identity.
+  return [...credentials.matchAll(/\| Billing UAT Operator \| `([^`]+)` \|/g)].at(-1)?.[1];
+}
+
 function run(
   command: string,
   args: string[],
@@ -164,6 +173,59 @@ async function privateDirectoryReady(): Promise<void> {
     fail("private runtime directory is not owner-only");
 }
 
+function interceptorStateDirectory(suffix: string): string {
+  return join(PRIVATE_DIR, `interceptor-${suffix}`);
+}
+
+async function ensureInterceptorStateDirectory(path: string): Promise<void> {
+  if (!path.startsWith(`${PRIVATE_DIR}/`)) {
+    fail("interceptor state must remain inside the private task runtime directory");
+  }
+  try {
+    await mkdir(path, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  const info = await lstat(path).catch(() => null);
+  const currentUid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  if (
+    !info?.isDirectory() ||
+    info.isSymbolicLink() ||
+    (info.mode & 0o077) !== 0 ||
+    (currentUid !== undefined && info.uid !== currentUid)
+  ) {
+    fail("task-private interceptor state directory failed its ownership or permission check");
+  }
+}
+
+async function removeInterceptorStateDirectory(state: RuntimeState): Promise<void> {
+  const expected = interceptorStateDirectory(state.suffix);
+  const env = parseEnv(await readFile(state.envFile, "utf8"));
+  if (env.CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR !== expected) {
+    fail("refusing to remove an interceptor state directory with an unrecognized identity");
+  }
+  const info = await lstat(expected).catch(() => null);
+  if (!info) return;
+  if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) {
+    fail("refusing to remove an unrecognized interceptor state path");
+  }
+  for (const name of await readdir(expected)) {
+    if (
+      name !== "claimmd-interceptor-state.json" &&
+      !/^claimmd-interceptor-state\.json\.[a-f0-9]{16}\.tmp$/.test(name)
+    ) {
+      fail("refusing to remove an interceptor state directory containing an unknown file");
+    }
+    const entry = join(expected, name);
+    const entryInfo = await lstat(entry);
+    if (!entryInfo.isFile() || entryInfo.isSymbolicLink() || (entryInfo.mode & 0o077) !== 0) {
+      fail("refusing to remove an unsafe interceptor state file");
+    }
+    await rm(entry);
+  }
+  await rmdir(expected);
+}
+
 async function allocatePort(used: Set<number>): Promise<number> {
   while (true) {
     const server = createServer();
@@ -226,6 +288,7 @@ async function initializeState(): Promise<RuntimeState> {
       process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE?.trim() || "2026-10-01",
     CHARTWARDEN_BIL_UAT_OPERATION_DATE:
       process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE?.trim() || "2026-10-01",
+    CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR: interceptorStateDirectory(suffix),
     CHARTWARDEN_BIL_UAT_ORG_ID: "",
     CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: "0",
     CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: `biluat1f:${suffix}:${randomBytes(32).toString("hex")}`,
@@ -266,6 +329,7 @@ async function initializeState(): Promise<RuntimeState> {
     DATABASE_ADMIN_URL: `postgres://postgres:${adminPassword}@127.0.0.1:${ports.postgres}/${database}`,
     BETTER_AUTH_URL: `http://127.0.0.1:${ports.api}`,
   };
+  await ensureInterceptorStateDirectory(interceptorStateDirectory(suffix));
   const envFile = join(PRIVATE_DIR, "compose.env");
   const state: RuntimeState = {
     format: 1,
@@ -310,6 +374,18 @@ async function loadState(): Promise<RuntimeState> {
   }
   const env = parseEnv(await readFile(parsed.envFile, "utf8"));
   let envUpdated = false;
+  const expectedInterceptorStateDirectory = interceptorStateDirectory(parsed.suffix);
+  if (
+    env.CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR &&
+    env.CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR !== expectedInterceptorStateDirectory
+  ) {
+    fail("interceptor state directory does not match the task-owned runtime identity");
+  }
+  await ensureInterceptorStateDirectory(expectedInterceptorStateDirectory);
+  if (!env.CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR) {
+    env.CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR = expectedInterceptorStateDirectory;
+    envUpdated = true;
+  }
   const cacheScope = await bunDependencyCacheScope();
   if (env.CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE !== cacheScope) {
     env.CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE = cacheScope;
@@ -403,7 +479,12 @@ async function removePrivateBrowserArtifacts(state: RuntimeState): Promise<void>
     for (const name of await readdir(passkeyDirectory)) {
       const recognizedVirtualPasskey = /^virtual-passkey-[A-Za-z0-9%._-]+\.json$/.test(name);
       const recognizedSanitizedUatEvidence = /^uat1f2-(?:noe-)?evidence\.json$/.test(name);
-      if (!recognizedVirtualPasskey && !recognizedSanitizedUatEvidence) {
+      const recognizedCustomerJourneyEvidence = name === "uat1g-evidence.json";
+      if (
+        !recognizedVirtualPasskey &&
+        !recognizedSanitizedUatEvidence &&
+        !recognizedCustomerJourneyEvidence
+      ) {
         fail("refusing to remove an unknown file from the Playwright credential directory");
       }
       const path = join(passkeyDirectory, name);
@@ -574,6 +655,28 @@ async function verifyOwnedResources(state: RuntimeState, allowMissing = true): P
       const values = JSON.parse(containerEnv.stdout) as string[];
       if (!values.includes(`POSTGRES_DB=${state.database}`))
         fail("running PostgreSQL database identity differs from the task reservation");
+    }
+    if (service === "claimmd-interceptor") {
+      const mountsResult = run("docker", ["inspect", "--format", "{{json .Mounts}}", id]);
+      if (mountsResult.status !== 0) fail("could not verify interceptor state containment");
+      const mounts = JSON.parse(mountsResult.stdout) as Array<{
+        Type?: string;
+        Source?: string;
+        Destination?: string;
+        RW?: boolean;
+      }>;
+      const expectedStateDirectory = interceptorStateDirectory(state.suffix);
+      if (
+        !mounts.some(
+          (mount) =>
+            mount.Type === "bind" &&
+            mount.Source === expectedStateDirectory &&
+            mount.Destination === "/task-state" &&
+            mount.RW === true,
+        )
+      ) {
+        fail("interceptor state is not mounted from its exact private task-owned directory");
+      }
     }
     const networksResult = run("docker", [
       "inspect",
@@ -1339,6 +1442,35 @@ async function waitHealthy(state: RuntimeState): Promise<void> {
   fail(`runtime did not become healthy within 120 seconds: ${lastProblem}`);
 }
 
+async function waitHealthyWithWorkerRecovery(state: RuntimeState): Promise<void> {
+  try {
+    await waitHealthy(state);
+    return;
+  } catch (initialError) {
+    const result = dockerCompose(state, ["ps", "--all", "--format", "json"]);
+    const rows = result
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { Service?: string; State?: string; ExitCode?: number });
+    const worker = rows.find((row) => row.Service === "worker");
+    const requiredServices = ["api", "web", "claimmd-interceptor"];
+    if (
+      worker?.State !== "exited" ||
+      worker.ExitCode !== 1 ||
+      requiredServices.some(
+        (service) => rows.find((row) => row.Service === service)?.State !== "running",
+      )
+    ) {
+      throw initialError;
+    }
+    console.warn(
+      "The task-owned worker exited during an application reconfiguration; restarting that worker once and rechecking readiness.",
+    );
+    dockerCompose(state, ["up", "-d", "--no-deps", "worker"], true);
+    await waitHealthy(state);
+  }
+}
+
 async function verifyRuntime(
   state: RuntimeState,
   requireBrowserEvidence: boolean,
@@ -1657,12 +1789,14 @@ async function advanceOfflineClock(targetDate: string): Promise<void> {
       'const r=await fetch("http://claimmd-interceptor:4017/__health");if(!r.ok)throw new Error("interceptor health unavailable");const x=await r.json();console.log(JSON.stringify(x.transactionCounts));',
     ]);
     const counts = JSON.parse(observed) as Record<string, unknown>;
-    if (
-      Number(counts.upload) !== 0 ||
-      Number(counts.noeReceipts) !== 0 ||
-      Number(counts.rejected) !== 0
-    ) {
-      fail("offline clock cannot change after a transport upload or refused request");
+    const uploadCount = Number(counts.upload ?? 0);
+    const noticeUploadCount = Number(counts.noeReceipts ?? 0);
+    const claimUploadCount = Number(counts.institutional837iReceipts ?? 0);
+    const rejectedCount = Number(counts.rejected ?? 0);
+    if (uploadCount !== noticeUploadCount || claimUploadCount !== 0 || rejectedCount !== 0) {
+      fail(
+        "offline clock may advance only after successful NOE-only uploads; institutional, refused, or unclassified transport is not allowed",
+      );
     }
   }
   const content = parseEnv(await readFile(state.envFile, "utf8"));
@@ -1688,7 +1822,7 @@ async function advanceOfflineClock(targetDate: string): Promise<void> {
     ],
     true,
   );
-  await waitHealthy(state);
+  await waitHealthyWithWorkerRecovery(state);
   await verifyRuntime(state, false);
   console.log(`Isolated offline clock advanced to ${targetDate}.`);
 }
@@ -1708,7 +1842,7 @@ async function launchBrowserJourney(state: RuntimeState): Promise<Record<string,
     DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
   });
   const browserCredentials = await readFile(state.credentialsFile, "utf8");
-  const browserEmail = browserCredentials.match(/\| Billing UAT Operator \| `([^`]+)` \|/)?.[1];
+  const browserEmail = latestBillingUatOperatorEmail(browserCredentials);
   if (!browserEmail)
     fail("new browser actor credentials were not safely written to the private fixture file");
   const browserPath = process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH?.trim();
@@ -1766,8 +1900,26 @@ async function completeDomainJourney(state: RuntimeState): Promise<void> {
   }
   const env = await envFor(state);
   await verifyDatabase(state, env);
+  const domainIdentity = JSON.parse(await readFile(domainFile, "utf8")) as {
+    organizationId?: unknown;
+  };
+  // M6 records the election addendum's effective date from its server-composed clock. The
+  // clinical workflow must therefore run only after `seed-transport` has bound the API to this
+  // exact fixture's isolated operation clock. Running it earlier would use wall time and leave
+  // durable clinical facts that contradict the pinned election date; never repair those facts
+  // with direct SQL or an operator-supplied timestamp.
+  if (
+    env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD !== "1" ||
+    typeof domainIdentity.organizationId !== "string" ||
+    env.CHARTWARDEN_BIL_UAT_ORG_ID !== domainIdentity.organizationId ||
+    env.CHARTWARDEN_BIL_UAT_OPERATION_DATE !== env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE
+  ) {
+    fail(
+      "clinical preparation requires the task-bound offline clock; run `seed-transport` after `seed-domain`, then retry against a fresh fixture",
+    );
+  }
   const privateCredentials = await readFile(state.credentialsFile, "utf8");
-  const billingEmail = privateCredentials.match(/\| Billing UAT Operator \| `([^`]+)` \|/)?.[1];
+  const billingEmail = latestBillingUatOperatorEmail(privateCredentials);
   if (!billingEmail) fail("task-local billing-only browser credentials are unavailable");
   const browserPath = process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH?.trim();
   let resolvedBrowserPath: string | undefined;
@@ -1811,7 +1963,10 @@ async function completeDomainJourney(state: RuntimeState): Promise<void> {
   await runDomainFixture(state, "verify-domain");
 }
 
-async function launchNoeClaimQualification(state: RuntimeState): Promise<Record<string, unknown>> {
+async function launchNoeClaimQualification(
+  state: RuntimeState,
+  includeClaimPhase = true,
+): Promise<Record<string, unknown>> {
   await verifyOwnedResources(state, false);
   const env = await envFor(state);
   await verifyDatabase(state, env);
@@ -1875,7 +2030,7 @@ async function launchNoeClaimQualification(state: RuntimeState): Promise<Record<
       DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
     });
     const credentials = await readFile(state.credentialsFile, "utf8");
-    const billingEmail = credentials.match(/\| Billing UAT Operator \| `([^`]+)` \|/)?.[1];
+    const billingEmail = latestBillingUatOperatorEmail(credentials);
     if (!billingEmail)
       fail("task-local Billing UAT browser actor credentials were not provisioned");
     const result = run(
@@ -1990,6 +2145,36 @@ async function launchNoeClaimQualification(state: RuntimeState): Promise<Record<
   ) {
     fail("NOE adapter HTTP count did not match the durable notice state transition");
   }
+  if (!includeClaimPhase) {
+    const privateNoticeEvidenceStat = await lstat(evidencePaths.notice).catch(() => null);
+    if (
+      !privateNoticeEvidenceStat?.isFile() ||
+      privateNoticeEvidenceStat.isSymbolicLink() ||
+      (privateNoticeEvidenceStat.mode & 0o077) !== 0
+    ) {
+      fail("sanitized NOE-only evidence was not written to task-private storage");
+    }
+    const counts = afterNoticeCounts;
+    if (
+      Number(counts.upload ?? 0) !== Number(counts.noeReceipts ?? 0) ||
+      Number(counts.institutional837iReceipts ?? 0) !== 0
+    ) {
+      fail("the pre-claim clinical phase must contain only its authorized NOE upload");
+    }
+    return {
+      phase: "NOE-only prerequisite",
+      finalState: "ack_accepted",
+      syntheticAcknowledgments: 2,
+      protectedNoticeEvidence: "persisted and read back by the browser phase",
+      interceptedReadOnlyRequests:
+        Number(counts.eligdata ?? 0) +
+        Number(counts.response ?? 0) +
+        Number(counts.uploadlist ?? 0),
+      interceptedOperationalNoeRequests: Number(counts.noeReceipts ?? 0),
+      interceptedInstitutional837iRequests: Number(counts.institutional837iReceipts ?? 0),
+      persistedClaimCount: 0,
+    };
+  }
   await waitForAnonymousAuthWindow();
   await launchPhase("claim");
   const beforeRestart = readInterceptor();
@@ -2037,6 +2222,262 @@ async function launchNoeClaimQualification(state: RuntimeState): Promise<Record<
     ackPullQueueExecutions: 2,
     freshAuthenticatedReadback: "passed",
     apiWorkerRestart: "passed",
+  };
+}
+
+async function launchCustomerClaimQualification(
+  state: RuntimeState,
+): Promise<Record<string, unknown>> {
+  await verifyOwnedResources(state, false);
+  let env = await envFor(state);
+  await verifyDatabase(state, env);
+  const domainFile = `${state.credentialsFile}.domain.json`;
+  const domainStat = await lstat(domainFile).catch(() => null);
+  if (!domainStat?.isFile() || domainStat.isSymbolicLink() || (domainStat.mode & 0o077) !== 0) {
+    fail("run the supported domain fixture before customer claim qualification");
+  }
+  const domain = JSON.parse(await readFile(domainFile, "utf8")) as {
+    organizationId?: unknown;
+    referenceDate?: unknown;
+  };
+  if (
+    typeof domain.organizationId !== "string" ||
+    domain.organizationId !== env.CHARTWARDEN_BIL_UAT_ORG_ID ||
+    typeof domain.referenceDate !== "string" ||
+    env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD !== "1"
+  ) {
+    fail("domain fixture and offline transport are not bound to this task-owned runtime");
+  }
+  const serviceFrom = domain.referenceDate;
+  const referenceMs = Date.parse(`${serviceFrom}T00:00:00.000Z`);
+  const serviceTo = new Date(referenceMs + 27 * 86_400_000).toISOString().slice(0, 10);
+  const operationDate = new Date(referenceMs + 28 * 86_400_000).toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!Number.isFinite(referenceMs) || operationDate > today) {
+    fail("completed RHC service period cannot yet be qualified against the server date");
+  }
+  const timelyNoeDate = new Date(referenceMs + 5 * 86_400_000).toISOString().slice(0, 10);
+  if ((env.CHARTWARDEN_BIL_UAT_OPERATION_DATE ?? "") < timelyNoeDate) {
+    await advanceOfflineClock(timelyNoeDate);
+    env = await envFor(state);
+  }
+
+  const before = dockerCompose(state, [
+    "exec",
+    "-T",
+    "api",
+    "bun",
+    "-e",
+    'const r=await fetch("http://claimmd-interceptor:4017/__health");if(!r.ok)throw new Error("interceptor health unavailable");console.log(JSON.stringify(await r.json()));',
+  ]);
+  const beforeHealth = JSON.parse(before) as {
+    status?: unknown;
+    transactionCounts?: Record<string, unknown>;
+  };
+  const beforeCounts = beforeHealth.transactionCounts ?? {};
+  if (
+    beforeHealth.status !== "ready" ||
+    Number(beforeCounts.upload ?? 0) !== Number(beforeCounts.noeReceipts ?? 0) ||
+    Number(beforeCounts.institutional837iReceipts ?? 0) !== 0 ||
+    Number(beforeCounts.rejected ?? 0) !== 0
+  ) {
+    fail("customer claim qualification requires a clean intercepted-transport history");
+  }
+
+  // This runs the already-qualified supported NOE browser/API workflow and canonical M23 worker,
+  // but deliberately ends before any institutional claim exists.
+  await launchNoeClaimQualification(state, false);
+  env = await envFor(state);
+  if (env.CHARTWARDEN_BIL_UAT_OPERATION_DATE !== operationDate) {
+    await advanceOfflineClock(operationDate);
+    env = await envFor(state);
+  }
+
+  const beforeClaimHealth = JSON.parse(
+    dockerCompose(state, [
+      "exec",
+      "-T",
+      "api",
+      "bun",
+      "-e",
+      'const r=await fetch("http://claimmd-interceptor:4017/__health");if(!r.ok)throw new Error("interceptor health unavailable");const x=await r.json();console.log(JSON.stringify({status:x.status,transactionCounts:x.transactionCounts}));',
+    ]),
+  ) as { status?: unknown; transactionCounts?: Record<string, unknown> };
+  const beforeClaimCounts = beforeClaimHealth.transactionCounts ?? {};
+  if (
+    beforeClaimHealth.status !== "ready" ||
+    Number(beforeClaimCounts.upload ?? 0) !== Number(beforeClaimCounts.noeReceipts ?? 0) ||
+    Number(beforeClaimCounts.institutional837iReceipts ?? 0) !== 0 ||
+    Number(beforeClaimCounts.rejected ?? 0) !== 0
+  ) {
+    fail("the institutional claim phase must begin after only classified synthetic NOE uploads");
+  }
+
+  const privateOutputDir = await privatePasskeyDirectory(state);
+  const selectedBrowser = process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH?.trim();
+  let browserPath: string | undefined;
+  if (selectedBrowser) {
+    browserPath = await realpath(selectedBrowser).catch(() => undefined);
+    const binary = browserPath ? await stat(browserPath).catch(() => null) : null;
+    if (!binary?.isFile()) fail("selected Playwright browser path is not a regular file");
+  }
+  const runBrowserPhase = async (phase: "journey" | "restart-readback") => {
+    runInherit("bun", ["run", "scripts/bil-uat1d/provision-browser-actor.ts"], {
+      ...process.env,
+      ...env,
+      NODE_ENV: "development",
+      CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+      CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
+      CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
+      CHARTWARDEN_SEED_CREDENTIALS_FILE: state.credentialsFile,
+      DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
+    });
+    const credentials = await readFile(state.credentialsFile, "utf8");
+    const billingEmail = latestBillingUatOperatorEmail(credentials);
+    if (!billingEmail) fail("task-local billing actor credentials were not provisioned");
+    const result = run(
+      "bunx",
+      [
+        "playwright",
+        "test",
+        "--config=e2e/playwright.config.ts",
+        "--project=chromium",
+        "e2e/specs/billing-uat1g-customer-journey.spec.ts",
+        "--grep",
+        phase === "journey"
+          ? "billing customer assembles and submits one institutional claim offline"
+          : "fresh session reads submission after application restart",
+      ],
+      {
+        cwd: ROOT,
+        env: {
+          ...composeProcessEnv(),
+          CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+          CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
+          CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
+          CHARTWARDEN_E2E_CREDENTIALS_FILE: state.credentialsFile,
+          CHARTWARDEN_E2E_BILLING_UAT_EMAIL: billingEmail,
+          CHARTWARDEN_E2E_ORG_NAME: "Juniper Valley Hospice UAT",
+          CHARTWARDEN_E2E_PRIVATE_OUTPUT_DIR: privateOutputDir,
+          CHARTWARDEN_E2E_REDIS_PORT: String(state.ports.redis),
+          CHARTWARDEN_E2E_REDIS_PASSWORD: env.CHARTWARDEN_REDIS_PASSWORD,
+          CHARTWARDEN_BIL_UAT_REFERENCE_DATE: serviceFrom,
+          CHARTWARDEN_BIL_UAT_OPERATION_DATE: operationDate,
+          E2E_BASE_URL: `http://localhost:${state.ports.web}`,
+          ...(browserPath ? { CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH: browserPath } : {}),
+        },
+      },
+    );
+    if (result.stdout) console.log(result.stdout.trim());
+    if (result.stderr) console.error(result.stderr.trim());
+    if (result.status !== 0) fail(`customer Billing ${phase} browser journey failed`);
+  };
+
+  await new Promise((resolve) => setTimeout(resolve, 65_000));
+  await runBrowserPhase("journey");
+  const evidencePath = join(privateOutputDir, "uat1g-evidence.json");
+  const evidenceStat = await lstat(evidencePath).catch(() => null);
+  if (
+    !evidenceStat?.isFile() ||
+    evidenceStat.isSymbolicLink() ||
+    (evidenceStat.mode & 0o077) !== 0
+  ) {
+    fail("sanitized customer journey evidence is missing or not private");
+  }
+  const evidence = JSON.parse(await readFile(evidencePath, "utf8")) as {
+    claimId?: unknown;
+    submissionId?: unknown;
+    validationRunId?: unknown;
+    claimVersion?: unknown;
+    acknowledgmentCount?: unknown;
+  };
+  if (
+    typeof evidence.claimId !== "string" ||
+    typeof evidence.submissionId !== "string" ||
+    typeof evidence.validationRunId !== "string" ||
+    evidence.acknowledgmentCount !== 2
+  ) {
+    fail("browser qualification did not persist the expected sanitized claim evidence");
+  }
+
+  const claimEvidenceOutput = dockerCompose(state, [
+    "exec",
+    "-T",
+    "-e",
+    `CHARTWARDEN_BIL_UAT_CLAIM_ID=${evidence.claimId}`,
+    "api",
+    "bun",
+    "run",
+    "scripts/bil-uat1d/inspect-claim-evidence.ts",
+  ]);
+  const claimEvidence = JSON.parse(claimEvidenceOutput) as {
+    status?: unknown;
+    submissionId?: unknown;
+    payloadSha256?: unknown;
+    receiptObservationCount?: unknown;
+    outboxEventStatus?: unknown;
+    workerCorrelationPresent?: unknown;
+  };
+  if (
+    claimEvidence.status !== "protected_artifact_persisted" ||
+    claimEvidence.submissionId !== evidence.submissionId ||
+    claimEvidence.receiptObservationCount !== 2 ||
+    claimEvidence.outboxEventStatus !== "dispatched" ||
+    claimEvidence.workerCorrelationPresent !== true
+  ) {
+    fail("protected outbound artifact, response receipt, outbox, or worker read-back failed");
+  }
+  const after = JSON.parse(
+    dockerCompose(state, [
+      "exec",
+      "-T",
+      "api",
+      "bun",
+      "-e",
+      'const r=await fetch("http://claimmd-interceptor:4017/__health");if(!r.ok)throw new Error("interceptor health unavailable");console.log(JSON.stringify(await r.json()));',
+    ]),
+  ) as {
+    status?: unknown;
+    transactionCounts?: Record<string, unknown>;
+    institutionalReceipts?: Array<{ ordinal?: unknown; pcn?: unknown; payloadSha256?: unknown }>;
+  };
+  const afterCounts = after.transactionCounts ?? {};
+  const claimReceipts = (after.institutionalReceipts ?? []).filter(
+    (receipt) => Number(receipt.ordinal) > Number(beforeClaimCounts.institutional837iReceipts ?? 0),
+  );
+  if (
+    after.status !== "ready" ||
+    Number(afterCounts.upload ?? 0) - Number(beforeClaimCounts.upload ?? 0) !== 1 ||
+    Number(afterCounts.institutional837iReceipts ?? 0) -
+      Number(beforeClaimCounts.institutional837iReceipts ?? 0) !==
+      1 ||
+    claimReceipts.length !== 1 ||
+    claimReceipts[0]?.payloadSha256 !== claimEvidence.payloadSha256
+  ) {
+    fail("the normal submission path did not produce exactly one digest-bound intercepted 837I");
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 65_000));
+  await restartApplication(state);
+  await runBrowserPhase("restart-readback");
+  return {
+    timeline: { serviceFrom, serviceTo, submissionOperationDate: operationDate },
+    claimId: evidence.claimId,
+    validationRunId: evidence.validationRunId,
+    claimVersion: evidence.claimVersion,
+    submissionId: evidence.submissionId,
+    outbox: { status: claimEvidence.outboxEventStatus, workerCorrelationPresent: true },
+    approvedOutboundArtifactSha256: claimEvidence.payloadSha256,
+    protectedReceiptObservationCount: claimEvidence.receiptObservationCount,
+    interceptedReadOnlyRequests:
+      Number(afterCounts.eligdata ?? 0) +
+      Number(afterCounts.response ?? 0) +
+      Number(afterCounts.uploadlist ?? 0),
+    interceptedOperationalNoeRequests: Number(afterCounts.noeReceipts ?? 0),
+    interceptedInstitutionalClaimUploads: Number(afterCounts.institutional837iReceipts ?? 0),
+    persistedAcknowledgmentRecords: evidence.acknowledgmentCount,
+    freshAuthenticatedReadback: "passed before and after API/worker restart",
+    dispatchEnabled: false,
   };
 }
 
@@ -2114,7 +2555,7 @@ async function restartApplication(state: RuntimeState): Promise<void> {
   await verifyOwnedResources(state, false);
   await stopProxy(state);
   dockerCompose(state, ["restart", "api", "worker", "web"], true);
-  await waitHealthy(state);
+  await waitHealthyWithWorkerRecovery(state);
   await verifyRuntime(state, false);
 }
 
@@ -2145,6 +2586,7 @@ async function down(purge: boolean): Promise<void> {
   await verifyOwnedResources(state);
   await stopProxy(state);
   dockerCompose(state, ["down", "--volumes", "--remove-orphans"], true);
+  await removeInterceptorStateDirectory(state);
   // `down` removes the database and its persisted synthetic route/notice records. Do not carry
   // the previous scenario's progressed offline clock or org grant into the next empty database:
   // a clean recreation must begin at the pinned election date, with offline authorization off.
@@ -2261,6 +2703,10 @@ async function main(): Promise<void> {
       if (!state) fail("runtime is not initialized");
       console.log(JSON.stringify(await launchNoeClaimQualification(state), null, 2));
       break;
+    case "qualify-customer-journey":
+      if (!state) fail("runtime is not initialized");
+      console.log(JSON.stringify(await launchCustomerClaimQualification(state), null, 2));
+      break;
     case "status":
       if (!state) fail("runtime is not initialized");
       await status();
@@ -2295,7 +2741,7 @@ async function main(): Promise<void> {
       break;
     case "help":
       console.log(
-        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|seed-icd10cm|seed-transport|complete-domain|advance-offline-clock|verify-domain|verify-transport|qualify-noe-claim|status|verify|browser|restart|logs|down [--purge]>",
+        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|seed-icd10cm|seed-transport|complete-domain|advance-offline-clock|verify-domain|verify-transport|qualify-noe-claim|qualify-customer-journey|status|verify|browser|restart|logs|down [--purge]>",
       );
       break;
     default:

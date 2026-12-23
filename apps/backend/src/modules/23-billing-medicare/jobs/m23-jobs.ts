@@ -60,7 +60,7 @@ import {
   scopeKey,
 } from "@chartwarden/x12-837-client";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
-import { and, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   type HoldableJob,
   holdUnlessClaimsBillingEntitled,
@@ -98,6 +98,7 @@ import { CLAIMMD_M23_PAYER_ROUTES_ENV, CLEARINGHOUSE_PAYER_ID_ENV } from "./clea
 import {
   ClearinghouseTransportError,
   type M23TransportDeps,
+  OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE,
   type TransportAck,
   activeTransport,
   assertOrgBound,
@@ -120,7 +121,7 @@ import {
 } from "./clearinghouse-unbound-hold";
 import {
   type AckPayerDates,
-  type OfflineSyntheticNoticeAckProvenance,
+  type OfflineSyntheticClearinghouseAckProvenance,
   applyNoticeAck,
   sanitizeAckReasonCodes,
 } from "./notice-ack-jobs";
@@ -352,6 +353,8 @@ export interface MacPortalPort {
     readonly locationId?: string | null;
     readonly noticeId?: string;
     readonly expectedRouteFingerprint?: string;
+    /** Immutable validation source fingerprint captured by the prepared submission. */
+    readonly reviewedSourceFingerprint?: string;
     readonly submittedLines?: readonly {
       readonly internalClaimLineId: string | null;
       readonly revenueCode: string;
@@ -2246,6 +2249,7 @@ export async function runClaimSubmit(
     uploaded = await macPortalOf(deps, orgTransport).upload({
       organizationId: job.organizationId,
       providerEntityId: prepared.claim.providerEntityId,
+      effectiveDate: prepared.claim.serviceFrom,
       kind: "claim_837i",
       x12: prepared.generated.x12,
       stediJson: prepared.generated.stediJson,
@@ -2256,6 +2260,7 @@ export async function runClaimSubmit(
       submissionId: job.submissionId,
       attemptIndex: job.attemptIndex,
       expectedRouteFingerprint: job.expectedRouteFingerprint,
+      reviewedSourceFingerprint: job.reviewedSourceFingerprint,
     });
   } catch (error) {
     if (error instanceof ClearinghouseTransportError && !error.ambiguous) {
@@ -2268,7 +2273,10 @@ export async function runClaimSubmit(
           "sending",
           {
             outcome: "failed_portal",
-            outcomeReason: error.code,
+            outcomeReason:
+              error.code === OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE
+                ? "CLEARINGHOUSE_AUTHORITY_CHANGED"
+                : error.code,
             generatedFileUri: null,
             submittedAt: null,
             workerCorrelationId: prepared.generated.correlationId,
@@ -2410,14 +2418,20 @@ export async function claimSubmissionBindingMatches(
   const [current] = await tx
     .select({
       id: schema.tenantClearinghouseConfig.id,
+      organizationId: schema.tenantClearinghouseConfig.organizationId,
       vendor: schema.tenantClearinghouseConfig.vendor,
       mode: schema.tenantClearinghouseConfig.mode,
-      status: schema.tenantClearinghouseConfig.status,
       version: schema.tenantClearinghouseConfig.version,
       credentialFingerprint: schema.tenantClearinghouseConfig.credentialFingerprint,
-      organizationId: schema.tenantClearinghouseConfig.organizationId,
-      baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+      credentialFingerprintKeyId: schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+      status: schema.tenantClearinghouseConfig.status,
       baaExpiresOn: schema.tenantClearinghouseConfig.baaExpiresOn,
+      baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+      baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+      baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+      baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+      baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+      hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
     })
     .from(schema.tenantClearinghouseConfig)
     .where(eq(schema.tenantClearinghouseConfig.organizationId, submission.organizationId))
@@ -2431,20 +2445,65 @@ export async function claimSubmissionBindingMatches(
       submission.clearinghouseCredentialFingerprint === null
     );
   }
-  return Boolean(
+  const immutableBindingMatches = Boolean(
     current &&
       current.id === submission.clearinghouseConfigId &&
       current.organizationId === submission.organizationId &&
-      current.status === "active" &&
-      current.baaRevokedAt === null &&
-      // An expiry never moves the status off `active` (a revoke does), so the end date is re-judged here: a job that resolved
-      // its transport before Eastern midnight does not dispatch after it (CW-AC-17).
-      !baaEnded(current.baaExpiresOn, medicareReceiptDay(new Date())) &&
       current.vendor === expectedVendor &&
       current.mode === submission.clearinghouseMode &&
       current.version === submission.clearinghouseConfigVersion &&
       current.credentialFingerprint === submission.clearinghouseCredentialFingerprint,
   );
+  if (!immutableBindingMatches || !current) return false;
+
+  const ordinaryConfigurationReady =
+    current.status === "active" &&
+    current.baaRevokedAt === null &&
+    // Rejudge BAA expiry at worker execution, not when the preview was made.
+    !baaEnded(current.baaExpiresOn, medicareReceiptDay(new Date()));
+  const offlineConfigurationReady = Boolean(
+    transport.offlineExecution &&
+      expectedVendor === "claimmd" &&
+      submission.clearinghouseMode === "test" &&
+      (await transport.offlineExecution.authorizeConfiguration(submission.organizationId, current)),
+  );
+  if (!ordinaryConfigurationReady && !offlineConfigurationReady) return false;
+
+  if (offlineConfigurationReady) {
+    // Offline account authorization does not waive the live route check. Resolve the current
+    // persisted institutional route under the same tenant context and require the fingerprint
+    // captured by preparation to remain exact before the worker proceeds.
+    try {
+      const [claim] = await tx
+        .select({
+          id: schema.claim.id,
+          providerEntityId: schema.claim.providerEntityId,
+          serviceFrom: schema.claim.serviceFrom,
+        })
+        .from(schema.claim)
+        .where(
+          and(
+            eq(schema.claim.id, submission.claimId as string),
+            eq(schema.claim.organizationId, submission.organizationId),
+          ),
+        )
+        .limit(1);
+      if (!claim || claim.providerEntityId !== submission.providerEntityId) return false;
+      const context = await transport.contexts.contextFor(
+        submission.organizationId,
+        claim.providerEntityId,
+        { effectiveDate: claim.serviceFrom, claimId: claim.id },
+      );
+      if (
+        context.usage !== "test" ||
+        context.claimMdRouteFingerprint !== submission.expectedRouteFingerprint
+      )
+        return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Resolve a retry from the row that actually won the idempotent append race. */
@@ -3002,7 +3061,7 @@ interface RoutedAck {
   readonly receivedAt: Date;
   /** The payer-stamped dates the gateway parsed (a notice's `payer_status_date`). */
   readonly payerDates?: AckPayerDates;
-  readonly syntheticProvenance?: OfflineSyntheticNoticeAckProvenance;
+  readonly syntheticProvenance?: OfflineSyntheticClearinghouseAckProvenance;
 }
 
 /**
@@ -3221,10 +3280,12 @@ async function applyClaimAck(
     macJurisdiction: ack.macJurisdiction as NewClaimAck["macJurisdiction"],
     ackFileUri: ack.ackFileUri,
     ackReceivedAt: ack.receivedAt,
-    parsedPayload:
-      ack.kind === "ack_999"
+    parsedPayload: {
+      ...(ack.kind === "ack_999"
         ? { accepted: ack.outcome === "accepted", reasonCodes }
-        : { outcome: ack.outcome, payerClaimControlNumber: ack.payerControlNumber, reasonCodes },
+        : { outcome: ack.outcome, payerClaimControlNumber: ack.payerControlNumber, reasonCodes }),
+      ...(ack.syntheticProvenance ? { syntheticProvenance: ack.syntheticProvenance } : {}),
+    },
     outcomeStatus: ack.outcome,
   });
   const claims = new ClaimRepository(tx);
@@ -3407,7 +3468,7 @@ export async function runTransportAckPull(
           );
           continue;
         }
-        let syntheticProvenance: OfflineSyntheticNoticeAckProvenance | undefined;
+        let syntheticProvenance: OfflineSyntheticClearinghouseAckProvenance | undefined;
         if (orgTransport.offlineExecution && submission.kind === "noe" && submission.noeId) {
           const notice = await withOrgContext(deps.db, { organizationId, userId: "" }, (tx) =>
             new NoeRepository(tx as BillingDb).findById(submission.noeId!),
@@ -3428,6 +3489,67 @@ export async function runTransportAckPull(
             runtimeProject: orgTransport.offlineExecution.runtimeProject,
             accountReference: orgTransport.offlineExecution.accountReference,
             routeFingerprint: authorized.claimMdRouteFingerprint!,
+          };
+        }
+        if (
+          orgTransport.offlineExecution &&
+          submission.kind === "claim_837i" &&
+          submission.claimId
+        ) {
+          const offlineClaimEvidence = await withOrgContext(
+            deps.db,
+            { organizationId, userId: "" },
+            async (tx) => {
+              const [evidence] = await tx
+                .select()
+                .from(schema.claimmdSubmissionEvidence)
+                .where(
+                  and(
+                    eq(schema.claimmdSubmissionEvidence.organizationId, organizationId),
+                    eq(schema.claimmdSubmissionEvidence.billingModule, "M23"),
+                    eq(schema.claimmdSubmissionEvidence.submissionId, submission.id),
+                    eq(schema.claimmdSubmissionEvidence.claimId, submission.claimId as string),
+                  ),
+                )
+                .limit(1);
+              return evidence ?? null;
+            },
+          );
+          if (
+            !offlineClaimEvidence ||
+            submission.clearinghouseVendor !== "claimmd" ||
+            submission.clearinghouseMode !== "test" ||
+            submission.clearinghouseAccountReference !==
+              orgTransport.offlineExecution.accountReference ||
+            offlineClaimEvidence.accountReference !==
+              orgTransport.offlineExecution.accountReference ||
+            offlineClaimEvidence.usage !== "test"
+          ) {
+            throw new Error("M23_OFFLINE_837I_ACKNOWLEDGMENT_BINDING_INVALID");
+          }
+          const currentContext = await orgTransport.contexts.contextFor(
+            organizationId,
+            submission.providerEntityId,
+            {
+              // `claimmd_submission_evidence.service_from` is the renderer's X12 YYYYMMDD value,
+              // not the domain's ISO date. Let the context resolver read the current claim's
+              // authoritative service date, while the immutable artifact remains bound above by
+              // the submission, account, and evidence identity.
+              claimId: submission.claimId,
+            },
+          );
+          if (
+            currentContext.usage !== "test" ||
+            !currentContext.claimMdRouteFingerprint ||
+            currentContext.claimMdRouteFingerprint !== submission.expectedRouteFingerprint
+          ) {
+            throw new Error("M23_OFFLINE_837I_ACKNOWLEDGMENT_ROUTE_CHANGED");
+          }
+          syntheticProvenance = {
+            source: "offline_uat_contract",
+            runtimeProject: orgTransport.offlineExecution.runtimeProject,
+            accountReference: orgTransport.offlineExecution.accountReference,
+            routeFingerprint: currentContext.claimMdRouteFingerprint,
           };
         }
         acks.push({

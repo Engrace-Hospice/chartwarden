@@ -38,24 +38,28 @@ export interface ClaimMdEvidenceCipherOptions {
   readonly scheme?: ClaimMdEvidenceSealScheme;
 }
 
-const SEAL_COLUMN = "billing_tin_ciphertext";
+const TIN_SEAL_COLUMN = "billing_tin_ciphertext";
+const PAYLOAD_SEAL_COLUMN = "payload_ciphertext";
 const ringErrors: RingValueErrors = {
   keyUnavailable: () => new Error("tenant DEK must be 32 bytes"),
   unreadable: () => new Error("evidence cipher envelope could not be opened"),
 };
 
-const ringSpec = (input: {
-  evidenceId: string;
-  organizationId: string;
-  providerEntityId: string;
-  attemptKey: string;
-  recordKind?: "claim" | "notice";
-}): RingValueSpec => ({
+const ringSpec = (
+  input: {
+    evidenceId: string;
+    organizationId: string;
+    providerEntityId: string;
+    attemptKey: string;
+    recordKind?: "claim" | "notice";
+  },
+  column: string,
+): RingValueSpec => ({
   purpose:
     input.recordKind === "notice"
       ? "m23.claimmd-notice-submission-evidence"
       : "m23.claimmd-submission-evidence",
-  column: SEAL_COLUMN,
+  column,
   organizationId: input.organizationId,
   rowId: input.evidenceId,
   bindings: { providerEntityId: input.providerEntityId, attemptKey: input.attemptKey },
@@ -114,7 +118,7 @@ export function createClaimMdEvidenceCipher(
         // the ring format stores the version label beside the value, so it must be a plain label (the legacy format took any)
         if (!isRingKeyId(version))
           throw new Error("tenant DEK version label is not supported by the ring format");
-        return sealRingValue(input.tin, dek, ringSpec(input), ringErrors);
+        return sealRingValue(input.tin, dek, ringSpec(input, TIN_SEAL_COLUMN), ringErrors);
       }
       const nonce = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -139,7 +143,7 @@ export function createClaimMdEvidenceCipher(
       const ringValue = splitRingValue(input.sealed); // a legacy value never contains `:`, so a `<legal version>:` prefix says "ring"
       if (ringValue) {
         const { key } = await keys.dekForOrgVersion(input.organizationId, ringValue.keyId);
-        return openRingValue(ringValue, key, ringSpec(input), ringErrors);
+        return openRingValue(ringValue, key, ringSpec(input, TIN_SEAL_COLUMN), ringErrors);
       }
       const [versionTag, versionEncoded, nonce, tag, ciphertext] = input.sealed.split(".");
       if (versionTag !== "v1" || !versionEncoded || !nonce || !tag || ciphertext === undefined)
@@ -156,6 +160,30 @@ export function createClaimMdEvidenceCipher(
         decipher.update(Buffer.from(ciphertext, "base64url")),
         decipher.final(),
       ]).toString("utf8");
+    },
+    /** Exact outbound X12 is sealed with a distinct purpose/column subkey and immutable row bindings. */
+    async sealPayload(input: {
+      evidenceId: string;
+      organizationId: string;
+      providerEntityId: string;
+      attemptKey: string;
+      payload: string;
+    }) {
+      const dek = await keys.dekForOrg(input.organizationId);
+      if (dek.key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
+      return sealRingValue(input.payload, dek, ringSpec(input, PAYLOAD_SEAL_COLUMN), ringErrors);
+    },
+    async openPayload(input: {
+      evidenceId: string;
+      organizationId: string;
+      providerEntityId: string;
+      attemptKey: string;
+      sealed: string;
+    }) {
+      const ringValue = splitRingValue(input.sealed);
+      if (!ringValue) throw new Error("outbound artifact cipher envelope is malformed");
+      const { key } = await keys.dekForOrgVersion(input.organizationId, ringValue.keyId);
+      return openRingValue(ringValue, key, ringSpec(input, PAYLOAD_SEAL_COLUMN), ringErrors);
     },
   };
 }

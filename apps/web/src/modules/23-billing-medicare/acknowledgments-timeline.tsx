@@ -28,6 +28,7 @@ export interface ClaimAcknowledgment {
   outcomeStatus: string;
   // X12 status/reason codes only — never PHI/MBI (§8.7).
   parsedPayload: unknown;
+  offlineSimulation?: boolean;
 }
 
 const ACK_KIND_LABEL: Record<string, string> = {
@@ -37,11 +38,13 @@ const ACK_KIND_LABEL: Record<string, string> = {
 };
 
 function ackKindLabel(kind: string): string {
-  return ACK_KIND_LABEL[kind.toLowerCase()] ?? statusLabel(kind);
+  const normalizedKind = kind.toLowerCase().replace(/^ack_/, "");
+  return ACK_KIND_LABEL[normalizedKind] ?? statusLabel(kind);
 }
 
 function ackOutcomeLabel(kind: string, outcomeStatus: string): string {
-  if (kind.toLowerCase() === "277ca" && outcomeStatus.toLowerCase() === "accepted") {
+  const normalizedKind = kind.toLowerCase().replace(/^ack_/, "");
+  if (normalizedKind === "277ca" && outcomeStatus.toLowerCase() === "accepted") {
     return "Technically accepted";
   }
   return statusLabel(outcomeStatus);
@@ -126,10 +129,17 @@ export function AcknowledgmentsTable({ rows }: { rows: ClaimAcknowledgment[] }):
                 >
                   <td style={tdStyle}>{ackKindLabel(r.kind)}</td>
                   <td style={tdStyle}>
-                    <StatusPill
-                      label={ackOutcomeLabel(r.kind, r.outcomeStatus)}
-                      tone={ackOutcomeTone(r.outcomeStatus)}
-                    />
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                      <StatusPill
+                        label={ackOutcomeLabel(r.kind, r.outcomeStatus)}
+                        tone={ackOutcomeTone(r.outcomeStatus)}
+                      />
+                      {r.offlineSimulation ? (
+                        <span role="note" aria-label="Offline simulation evidence">
+                          Offline simulation
+                        </span>
+                      ) : null}
+                    </div>
                   </td>
                   <td style={{ ...tdStyle, fontFamily: "var(--font-mono)" }}>
                     {r.macJurisdiction}

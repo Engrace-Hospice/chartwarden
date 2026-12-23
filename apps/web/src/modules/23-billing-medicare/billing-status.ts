@@ -188,11 +188,17 @@ export function submissionStatusTone(status: string): StatusTone {
 }
 
 /** A source-stale attempt needs a fresh review; it was not transmitted. */
-export function submissionStatusLabel(status: string, dispatchState?: string): string {
+export function submissionStatusLabel(
+  status: string,
+  dispatchState?: string,
+  outcomeReason?: string | null,
+): string {
   if (dispatchState === "pending") return "Submission pending";
   if (dispatchState === "sending") return "Dispatch in progress";
   if (dispatchState === "in_doubt") return "Outcome uncertain — reconciliation required";
   if (status === "held_stale_source") return "Review required — not sent";
+  if (status === "failed_portal" && outcomeReason === "CLEARINGHOUSE_AUTHORITY_CHANGED")
+    return "Configuration changed — not sent";
   if (status === "submitted") return "Submitted to clearinghouse";
   if (status === "generated") return "Artifact generated";
   if (status === "failed_portal") return "Clearinghouse response failed";

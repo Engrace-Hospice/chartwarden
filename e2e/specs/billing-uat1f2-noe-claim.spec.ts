@@ -151,7 +151,14 @@ async function notice(page: import("@playwright/test").Page): Promise<Record<str
     page,
     `/api/v1/noe-records/${encodeURIComponent(String(match.noeId))}`,
   );
-  if (detail.status !== 200) throw new Error("authorized operational NOE detail read failed");
+  if (detail.status !== 200) {
+    const error = record(record(detail.body).error);
+    const code = String(error.code ?? record(detail.body).code ?? "unknown");
+    const message = String(error.message ?? "").replace(/[0-9a-f-]{36}/gi, "[id]");
+    throw new Error(
+      `authorized operational NOE detail read failed (${detail.status}; ${code}; ${message.slice(0, 100)})`,
+    );
+  }
   const detailView = record(detail.body);
   if (detailView.noeId !== match.noeId || detailView.providerEntityId !== domain.providerEntityId) {
     throw new Error("operational NOE detail does not match the fictional admission");

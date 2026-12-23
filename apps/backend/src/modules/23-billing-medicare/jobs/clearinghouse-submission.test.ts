@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { tenantClaimMdAccountReference } from "../claimmd-evidence/store";
 import {
   ClearinghouseTransportError,
+  OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE,
   authorizeOfflineClearinghouseTransaction,
   transportUpload,
 } from "./clearinghouse-submission";
@@ -92,6 +93,167 @@ describe("M23 Claim.MD evidence boundary", () => {
     const result = await transportUpload(makeTransport(order))(request);
     expect(result.accepted).toBe(true);
     expect(order).toEqual(["reserve", "upload", "observe"]);
+  });
+
+  it("reads back the exact protected 837I before the isolated adapter dispatch", async () => {
+    const order: string[] = [];
+    const submissionId = "00000000-0000-4000-8000-000000000004";
+    const claimId = "00000000-0000-4000-8000-000000000003";
+    const routeFingerprint = "a".repeat(64);
+    const reserve = vi.fn(async (input: { outboundX12: string; payloadSha256: string }) => {
+      expect(input.outboundX12).toBe(x12);
+      expect(input.payloadSha256).toMatch(/^[a-f0-9]{64}$/);
+      order.push("protected-artifact-reserved");
+      return "offline-evidence";
+    });
+    const readOutboundX12 = vi.fn(async () => {
+      order.push("protected-artifact-read-back");
+      return x12;
+    });
+    const submitClaim = vi.fn(async () => {
+      order.push("adapter-upload");
+      return {
+        ok: true as const,
+        data: {
+          clearinghouseSubmissionId: "OFFLINE-837I-1",
+          idempotencyKey: "offline-claim-key",
+          controlNumber: "WXHOSP0001",
+          receivedAt: new Date().toISOString(),
+          replayed: false,
+        },
+      };
+    });
+    const allowed = vi.fn(async () => true);
+    const transport = {
+      binding: {
+        vendor: "claimmd",
+        account: "tenant",
+        accountReference: "offline-credential-ref",
+        transport: { submitClaim, submitNotice: vi.fn() },
+      },
+      offlineExecution: {
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        accountReference: `tenant:${context.organizationId}`,
+        credentialReference: "offline-credential-ref",
+        runtimeProject: "chartwarden-bil-uat1d-test",
+        allowsTransaction: allowed,
+      },
+      contexts: {
+        contextFor: async () => ({ ...context, claimMdRouteFingerprint: routeFingerprint }),
+        providerEntitiesFor: async () => [],
+      },
+      tenantClaimMdEvidence: {
+        submission: () => ({
+          accountReference: `tenant:${context.organizationId}`,
+          usage: "test" as const,
+          reserve,
+          readOutboundX12,
+          observe: async () => order.push("receipt-observed"),
+        }),
+        notice: () => ({}) as never,
+      },
+    };
+    await expect(
+      transportUpload(transport as never)({
+        ...request,
+        submissionId,
+        claimId,
+        expectedRouteFingerprint: routeFingerprint,
+        reviewedSourceFingerprint: "b".repeat(64),
+      }),
+    ).resolves.toMatchObject({ accepted: true });
+    expect(order).toEqual([
+      "protected-artifact-reserved",
+      "protected-artifact-read-back",
+      "adapter-upload",
+      "receipt-observed",
+    ]);
+    expect(allowed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transaction: "837i",
+        claimId,
+        submissionId,
+        routeFingerprint,
+        payloadSha256: expect.any(String),
+        claimControlNumber: "WXHOSP0001",
+      }),
+    );
+    expect(submitClaim).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an offline upload when the route fingerprint changes at the final dispatch fence", async () => {
+    const order: string[] = [];
+    const submitClaim = vi.fn(async () => {
+      order.push("upload");
+      return {
+        ok: true as const,
+        data: {
+          clearinghouseSubmissionId: "synthetic-unexpected-upload",
+          idempotencyKey: "synthetic-key",
+          controlNumber: "WXHOSP0001",
+          receivedAt: new Date().toISOString(),
+          replayed: false,
+        },
+      };
+    });
+    let contextReads = 0;
+    const evidence = {
+      accountReference: `tenant:${context.organizationId}`,
+      usage: "test" as const,
+      reserve: async () => {
+        order.push("protected-artifact-reserved");
+        return "synthetic-evidence-id";
+      },
+      readOutboundX12: async () => x12,
+      observe: async () => {},
+    };
+    const route = "b".repeat(64);
+    const transport = {
+      binding: {
+        vendor: "claimmd",
+        account: "tenant",
+        accountReference: "credential-reference-synthetic",
+        transport: { submitClaim, submitNotice: vi.fn() },
+      },
+      contexts: {
+        contextFor: async () => {
+          contextReads += 1;
+          return {
+            ...context,
+            claimMdRouteFingerprint: contextReads === 1 ? route : "c".repeat(64),
+          };
+        },
+        providerEntitiesFor: async () => [],
+      },
+      offlineExecution: {
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        accountReference: `tenant:${context.organizationId}`,
+        credentialReference: "credential-reference-synthetic",
+        runtimeProject: "chartwarden-bil-uat1d-test",
+        allowsTransaction: async () => true,
+      },
+      tenantClaimMdEvidence: {
+        submission: () => evidence,
+        notice: () => ({}) as never,
+      },
+    };
+
+    await expect(
+      transportUpload(transport as never)({
+        ...request,
+        expectedRouteFingerprint: route,
+        reviewedSourceFingerprint: "d".repeat(64),
+      }),
+    ).rejects.toMatchObject({
+      code: OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE,
+      ambiguous: false,
+    });
+
+    expect(contextReads).toBe(2);
+    expect(order).toEqual(["protected-artifact-reserved"]);
+    expect(submitClaim).not.toHaveBeenCalled();
   });
 
   it("fails closed before upload when evidence reservation fails", async () => {
@@ -368,12 +530,13 @@ describe("M23 Claim.MD evidence boundary", () => {
       claimMdRouteFingerprint: "c".repeat(64),
     };
     const allowed = vi.fn(async (input: unknown) => {
-      expect(input).toEqual({
+      expect(input).toMatchObject({
         organizationId: context.organizationId,
         providerEntityId: context.providerEntityId,
         accountReference: `tenant:${context.organizationId}`,
         usage: "test",
         transaction: "noe",
+        routeFingerprint: "c".repeat(64),
       });
       return true;
     });

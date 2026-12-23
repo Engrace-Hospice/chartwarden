@@ -117,6 +117,11 @@ services:
       CHARTWARDEN_BIL_UAT_REFERENCE_DATE: ${CHARTWARDEN_BIL_UAT_REFERENCE_DATE:?launcher must pin the fictional fixture timeline}
       CHARTWARDEN_BIL_UAT_OPERATION_DATE: ${CHARTWARDEN_BIL_UAT_OPERATION_DATE:?launcher must bind the isolated application clock}
       CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:?launcher must generate a task-local synthetic Claim.MD key}
+      CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_DIR: /task-state
+    volumes:
+      - type: bind
+        source: ${CHARTWARDEN_BIL_UAT_INTERCEPTOR_STATE_HOST_DIR:?launcher must bind private task-owned interceptor state}
+        target: /task-state
     healthcheck:
       test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:4017/__health'); if(!r.ok) process.exit(1)"]
       interval: 5s

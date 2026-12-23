@@ -1,7 +1,7 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
-import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import type { M23WriteActor } from "./actor";
 
@@ -45,7 +45,21 @@ export function buildOfflineClaimMdRouteProvisioner(input: {
         { organizationId: actor.organizationId, userId: actor.userId },
         async (tx) => {
           const [config] = await tx
-            .select()
+            .select({
+              organizationId: schema.tenantClearinghouseConfig.organizationId,
+              vendor: schema.tenantClearinghouseConfig.vendor,
+              mode: schema.tenantClearinghouseConfig.mode,
+              status: schema.tenantClearinghouseConfig.status,
+              credentialFingerprint: schema.tenantClearinghouseConfig.credentialFingerprint,
+              credentialFingerprintKeyId:
+                schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+              baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+              baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+              baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+              baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+              baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+              hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
+            })
             .from(schema.tenantClearinghouseConfig)
             .where(eq(schema.tenantClearinghouseConfig.organizationId, actor.organizationId))
             .limit(1);

@@ -20,6 +20,26 @@ const ALLOWED_PATHS = new Set([
 
 export type OfflineClaimMdTransaction = "eligibility" | "837i" | "noe" | "notr";
 
+type OfflineConfigurationFacts = Pick<
+  ConfigRow,
+  | "organizationId"
+  | "vendor"
+  | "mode"
+  | "status"
+  | "credentialFingerprint"
+  | "credentialFingerprintKeyId"
+  | "baaVendor"
+  | "baaEffectiveDate"
+  | "baaDocumentRef"
+  | "baaVerifiedAt"
+  | "baaRevokedAt"
+> &
+  ({ readonly hasSecretCipher: boolean } | { readonly secretCipher: string | null });
+
+function hasSecretCipher(row: OfflineConfigurationFacts): boolean {
+  return "hasSecretCipher" in row ? row.hasSecretCipher : row.secretCipher !== null;
+}
+
 /**
  * Server-composed authority for the disposable Billing UAT Claim.MD contract. This does not make a
  * tenant account live and does not authorize external dispatch. Its transport rewrites a small,
@@ -39,8 +59,14 @@ export interface OfflineClearinghouseExecution {
   /** Post-window M23 evaluation date, separate from the simulated notice upload/response date. */
   readonly validationNow: () => Date;
   readonly transportIdentity: "billing-uat1f-local-interceptor";
-  readonly matchesConfiguration: (organizationId: string, row: ConfigRow) => boolean;
-  readonly authorizeConfiguration: (organizationId: string, row: ConfigRow) => Promise<boolean>;
+  readonly matchesConfiguration: (
+    organizationId: string,
+    row: OfflineConfigurationFacts,
+  ) => boolean;
+  readonly authorizeConfiguration: (
+    organizationId: string,
+    row: OfflineConfigurationFacts,
+  ) => Promise<boolean>;
   readonly authorizeRoute: (input: {
     organizationId: string;
     providerEntityId: string;
@@ -67,6 +93,13 @@ export interface OfflineClearinghouseExecution {
     accountReference: string;
     usage: string;
     transaction: OfflineClaimMdTransaction;
+    /** Present for an institutional submission; all values come from the worker's persisted attempt. */
+    claimId?: string;
+    submissionId?: string;
+    reviewedSourceFingerprint?: string;
+    routeFingerprint?: string;
+    payloadSha256?: string;
+    claimControlNumber?: string;
   }) => Promise<boolean>;
   readonly fetch: typeof fetch;
 }
@@ -132,7 +165,11 @@ export function offlineClearinghouseExecutionFromEnv(input: {
     .toISOString()
     .slice(0, 10);
   const observedDate = new Date().toISOString().slice(0, 10);
-  if (operationDate > validationDate || validationDate > observedDate) return refused();
+  // The fixed day-six date is the simulated M23 NOE post-window evaluation date. The isolated
+  // fixture may keep the operation clock on the earlier synthetic upload date or advance it to
+  // bill completed services; it must never move before the election or into the host's future.
+  // Keep the NOE evaluator pinned to day six instead of treating it as a ceiling for later work.
+  if (operationDate > observedDate || validationDate > observedDate) return refused();
   let databaseUrl: URL;
   try {
     databaseUrl = new URL(env.DATABASE_URL);
@@ -196,7 +233,20 @@ export function offlineClearinghouseExecutionFromEnv(input: {
         .where(eq(schema.tenantAccount.organizationId, organizationId))
         .limit(1);
       const [config] = await tx
-        .select()
+        .select({
+          organizationId: schema.tenantClearinghouseConfig.organizationId,
+          vendor: schema.tenantClearinghouseConfig.vendor,
+          mode: schema.tenantClearinghouseConfig.mode,
+          status: schema.tenantClearinghouseConfig.status,
+          credentialFingerprint: schema.tenantClearinghouseConfig.credentialFingerprint,
+          credentialFingerprintKeyId: schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+          baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+          baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+          baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+          baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+          baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+          hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
+        })
         .from(schema.tenantClearinghouseConfig)
         .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
         .limit(1);
@@ -222,7 +272,7 @@ export function offlineClearinghouseExecutionFromEnv(input: {
         config.vendor !== "claimmd" ||
         config.mode !== "test" ||
         config.status !== "draft" ||
-        config.secretCipher === null ||
+        !hasSecretCipher(config) ||
         config.credentialFingerprint !== expectedFingerprint ||
         config.credentialFingerprintKeyId !== expectedFingerprintKeyId ||
         config.baaVendor !== null ||
@@ -296,7 +346,7 @@ export function offlineClearinghouseExecutionFromEnv(input: {
       row.vendor === "claimmd" &&
       row.mode === "test" &&
       row.status === "draft" &&
-      row.secretCipher !== null &&
+      hasSecretCipher(row) &&
       row.credentialFingerprint === expectedFingerprint &&
       row.credentialFingerprintKeyId === expectedFingerprintKeyId &&
       row.baaVendor === null &&
@@ -324,13 +374,95 @@ export function offlineClearinghouseExecutionFromEnv(input: {
       enrollment.verificationRef === `offline:${runtimeProject}:837i` &&
       enrollment.verifiedByMembershipId === null &&
       enrollment.verifiedAt === null,
-    allowsTransaction: async (transaction) =>
-      (await authorizedScope(transaction.organizationId, transaction.providerEntityId)) &&
-      transaction.accountReference === accountReference &&
-      transaction.usage === "test" &&
-      (transaction.transaction === "eligibility" ||
-        transaction.transaction === "837i" ||
-        transaction.transaction === "noe"),
+    allowsTransaction: async (transaction) => {
+      if (
+        !(await authorizedScope(transaction.organizationId, transaction.providerEntityId)) ||
+        transaction.accountReference !== accountReference ||
+        transaction.usage !== "test"
+      ) {
+        return false;
+      }
+      if (transaction.transaction !== "837i")
+        return transaction.transaction === "eligibility" || transaction.transaction === "noe";
+
+      // 837I is granted only to the exact already-authorized M23 attempt. Request fields and the
+      // queue payload cannot create this binding: the submission, current READY claim and immutable
+      // payload evidence must all already exist under the tenant RLS context.
+      if (
+        !transaction.claimId ||
+        !transaction.submissionId ||
+        !transaction.reviewedSourceFingerprint ||
+        !transaction.routeFingerprint ||
+        !transaction.payloadSha256 ||
+        !transaction.claimControlNumber
+      ) {
+        return false;
+      }
+      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+        const [claim] = await tx
+          .select({
+            id: schema.claim.id,
+            organizationId: schema.claim.organizationId,
+            providerEntityId: schema.claim.providerEntityId,
+            state: schema.claim.state,
+            latestValidationRunId: schema.claim.latestValidationRunId,
+          })
+          .from(schema.claim)
+          .where(
+            and(
+              eq(schema.claim.id, transaction.claimId as string),
+              eq(schema.claim.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
+        const [submission] = await tx
+          .select()
+          .from(schema.claimSubmission)
+          .where(
+            and(
+              eq(schema.claimSubmission.id, transaction.submissionId as string),
+              eq(schema.claimSubmission.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
+        const [evidence] = await tx
+          .select()
+          .from(schema.claimmdSubmissionEvidence)
+          .where(
+            and(
+              eq(schema.claimmdSubmissionEvidence.organizationId, organizationId),
+              eq(schema.claimmdSubmissionEvidence.billingModule, "M23"),
+              eq(schema.claimmdSubmissionEvidence.submissionId, transaction.submissionId as string),
+            ),
+          )
+          .limit(1);
+        return Boolean(
+          claim &&
+            claim.providerEntityId === transaction.providerEntityId &&
+            claim.state === "READY" &&
+            claim.latestValidationRunId &&
+            submission &&
+            submission.claimId === claim.id &&
+            submission.providerEntityId === claim.providerEntityId &&
+            submission.kind === "claim_837i" &&
+            submission.outcome === "queued" &&
+            submission.dispatchState === "sending" &&
+            submission.clearinghouseVendor === "claimmd" &&
+            submission.clearinghouseAccountReference === accountReference &&
+            submission.clearinghouseMode === "test" &&
+            submission.expectedRouteFingerprint === transaction.routeFingerprint &&
+            submission.reviewedSourceFingerprint === transaction.reviewedSourceFingerprint &&
+            evidence &&
+            evidence.claimId === claim.id &&
+            evidence.providerEntityId === claim.providerEntityId &&
+            evidence.submissionId === submission.id &&
+            evidence.accountReference === accountReference &&
+            evidence.usage === "test" &&
+            evidence.pcn === transaction.claimControlNumber &&
+            evidence.payloadSha256 === transaction.payloadSha256,
+        );
+      });
+    },
     fetch: offlineFetch,
   };
   return execution;

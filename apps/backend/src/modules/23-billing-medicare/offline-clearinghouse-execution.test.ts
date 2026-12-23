@@ -74,13 +74,14 @@ describe("offline Claim.MD execution capability", () => {
     if (!capability) throw new Error("capability was not composed");
     expect(capability.now().toISOString()).toBe("2026-10-06T12:00:00.000Z");
     expect(capability.validationNow().toISOString()).toBe("2026-10-07T12:00:00.000Z");
-    expect(() =>
-      offlineClearinghouseExecutionFromEnv({
-        db: {} as DbClient,
-        env: { ...env, CHARTWARDEN_BIL_UAT_OPERATION_DATE: "2026-10-08" },
-        cipher,
-      }),
-    ).toThrow(/verified task-owned Billing UAT runtime/);
+    const completedServiceDate = offlineClearinghouseExecutionFromEnv({
+      db: {} as DbClient,
+      env: { ...env, CHARTWARDEN_BIL_UAT_OPERATION_DATE: "2026-10-08" },
+      cipher,
+    });
+    if (!completedServiceDate) throw new Error("capability was not composed");
+    expect(completedServiceDate.now().toISOString()).toBe("2026-10-08T12:00:00.000Z");
+    expect(completedServiceDate.validationNow().toISOString()).toBe("2026-10-07T12:00:00.000Z");
     expect(() =>
       offlineClearinghouseExecutionFromEnv({
         db: {} as DbClient,

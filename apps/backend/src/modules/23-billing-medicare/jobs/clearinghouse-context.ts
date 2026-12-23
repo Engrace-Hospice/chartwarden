@@ -6,7 +6,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
 import { type ClearinghouseContext, clearinghouseUsageFromEnv } from "@chartwarden/x12-837-client";
-import { and, eq, gte, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { tenantClaimMdAccountReference } from "../claimmd-evidence/store";
 import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import { resolveMedicareProviderRouting } from "../services/medicare-provider-routing";
@@ -145,8 +145,7 @@ async function resolveDurableClaimMdRoute(
         patientPayerId: claim.patientPayerId,
       });
       if (
-        !coverage ||
-        coverage.coverageKind !== "medicare_ffs" ||
+        coverage?.coverageKind !== "medicare_ffs" ||
         coverage.effectiveFrom > claim.serviceFrom ||
         (coverage.effectiveTo !== null && coverage.effectiveTo < claim.serviceFrom)
       ) {
@@ -731,6 +730,8 @@ export function buildClearinghouseContextPort(
 export interface ConfiguredClaimClearinghouse {
   readonly vendor: "claimmd" | "stedi";
   readonly mode?: ClearinghouseContext["usage"];
+  /** Derived only from the server-composed task-local capability and the persisted account row. */
+  readonly offlineExecution?: "synthetic_uat";
 }
 
 export type ClaimPayerRouteStatus =
@@ -750,7 +751,7 @@ export type ClaimPayerRouteStatus =
     };
 
 async function configuredClaimClearinghouse(
-  deps: Pick<ClearinghouseContextDeps, "binding" | "env" | "usageFor">,
+  deps: Pick<ClearinghouseContextDeps, "db" | "binding" | "env" | "usageFor" | "offlineExecution">,
   organizationId: string,
 ): Promise<ConfiguredClaimClearinghouse | undefined> {
   try {
@@ -765,7 +766,41 @@ async function configuredClaimClearinghouse(
     } catch {
       // Keep the persisted vendor visible when a stale or invalid mode blocks route resolution.
     }
-    return { vendor, ...(mode ? { mode } : {}) };
+    let offlineExecution: "synthetic_uat" | undefined;
+    if (vendor === "claimmd" && mode === "test" && deps.offlineExecution) {
+      const account = await withOrgContext(deps.db, { organizationId, userId: "" }, async (tx) => {
+        const [row] = await tx
+          .select({
+            organizationId: schema.tenantClearinghouseConfig.organizationId,
+            vendor: schema.tenantClearinghouseConfig.vendor,
+            mode: schema.tenantClearinghouseConfig.mode,
+            status: schema.tenantClearinghouseConfig.status,
+            credentialFingerprint: schema.tenantClearinghouseConfig.credentialFingerprint,
+            credentialFingerprintKeyId: schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+            baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+            baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+            baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+            baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+            baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+            hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
+          })
+          .from(schema.tenantClearinghouseConfig)
+          .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
+          .limit(1);
+        return row ?? null;
+      });
+      if (
+        account &&
+        (await deps.offlineExecution.authorizeConfiguration(organizationId, account))
+      ) {
+        offlineExecution = "synthetic_uat";
+      }
+    }
+    return {
+      vendor,
+      ...(mode ? { mode } : {}),
+      ...(offlineExecution ? { offlineExecution } : {}),
+    };
   } catch {
     return undefined;
   }

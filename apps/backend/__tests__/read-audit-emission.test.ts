@@ -43,11 +43,11 @@ function auth(request: FastifyRequest): void {
   request.context.organizationId = "org_a";
 }
 
-function makeApp(db: DbClient = fakeDb) {
+function makeApp(db: DbClient = fakeDb, readAuditPrefixes = ["/api/v1/patients"]) {
   return buildServer({
     db,
     authenticate: auth,
-    readAuditPrefixes: ["/api/v1/patients"],
+    readAuditPrefixes,
     security: { rateLimitEnabled: false },
   });
 }
@@ -304,6 +304,33 @@ describe("read-audit emission (preSerialization)", () => {
  * than patient id (M39's `/consents/:consentId`) names its patient in the response instead.
  */
 describe("read-audit emission — patient attribution (GAP-079)", () => {
+  it("attributes the billing assembly coverage list to its patient path parameter", async () => {
+    const app = makeApp(fakeDb, ["/api/v1/billing/claims"]);
+    app.get(
+      "/api/v1/billing/claims/assembly-patients/:patientId/coverage",
+      {
+        config: {
+          auditRead: {
+            resourceKind: "patient_payer",
+            patientIdParam: "patientId",
+            list: true,
+          },
+        },
+      },
+      async () => ({ items: [] }),
+    );
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/billing/claims/assembly-patients/patient-assembly-test/coverage",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({
+      eventType: "patient_payer.list_viewed",
+      context: { patientId: "patient-assembly-test" },
+    });
+  });
+
   it("attributes a read-only POST preview to the patient id in its request body", async () => {
     const app = makeApp();
     app.post(

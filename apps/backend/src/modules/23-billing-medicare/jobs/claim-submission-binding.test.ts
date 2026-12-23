@@ -1,3 +1,4 @@
+import { schema } from "@chartwarden/db";
 import { describe, expect, it } from "vitest";
 import { claimSubmissionBindingMatches, persistedRetryAttempt } from "./m23-jobs";
 
@@ -11,6 +12,19 @@ function txFor(rows: readonly Record<string, unknown>[]) {
     from: () => query,
     where: () => query,
     limit: async () => rows,
+  };
+  return { select: () => query };
+}
+
+function offlineTxFor(configRow: Record<string, unknown>, claimRow: Record<string, unknown>) {
+  let selectedTable: unknown;
+  const query = {
+    from: (table: unknown) => {
+      selectedTable = table;
+      return query;
+    },
+    where: () => query,
+    limit: async () => (selectedTable === schema.claim ? [claimRow] : [configRow]),
   };
   return { select: () => query };
 }
@@ -98,12 +112,68 @@ describe("claim submission routing binding", () => {
       clearinghouseConfigId: null,
       clearinghouseConfigVersion: null,
       clearinghouseCredentialFingerprint: null,
-    } as never;
+    } as Parameters<typeof claimSubmissionBindingMatches>[1];
     await expect(
       claimSubmissionBindingMatches(txFor([]) as never, fallback, transport),
     ).resolves.toBe(true);
     await expect(
       claimSubmissionBindingMatches(txFor([config]) as never, fallback, transport),
+    ).resolves.toBe(false);
+  });
+
+  it("accepts a draft tenant row only through the exact server-owned offline authorization and route", async () => {
+    const offlineSubmission = {
+      ...submission,
+      organizationId: ORG,
+      clearinghouseVendor: "claimmd",
+      clearinghouseAccountReference: "tenant-account-1",
+      clearinghouseMode: "test",
+      expectedRouteFingerprint: ROUTE,
+      claimId: "30000000-0000-4000-8000-000000000003",
+      providerEntityId: "40000000-0000-4000-8000-000000000004",
+    };
+    const offlineConfig = { ...config, vendor: "claimmd", status: "draft" };
+    const claimRow = {
+      id: offlineSubmission.claimId,
+      providerEntityId: offlineSubmission.providerEntityId,
+      serviceFrom: "2026-10-01",
+    };
+    const offlineTransport = {
+      binding: { vendor: "claimmd" },
+      offlineExecution: { authorizeConfiguration: async () => true },
+      contexts: {
+        contextFor: async () => ({ usage: "test", claimMdRouteFingerprint: ROUTE }),
+      },
+    };
+
+    await expect(
+      claimSubmissionBindingMatches(
+        offlineTxFor(offlineConfig, claimRow) as never,
+        offlineSubmission,
+        offlineTransport as never,
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      claimSubmissionBindingMatches(
+        offlineTxFor(offlineConfig, claimRow) as never,
+        offlineSubmission,
+        {
+          ...offlineTransport,
+          contexts: {
+            contextFor: async () => ({ usage: "test", claimMdRouteFingerprint: "c".repeat(64) }),
+          },
+        } as never,
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      claimSubmissionBindingMatches(
+        offlineTxFor(offlineConfig, claimRow) as never,
+        offlineSubmission,
+        {
+          ...offlineTransport,
+          offlineExecution: { authorizeConfiguration: async () => false },
+        } as never,
+      ),
     ).resolves.toBe(false);
   });
 });

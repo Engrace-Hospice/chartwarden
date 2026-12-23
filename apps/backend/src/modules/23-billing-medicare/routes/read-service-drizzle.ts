@@ -31,7 +31,7 @@ import * as schema from "@chartwarden/db/schema";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { NotFoundError } from "@chartwarden/types";
-import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import {
   type ClaimAttentionView,
   type ClaimStayEndFactsPort,
@@ -43,6 +43,8 @@ import { projectHospicePeriods } from "./hospice-periods";
 import { mapNoe, mapNotr } from "./notice-views";
 import type {
   ClaimAcknowledgmentView,
+  ClaimAssemblyPatientView,
+  ClaimAssemblyPayerCoverageView,
   ClaimDetailView,
   ClaimLineView,
   ClaimListFilter,
@@ -246,6 +248,20 @@ function mapSubmission(row: schema.ClaimSubmission): ClaimSubmissionView {
 }
 
 function mapAck(row: schema.ClaimAcknowledgment): ClaimAcknowledgmentView {
+  const parsedPayload = json(row.parsedPayload);
+  const raw =
+    typeof parsedPayload === "object" && parsedPayload !== null && !Array.isArray(parsedPayload)
+      ? (parsedPayload as Record<string, unknown>)
+      : null;
+  const provenance = raw?.syntheticProvenance;
+  const offlineSimulation =
+    typeof provenance === "object" &&
+    provenance !== null &&
+    !Array.isArray(provenance) &&
+    (provenance as Record<string, unknown>).source === "offline_uat_contract";
+  const safePayload = raw
+    ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== "syntheticProvenance"))
+    : parsedPayload;
   return {
     acknowledgmentId: row.id,
     submissionId: row.submissionId,
@@ -255,7 +271,8 @@ function mapAck(row: schema.ClaimAcknowledgment): ClaimAcknowledgmentView {
     ackReceivedAt: isoReq(row.ackReceivedAt),
     parsedAt: isoReq(row.parsedAt),
     outcomeStatus: row.outcomeStatus,
-    parsedPayload: json(row.parsedPayload),
+    parsedPayload: safePayload as ClaimAcknowledgmentView["parsedPayload"],
+    offlineSimulation,
     createdAt: isoReq(row.createdAt),
   };
 }
@@ -730,6 +747,123 @@ export function buildDrizzleM23ReadService(
       if (source.status !== "in_doubt") throw new NotFoundError("in-doubt submission not found");
       return source as InDoubtSubmissionView;
     },
+    async listAssemblyPatients(actor, providerEntityId, search, limit) {
+      const normalizedSearch = search?.trim();
+      const conditions = [
+        eq(schema.admissions.organizationId, actor.organizationId),
+        eq(schema.admissions.providerEntityId, providerEntityId),
+        eq(schema.admissions.status, "active"),
+        eq(schema.patients.organizationId, actor.organizationId),
+        eq(schema.patients.status, "active"),
+        eq(schema.patientPayers.organizationId, actor.organizationId),
+        eq(schema.patientPayers.rank, 1),
+        eq(schema.patientPayers.coverageKind, "medicare_ffs"),
+        sql`${schema.patientPayers.effectiveFrom} <= CURRENT_DATE`,
+        sql`(${schema.patientPayers.effectiveTo} IS NULL OR ${schema.patientPayers.effectiveTo} >= CURRENT_DATE)`,
+      ];
+      if (normalizedSearch) {
+        const pattern = `%${normalizedSearch.replace(/[\\%_]/g, "\\$&")}%`;
+        conditions.push(
+          or(
+            ilike(schema.patients.legalFirstName, pattern),
+            ilike(schema.patients.legalLastName, pattern),
+            ilike(schema.patients.mrn, pattern),
+            ilike(
+              sql`${schema.patients.legalLastName} || ', ' || ${schema.patients.legalFirstName}`,
+              pattern,
+            ),
+          ) as (typeof conditions)[number],
+        );
+      }
+      return read(actor, async (tx) => {
+        const rows = await tx
+          .select({
+            patientId: schema.patients.id,
+            firstName: schema.patients.legalFirstName,
+            lastName: schema.patients.legalLastName,
+            mrn: schema.patients.mrn,
+          })
+          .from(schema.admissions)
+          .innerJoin(
+            schema.patients,
+            and(
+              eq(schema.patients.id, schema.admissions.patientId),
+              eq(schema.patients.organizationId, schema.admissions.organizationId),
+            ),
+          )
+          .innerJoin(
+            schema.patientPayers,
+            and(
+              eq(schema.patientPayers.patientId, schema.patients.id),
+              eq(schema.patientPayers.organizationId, schema.patients.organizationId),
+            ),
+          )
+          .where(and(...conditions))
+          .orderBy(
+            schema.patients.legalLastName,
+            schema.patients.legalFirstName,
+            schema.patients.id,
+          )
+          .limit(Math.max(1, Math.min(limit ?? 25, 50)));
+        const unique = new Map<string, ClaimAssemblyPatientView>();
+        for (const row of rows) unique.set(row.patientId, row);
+        return [...unique.values()];
+      });
+    },
+
+    async listAssemblyPatientPayers(actor, providerEntityId, patientId) {
+      return read(actor, async (tx) => {
+        const rows = await tx
+          .select({
+            id: schema.patientPayers.id,
+            coverageKind: schema.patientPayers.coverageKind,
+            rank: schema.patientPayers.rank,
+            effectiveFrom: schema.patientPayers.effectiveFrom,
+            effectiveTo: schema.patientPayers.effectiveTo,
+          })
+          .from(schema.admissions)
+          .innerJoin(
+            schema.patients,
+            and(
+              eq(schema.patients.id, schema.admissions.patientId),
+              eq(schema.patients.organizationId, schema.admissions.organizationId),
+            ),
+          )
+          .innerJoin(
+            schema.patientPayers,
+            and(
+              eq(schema.patientPayers.patientId, schema.patients.id),
+              eq(schema.patientPayers.organizationId, schema.patients.organizationId),
+            ),
+          )
+          .where(
+            and(
+              eq(schema.admissions.organizationId, actor.organizationId),
+              eq(schema.admissions.providerEntityId, providerEntityId),
+              eq(schema.admissions.patientId, patientId),
+              eq(schema.admissions.status, "active"),
+              eq(schema.patients.organizationId, actor.organizationId),
+              eq(schema.patients.status, "active"),
+              eq(schema.patientPayers.organizationId, actor.organizationId),
+            ),
+          )
+          .orderBy(
+            schema.patientPayers.rank,
+            schema.patientPayers.effectiveFrom,
+            schema.patientPayers.id,
+          );
+        return rows.map(
+          (row): ClaimAssemblyPayerCoverageView => ({
+            id: row.id,
+            coverageKind: row.coverageKind,
+            rank: row.rank,
+            effectiveFrom: row.effectiveFrom,
+            effectiveTo: row.effectiveTo,
+          }),
+        );
+      });
+    },
+
     async listClaims(actor, filter: ClaimListFilter, cursor, limit) {
       const pageOf = (from: string | undefined) =>
         read(actor, (tx) =>

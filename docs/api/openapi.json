@@ -87071,6 +87071,181 @@
         }
       }
     },
+    "/api/v1/billing/claims/assembly-patients": {
+      "get": {
+        "operationId": "getApiV1BillingClaimsAssemblypatients",
+        "tags": [
+          "23-billing-medicare"
+        ],
+        "summary": "List active Medicare hospice patients eligible for provider-scoped claim assembly",
+        "parameters": [
+          {
+            "name": "providerEntityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "patientId",
+                          "firstName",
+                          "lastName",
+                          "mrn"
+                        ],
+                        "properties": {
+                          "patientId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "firstName": {
+                            "type": "string"
+                          },
+                          "lastName": {
+                            "type": "string"
+                          },
+                          "mrn": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/claims/assembly-patients/{patientId}/coverage": {
+      "get": {
+        "operationId": "getApiV1BillingClaimsAssemblypatientsByPatientIdCoverage",
+        "tags": [
+          "23-billing-medicare"
+        ],
+        "summary": "Read safe payer coverage facts for a provider-scoped billing assembly patient",
+        "parameters": [
+          {
+            "name": "patientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerEntityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "coverageKind",
+                      "rank",
+                      "effectiveFrom",
+                      "effectiveTo"
+                    ],
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "coverageKind": {
+                        "type": "string"
+                      },
+                      "rank": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "effectiveFrom": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "effectiveTo": {
+                        "anyOf": [
+                          {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/billing/claims/in-doubt-submissions": {
       "get": {
         "operationId": "getApiV1BillingClaimsIndoubtsubmissions",

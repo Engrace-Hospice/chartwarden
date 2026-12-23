@@ -1,6 +1,7 @@
+import type { EntityLookupLoadInput, EntityLookupLoadResult } from "@chartwarden/ui";
 import {
   ClaimsBillingNotice,
-  Glyph,
+  EntityLookupField,
   InlineAlert,
   PageHeader,
   useApiClient,
@@ -20,7 +21,7 @@ import type { JSX, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
-import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
+import { ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { useSession } from "../../shell/session";
 import { tobLabel } from "./billing-status";
 import { assembleErrorMessage } from "./claim-assembly-errors";
@@ -56,6 +57,60 @@ const EMPTY_FORM: AssemblyForm = {
   tob: "811",
 };
 
+function AssemblyPatientLookupField(props: {
+  providerEntityId: string;
+  value: string;
+  onChange: (value: string) => void;
+}): JSX.Element {
+  const client = useApiClient();
+  const loadOptions = useCallback(
+    async (input: EntityLookupLoadInput): Promise<EntityLookupLoadResult> => {
+      if (!props.providerEntityId) return { options: [], nextCursor: null };
+      const { data, error } = await client.GET("/api/v1/billing/claims/assembly-patients", {
+        params: {
+          query: {
+            providerEntityId: props.providerEntityId,
+            ...(input.query.trim() ? { q: input.query.trim() } : {}),
+            limit: Math.min(input.limit, 50),
+          },
+        },
+      });
+      if (error) throw error;
+      return {
+        options: (data?.items ?? []).map((patient) => {
+          const name = `${patient.lastName}, ${patient.firstName}`;
+          return {
+            id: patient.patientId,
+            label: `${name} · ${patient.mrn}`,
+            searchLabel: `${name} ${patient.mrn}`,
+            description: `MRN ${patient.mrn}`,
+          };
+        }),
+        nextCursor: null,
+      };
+    },
+    [client, props.providerEntityId],
+  );
+
+  return (
+    <EntityLookupField
+      label="Patient"
+      value={props.value}
+      onChange={(value) => props.onChange(value)}
+      loadOptions={loadOptions}
+      placeholder={
+        props.providerEntityId
+          ? "Search eligible patient name or MRN..."
+          : "Select provider first..."
+      }
+      hint="Only active hospice patients covered by this provider are listed."
+      disabled={!props.providerEntityId}
+      required
+      pageSize={50}
+    />
+  );
+}
+
 // TASK-021 — the in-progress form survives an in-SPA navigation away and back via the write-workflow draft cache
 // (process memory only — see write-workflow.ts for why this can't be sessionStorage/localStorage: patientId is PHI).
 const DRAFT_KEY = "claim-assembly-wizard";
@@ -86,6 +141,7 @@ export function ClaimAssemblyWizard(): JSX.Element {
     form.serviceFrom !== "" && form.serviceTo !== "" && form.serviceFrom > form.serviceTo;
   // #851 — early, non-mutating payer check; the assemble call below stays authoritative.
   const { status: payerStatus, retry: retryPayerCheck } = usePayerPreflight(
+    form.providerEntityId,
     form.patientId,
     form.serviceFrom,
     form.serviceTo,
@@ -183,14 +239,13 @@ export function ClaimAssemblyWizard(): JSX.Element {
           <ProviderEntityLookupField
             label="Provider entity"
             value={form.providerEntityId}
-            onChange={(v) => setForm((f) => ({ ...f, providerEntityId: v }))}
+            onChange={(v) => setForm((f) => ({ ...f, providerEntityId: v, patientId: "" }))}
             required
           />
-          <PatientLookupField
-            label="Patient"
+          <AssemblyPatientLookupField
+            providerEntityId={form.providerEntityId}
             value={form.patientId}
             onChange={(v) => setForm((f) => ({ ...f, patientId: v }))}
-            required
           />
           <div
             style={{
