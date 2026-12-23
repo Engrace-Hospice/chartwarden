@@ -871,7 +871,192 @@ encrypted notice artifact and response read-back, and evaluate the post-filing-w
 still owns the normal claim assembly/validation and customer-facing 837I journey. No genuine vendor
 Test or production readiness is claimed.
 
-### Final publication and qualification record
+## BIL-UAT1F2 — Operational NOE Lifecycle and Claim Readiness
+
+This continuation closes the offline operational NOE lifecycle and the related M23 post-window
+claim-readiness qualification. It does not qualify the customer-facing claim submission ceremony,
+an institutional 837I dispatch, or genuine Claim.MD behavior.
+
+### Source and isolated runtime
+
+- Starting published PR #1415 head: 144d8056c2a825f1e50aa66c7c0c0013d5d5972a.
+- Implementation commit: 0a0dab76db33a7a15a55d61ab2a6ff4c0f71b611.
+- The documentation commit is recorded by the final Git head after publication.
+- PR #1415 remains open and Draft, based on task/bil-uat1e2-qualification-20261221; PR #1409
+  remains Draft. No merge, rebase, retarget, or deployment was performed.
+- Task-owned runtime: Compose project chartwarden-bil-uat1d-6c2d2a6b, database
+  chartwarden_biluat1c_6c2d2a6b. Runtime identity was checked before rebuilding. The application
+  connection used chartwarden_app with NOBYPASSRLS and no staging-capability role membership. API,
+  worker, web, PostgreSQL, Redis, and protected storage were healthy after the final-source image
+  rebuild.
+- Task-local networks remained internal and external egress probes were denied. No genuine
+  clearinghouse credential or production credential was loaded. The runtime remains retained for
+  UAT1G; no other database, Redis, storage, worktree, branch, or stash was cleaned or reset.
+
+### Operational NOE and evidence lifecycle
+
+The clean task-owned scenario used the fixture clock and real browser/API/application composition:
+
+| Event | Persisted or observed result |
+| --- | --- |
+| Election/admission effective date | 2026-10-01 |
+| Synthetic NOE transport and acknowledgment date | 2026-10-06, day 5 |
+| M23 claim validation date | 2026-10-07, day 6 |
+| Operational NOE | ack_accepted, explicitly synthetic acknowledgment provenance |
+| NOE upload in the clean lifecycle | Exactly one request to the internal interceptor over the actual Claim.MD adapter HTTP boundary |
+| Queue replay/restart after completion | No second NOE upload |
+| Durable acknowledgment evidence | Two normal acknowledgment records (999 and 277CA processing results) |
+| Protected evidence | Rendered notice artifact persisted with its integrity digest; protected receipt evidence persisted with two receipt observations |
+| Institutional 837I upload | Zero |
+| M23 submission | None |
+
+The upload moved through the normal M23 notice request, transactional outbox, relay, BullMQ,
+registered notice worker, real Claim.MD adapter, and task-owned interceptor. The adapter parsed the
+synthetic transport response; normal acknowledgment processing persisted the synthetic 999 and
+277CA results. Neither the response nor acknowledgment represents CMS/MAC acceptance, vendor
+acceptance, payer adjudication, or payment.
+
+Rendered notice X12 remains tenant-ring encrypted in the existing M23 PostgreSQL artifact store and
+is read back with its SHA-256 integrity check. Claim.MD notice receipt facts use the existing
+organization-scoped protected evidence store, including encrypted billing-identifier material.
+Authorized notice reads expose only safe status and evidence-presence/count fields. The RustFS
+qualification remains a separate general storage check and was not used as a substitute for M23
+notice evidence persistence.
+
+### Normal M23 claim readiness
+
+The browser journey assembled the institutional claim through the normal M23 assembly route after
+the NOE acknowledgment workers completed. The ordinary validator produced one READY claim with one
+RHC line and no institutional submission:
+
+- Service period: 2026-10-01 through 2026-10-28; 28 service days and 28 units.
+- Unit rate: 26,247 cents; independently reconstructed line and claim charge: 734,916 cents.
+- Sequestration: 2.00%; independently recomputed expected payment: 720,218 cents.
+- Validation outcome: all_pass; noe_timeliness_5d passed on day 6 because the persisted synthetic
+  acknowledgment date was day 5. Its configured finding severity remains error; no rule was
+  suppressed.
+- The M23 preparation projection resolved Claim.MD in Test mode and reported the route verified.
+  The account is still a synthetic draft account with pending offline-contract enrollment
+  provenance, no BAA evidence, and no vendor verification.
+
+The final-source repeat ran after up --rebuild and API/worker restart. Three distinct fresh
+billing-only passkey sessions exercised NOE read-back, post-window claim validation, and a final
+authenticated read-back after component restart. The final run observed the same READY claim and
+protected NOE evidence; the NOE was already accepted at run start, so it produced zero additional
+NOE uploads and zero 837I uploads. Replay did not re-dispatch the completed notice.
+dispatchEnabled remains false; the narrow offline NOE contract is not external submission
+authority.
+
+### Focused negative and boundary evidence
+
+- Offline authorization is required at the notice pre-run and final transport fences. A focused test
+  revokes allowsTransaction between these fences and confirms refusal before evidence reservation
+  or transport invocation.
+- Ordinary, unverified external contexts, wrong account/route/provider scope, unsupported transaction
+  types, and external endpoint selection continue to refuse. NOTR and institutional 837I are not
+  enabled by the NOE capability.
+- Ordinary account readiness still requires its existing BAA/enrollment evidence; the synthetic
+  account does not satisfy that predicate. Production composition remains fail-closed.
+- The 5-day deadline policy tests and the actual day-5-ack/day-6-validation M23 run passed. No
+  operational acknowledgment was inserted directly into the database.
+- Notice response/receipt projection tests refuse unauthorized and cross-tenant reads and do not
+  expose raw response or X12 content.
+- The focused final transport test proves the capability revocation fence. It does not claim a
+  separate live PostgreSQL race that revokes the persisted payer-route row between BullMQ worker
+  authorization and the HTTP call.
+
+### Commands and verification
+
+Final-source runtime and browser commands:
+
+~~~bash
+bun run billing:uat1d -- status
+bun run billing:uat1d -- up --rebuild
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-noe-claim
+bun run billing:uat1d -- verify
+~~~
+
+The final-source browser command passed all three browser scenarios: operational NOE processing,
+post-window institutional claim validation, and durable NOE/READY claim read-back in a fresh
+authenticated session. The initial clean lifecycle had one intercepted operational NOE request;
+the post-rebuild qualification had zero additional requests. No genuine vendor request or genuine
+claim POST occurred.
+
+Focused verification on the implementation source:
+
+| Command/check | Result |
+| --- | --- |
+| bunx vitest run apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-submission.test.ts apps/backend/src/modules/23-billing-medicare/jobs/m23-pre-run-hold.test.ts apps/backend/src/modules/23-billing-medicare/services/external-notice-filing-worker.test.ts apps/backend/src/modules/23-billing-medicare/services/notice-deadline-policy.test.ts --reporter=dot | Passed: 4 files, 53 tests |
+| Focused offline capability, account/route, notice view, acknowledgment, and M23 validation suites | Passed; the prior focused set was 8 files / 135 tests |
+| Affected backend, scripts, and web TypeScript projects | Passed |
+| bunx tsc --noEmit -p e2e/tsconfig.json --pretty false | Existing unrelated failure only: e2e/specs/wardenlens-unified-review.spec.ts:138, disagreed not assignable to the existing WardenLens union. The Billing E2E file had no reported type error. |
+| bun run arch:migration-numbering, bun run arch:migration-compat, bun run arch:tenancy, bun run arch:compliance | Passed; migration 1635 is the new additive receipt audit trigger migration |
+| Changed-file bunx biome check | Exit 0; 27 warning-only diagnostics in existing large composition/context files |
+| bun run harness:phi-scan --staged | Passed: 50 files clean before implementation commit; the commit hook repeated the PHI scan and Gitleaks with no findings |
+| git diff --cached --check | Passed before implementation commit |
+| bun run billing:uat1d -- verify | Passed after final-source rebuild and browser qualification, including app-role, M2/M35, protected storage, worker/API, and egress checks |
+
+PR #1415 currently reports no automatic checks because this stacked PR targets a non-main branch;
+the repository PR workflow does not trigger for that base. The manually dispatched workflow run
+51050455785 was for an earlier qualification SHA and failed before useful full qualification: its
+build job hit the existing WardenLens E2E type error, while multiple disposable live jobs failed
+during container initialization. Those results are not counted as passing tests. The required
+human code-owner review remains outstanding. No issue was closed and no dependency PR was merged.
+
+### Remaining scope
+
+UAT1F2 qualifies the operational NOE workflow, protected synthetic acknowledgment evidence, normal
+post-window claim validation, durable READY read-back, and no-resend behavior in the isolated
+runtime. It does not complete BIL-UAT1. UAT1G still needs the customer-facing Claim Assembly Wizard
+and submission confirmation journey, durable M23 submission/outbox/BullMQ delivery, one intercepted
+institutional 837I request, protected submission-response read-back, and focused duplicate/ambiguous
+send behavior through a fresh customer session. Any intercepted result remains synthetic; no
+genuine Claim.MD acceptance or production release is claimed.
+
+Request totals for this lot: one intercepted operational NOE upload in the clean lifecycle and zero
+additional NOE uploads on final-source replay; zero intercepted institutional 837I uploads; two
+persisted explicitly synthetic acknowledgment records; one READY claim; zero M23 submissions; zero
+genuine vendor requests; zero genuine healthcare requests; zero genuine claim POSTs.
+
+The full clean lifecycle recorded eight intercepted read-only contract requests, one operational
+NOE request, zero institutional 837I requests, one persisted dispatch attempt (zero-based attempt
+index 0), two acknowledgments, one protected rendered notice artifact, and two receipt observations.
+The replay after rebuilding the final source recorded zero additional read-only, NOE, or 837I
+requests. Negative probes that refused before the transport boundary did not count as interceptor
+requests.
+
+### Earlier partial criteria and current PR state
+
+The original UAT1D and UAT1F1 partial results above remain as historical records. This later evidence
+closes their specific outstanding criteria: the operational NOE outbox/BullMQ job now has a
+correlated persisted notice and acknowledgment outcome for UAT1D; UAT1F1's actual M23 notice
+execution, protected notice evidence read-back, and claim-specific Claim.MD Test route/readiness
+projection are exercised here.
+
+GitHub state was refreshed before publication:
+
+| Item | Current state and action |
+| --- | --- |
+| PR #1415 | Open Draft; head was 144d8056c2a825f1e50aa66c7c0c0013d5d5972a before this continuation, base is task/bil-uat1e2-qualification-20261221. No automatic checks were attached. Publish this continuation here and request the required code-owner review. |
+| PR #1406 | Open, non-Draft, main-targeting at f1a56cb9f586fc792ee4a8518f9e136dc7542617. Secret/PHI, compliance, and repo-wide lint checks passed; reviewDecision is empty and fabwebdev is requested. M40 remains a separate dependency and was not copied or merged here. |
+| PR #1407 | Open, non-Draft, main-targeting at 8089b9f0bcc79cff54450e28449c455374080fea. Secret/PHI, compliance, and repo-wide lint checks passed; reviewDecision is empty and no reviewer is requested. Its helper was not used as a substitute for operational NOE evidence. |
+| PR #1409 | Open Draft to main at 3218a4097a1c15d88344dd6e4cde82cf50bf40da. Secret/PHI, compliance, and repo-wide lint checks passed at that head; full 837I customer submission remains UAT1G. |
+| PR #1301 | Open Draft to main at c1d28843ec2ef313c768deb90623a4c50bbabba5. Its three PR-gate checks passed; genuine Stedi Test and production scope remain separate. |
+| PR #1408 | Open Draft, stacked on #1301 at 14bc3bd6bec00acc7d2a3839e5c848b2712debb1; no checks attached. No integration action was taken. |
+| PR #1302 | Merged. |
+| Issue #820 | Open: claim-status acknowledgment replay beyond no_receipt and fetchClaimStatus remain. This NOE result does not satisfy or close it. |
+
+Manual CI run 51050455785 completed with failure on head 0f4c6020866b4257cb343a906c74581d0c0d0fd6.
+Its secret/PHI scan and production migration path passed. build-and-verify failed at the E2E
+TypeScript step on the unrelated WardenLens union mismatch at line 138; later full-repository
+lifecycle jobs failed during container initialization before their test assertions. This run is
+not evidence for this continuation's head. A human code-owner review remains required; no PR was
+merged, no issue was closed, and no deployment was performed.
+
+### Earlier UAT1F1 publication record (historical)
+
+The following values describe the preceding UAT1F1 publication. The UAT1F2 source, runtime,
+qualification result, and refreshed PR state are recorded above.
 
 - Starting published implementation head: `660cc0dde32bec89a49f5a2b239010cb742c091e`.
 - Final implementation commit: `0f4c6020866b4257cb343a906c74581d0c0d0fd6` (`feat(billing): isolate Claim.MD offline UAT transport`).

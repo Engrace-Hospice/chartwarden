@@ -292,3 +292,32 @@ remains `pending` with `offline_uat_contract` provenance, and no BAA or vendor v
 recorded. The intercept is not genuine Claim.MD behavior. Do not use this workflow for an external
 account or endpoint. The only supported intercepted upload here is an NOE; NOTR and institutional
 837I uploads remain refused.
+
+### UAT1F2 qualification result
+
+The final-source qualification used the same task-owned runtime after rebuilding the API, worker,
+web and migration images. The clean lifecycle dispatched exactly one operational NOE upload to the
+internal interceptor; after the component restart, a replay/read-back run dispatched zero additional
+NOE uploads and zero 837I uploads. It read back two synthetic acknowledgment records and two
+protected receipt observations, plus the tenant-encrypted rendered notice artifact with its digest.
+
+M23 assembled one 28-day RHC claim and ran the ordinary validator on 2026-10-07. A synthetic
+acknowledgment dated 2026-10-06 passed the five-day NOE rule; the claim reached READY with the
+persisted charge and expected payment reconciled to the fixture's units, rate and sequestration.
+Three separate fresh billing-only passkey browser sessions performed the notice, claim-validation,
+and post-restart read-back phases. The repeated completed notice was not sent again. No 837I
+submission was created. This is offline synthetic qualification only; account enrollment remains
+pending, no BAA or vendor verification is recorded, and external dispatch remains disabled.
+
+To replay against the retained UAT1F2 runtime:
+
+~~~bash
+bun run billing:uat1d -- up --rebuild
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-noe-claim
+bun run billing:uat1d -- verify
+~~~
+
+The runtime command authenticates with task-owned fictional billing identities and waits for M2
+passkey rate limits between sessions. If Playwright's bundled Chromium is unavailable, the explicit
+executable path above selects the installed system Chrome without changing authentication or the
+browser test configuration.
