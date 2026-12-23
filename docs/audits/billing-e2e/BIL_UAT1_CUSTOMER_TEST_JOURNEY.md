@@ -1373,7 +1373,7 @@ qualification for this continuation.
 
 This continuation includes local implementation commit
 `435e3cf24407135cb71eb84a85fa3a94c4f7f15a` and documentation refresh commit
-`dd8e686e0c067540814e626d6da81651ed46b232`, both based on
+`dd8e686e04bc8a1f207fa22a84968d009d33067b`, both based on
 `cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`. Neither is published. PR #1415 remains open,
 Ready for Review, at published head `cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, with no check
 rollup and no submitted requested review. No remote branch, PR description, issue, review, or merge
