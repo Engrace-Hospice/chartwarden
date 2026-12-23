@@ -44,12 +44,6 @@ vi.mock("bullmq", () => ({
         opts: { repeat, ...template.opts },
       });
     }
-    async getRepeatableJobs() {
-      return [];
-    }
-    async removeRepeatableByKey() {
-      return true;
-    }
     async close() {}
   },
 }));

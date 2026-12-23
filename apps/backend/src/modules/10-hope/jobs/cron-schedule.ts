@@ -45,12 +45,9 @@ export const m10SchedulerId = (queueName: string): string => `${queueName}.sched
  * Why not `queue.add(..., { repeat })`: BullMQ keeps the first-registered delayed job and its options, and every later
  * firing copies them, so changing attempts/backoff on an already-registered repeat key has no effect (the two watchdogs'
  * `attempts: 1` would never reach an environment that already held the repeatable with 5). Upserting under a fixed
- * scheduler id is idempotent and replaces the options on every boot. A legacy `add({ repeat })` trigger an earlier deploy
- * left in Redis would run beside the scheduler (two ticks per firing), so every other trigger under the job name is
- * removed AFTER the upsert succeeded (a failed upsert leaves the legacy trigger, never zero schedules). During a rolling
- * deploy an old replica that still registers the legacy trigger can re-create it until a new replica next boots: a
- * transient double tick, which the watchdogs absorb (every write is keyed on the status it was planned from and every
- * alert is deduped on `(org, correlationId)`). Same shape as M36's `scheduleM36IntegrityJobs`.
+ * scheduler id is idempotent and replaces the options on every boot. Legacy v5 repeatable metadata is removed by the
+ * v5 migration release before v6 is deployed; this v6 code must not call removed APIs. Same shape as M36's
+ * `scheduleM36IntegrityJobs`.
  */
 export async function scheduleM10Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const jobs: readonly [M10QueueName, M10ScheduledJobName][] = [
@@ -81,11 +78,6 @@ export async function scheduleM10Jobs(connection: ConnectionOptions): Promise<Qu
           },
         },
       );
-      for (const stale of await queue.getRepeatableJobs()) {
-        if (stale.name === SCHEDULED_JOB_NAME && stale.key !== schedulerId) {
-          await queue.removeRepeatableByKey(stale.key);
-        }
-      }
     }
     return queues;
   } catch (error) {
