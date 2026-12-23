@@ -158,7 +158,8 @@ test.describe("Billing UAT fictional clinical fixture", () => {
     );
     if (!DOMAIN) throw new Error("private UAT domain identity is unavailable");
     const domain = DOMAIN;
-    const acknowledgedAt = new Date().toISOString();
+    const fixtureTimestamp = `${domain.referenceDate}T12:00:00.000Z`;
+    const acknowledgedAt = fixtureTimestamp;
     const billing = await actorPage(browser);
     const intake = await actorPage(browser);
     const physician = await actorPage(browser);
@@ -191,8 +192,9 @@ test.describe("Billing UAT fictional clinical fixture", () => {
         {
           electionPeriodId: domain.electionPeriodId,
           effectiveDate: domain.referenceDate,
-          primaryDiagnosisIcd10: "C34.90",
+          primaryDiagnosisIcd10: "G30.9",
           electedProviderEntityId: domain.providerEntityId,
+          electedAttendingPhysicianId: domain.canonicalPhysicianId,
           waiverAcknowledged: true,
         },
       );
@@ -218,7 +220,7 @@ test.describe("Billing UAT fictional clinical fixture", () => {
         `/api/v1/admissions/${domain.admissionId}/admission-recommendation`,
         {
           recommendedByUserId: domain.physicianUserId,
-          recommendedAt: new Date().toISOString(),
+          recommendedAt: fixtureTimestamp,
           capacity: "medical_director",
           attendingConsulted: false,
           ifVersion: await admissionVersion(physician.page, domain),
@@ -234,7 +236,7 @@ test.describe("Billing UAT fictional clinical fixture", () => {
         `/api/v1/election-periods/${domain.electionPeriodId}/cti`,
         {
           hospiceMedicalDirectorId: domain.canonicalPhysicianId,
-          terminalDiagnosisIcd10: "C34.90",
+          terminalDiagnosisIcd10: "G30.9",
           prognosisStatement:
             "Fictional software qualification scenario only; not a clinical opinion or evidence about any real person.",
           narrative:
@@ -323,7 +325,7 @@ test.describe("Billing UAT fictional clinical fixture", () => {
                 ? existingTerminal
                 : [
                     {
-                      icd10Code: "C34.90",
+                      icd10Code: "G30.9",
                       description:
                         "Fictional terminal diagnosis for this isolated Billing UAT scenario.",
                     },
@@ -364,7 +366,7 @@ test.describe("Billing UAT fictional clinical fixture", () => {
           {
             ifVersion: Number(addendum.version),
             signerKind: "beneficiary",
-            signedAt: new Date().toISOString(),
+            signedAt: fixtureTimestamp,
           },
         );
         expect(
@@ -425,14 +427,14 @@ test.describe("Billing UAT fictional clinical fixture", () => {
       if (
         !existingProblems.some((value) => {
           const problem = bodyRecord(value);
-          return problem.kind === "terminal" && problem.icd10Code === "C34.90";
+          return problem.kind === "terminal" && problem.icd10Code === "G30.9";
         })
       ) {
         const added = await apiPost(
           nurse.page,
           `/api/v1/care-plans/${String(carePlan.id)}/problems`,
           {
-            icd10Code: "C34.90",
+            icd10Code: "G30.9",
             description:
               "Fictional terminal diagnosis used only by the disposable Billing UAT scenario.",
             kind: "terminal",
@@ -458,7 +460,7 @@ test.describe("Billing UAT fictional clinical fixture", () => {
           const problem = bodyRecord(value);
           return (
             problem.kind === "terminal" &&
-            problem.icd10Code === "C34.90" &&
+            problem.icd10Code === "G30.9" &&
             problem.status === "active" &&
             problem.source === "clinical"
           );
@@ -471,7 +473,7 @@ test.describe("Billing UAT fictional clinical fixture", () => {
       const planId = String(carePlanAfterProblem.id);
       const terminalProblem = (carePlanAfterProblem.problems as unknown[])
         .map(bodyRecord)
-        .find((problem) => problem.kind === "terminal" && problem.icd10Code === "C34.90");
+        .find((problem) => problem.kind === "terminal" && problem.icd10Code === "G30.9");
       expect(
         terminalProblem?.id,
         "the active M7 terminal problem anchors the initial plan",

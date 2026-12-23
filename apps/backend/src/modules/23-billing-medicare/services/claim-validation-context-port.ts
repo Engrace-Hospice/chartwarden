@@ -60,6 +60,20 @@ export interface ClaimValidationContextPortDeps {
     readonly electionEffectiveDate: IsoDate;
     readonly validationAt: Date;
   }) => NoeStatusSnapshot | null | Promise<NoeStatusSnapshot | null>;
+  /**
+   * Server-composed authorization for an acknowledgment explicitly tagged as offline UAT evidence.
+   * Ordinary production compositions omit this port and therefore cannot treat that evidence as payer acceptance.
+   */
+  readonly syntheticNoeEvidenceAuthorized?: (input: {
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly admissionId: string;
+    readonly effectiveDate: IsoDate;
+    readonly validationAt: Date;
+    readonly runtimeProject: string;
+    readonly accountReference: string;
+    readonly routeFingerprint: string;
+  }) => boolean | Promise<boolean>;
 }
 
 export function buildClaimValidationContextPort(
@@ -79,6 +93,7 @@ export function buildClaimValidationContextPort(
         patientId: claim.patientId,
         serviceFrom: claim.serviceFrom,
         serviceTo: claim.serviceTo,
+        actorUserId: actor.userId,
       });
       const lines = await new repositories.ClaimLineRepository(tx).listForClaim(claim.id);
       // Two-tier RHC carry-over, re-derived (a newer HETS check or a corrected stay surfaces as a HIPPS diff).
@@ -140,6 +155,69 @@ export function buildClaimValidationContextPort(
             asOf,
           )
         : null;
+      if (
+        noeRow?.state === "ack_accepted" &&
+        noeRow.latestAcknowledgmentId &&
+        noeRow.latestSubmissionId
+      ) {
+        const acknowledgment = await new repositories.ClaimAcknowledgmentRepository(tx).findById(
+          noeRow.latestAcknowledgmentId,
+        );
+        const parsed = acknowledgment?.parsedPayload;
+        const provenance =
+          typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>).syntheticProvenance
+            : null;
+        const provenanceRecord =
+          typeof provenance === "object" && provenance !== null && !Array.isArray(provenance)
+            ? (provenance as Record<string, unknown>)
+            : null;
+        const accountReference = provenanceRecord?.accountReference;
+        const routeFingerprint = provenanceRecord?.routeFingerprint;
+        const runtimeProject = provenanceRecord?.runtimeProject;
+        if (
+          acknowledgment &&
+          acknowledgment.organizationId === orgId &&
+          acknowledgment.submissionId === noeRow.latestSubmissionId &&
+          provenanceRecord?.source === "offline_uat_contract" &&
+          typeof runtimeProject === "string" &&
+          typeof accountReference === "string" &&
+          typeof routeFingerprint === "string"
+        ) {
+          const allowed =
+            deps.syntheticNoeEvidenceAuthorized !== undefined &&
+            (await deps.syntheticNoeEvidenceAuthorized({
+              organizationId: orgId,
+              providerEntityId: claim.providerEntityId,
+              admissionId: facts.admission.admissionId,
+              effectiveDate: noeRow.electionEffectiveDate,
+              validationAt: asOf,
+              runtimeProject,
+              accountReference,
+              routeFingerprint,
+            }));
+          if (!allowed) {
+            noeSnapshot = null;
+          } else if (noeSnapshot) {
+            noeSnapshot = {
+              ...noeSnapshot,
+              syntheticTestProvenance: {
+                kind: "offline_uat_contract",
+                fixtureId: "offline_uat_contract",
+                intendedTransport: "test",
+                accountReference,
+                routeFingerprint,
+                acknowledgmentId: acknowledgment.id,
+                observedAt: acknowledgment.ackReceivedAt.toISOString(),
+              },
+            };
+          }
+        } else if (provenanceRecord?.source === "offline_uat_contract") {
+          // A synthetic marker with a missing, cross-tenant, or wrong-submission acknowledgment
+          // must not inherit the accepted state from the operational NOE row.
+          noeSnapshot = null;
+        }
+      }
       if (!noeRow && deps.isolatedSyntheticNoeTestEvidence) {
         // A rejected/cancelled operational NOE is not effective for billing, but its existence must still
         // prevent a simulated acknowledgment from overwriting the real filing history in a test composition.

@@ -1289,6 +1289,16 @@ export function buildDrizzleM23WriteService(
           noeId: noe.id,
           claimControlNumber: noe.noeControlNumber,
         });
+        // Bind the notice's safe status projection to the exact queued attempt in the same
+        // transaction as its outbox event. Otherwise a pre-dispatch renderer refusal is durable
+        // in claim_submission but invisible from the notice read because latestSubmissionId stays
+        // null until the success-only transition to SUBMITTED.
+        if (noe.latestSubmissionId !== submission.id) {
+          const linked = await repo.transitionToState(noe.id, noe.version, noe.state, {
+            latestSubmissionId: submission.id,
+          });
+          if (!linked.ok) throw staleVersion(linked.currentVersion);
+        }
         const { jobId } = await jobs.enqueue("noe.submit", `${actor.organizationId}:${noe.id}`, {
           noeId: noe.id,
           submissionId: submission.id,
@@ -1359,6 +1369,12 @@ export function buildDrizzleM23WriteService(
           notrId: notr.id,
           claimControlNumber: notr.notrControlNumber,
         });
+        if (notr.latestSubmissionId !== submission.id) {
+          const linked = await repo.transitionToState(notr.id, notr.version, notr.state, {
+            latestSubmissionId: submission.id,
+          });
+          if (!linked.ok) throw staleVersion(linked.currentVersion);
+        }
         const { jobId } = await jobs.enqueue("notr.submit", `${actor.organizationId}:${notr.id}`, {
           notrId: notr.id,
           submissionId: submission.id,

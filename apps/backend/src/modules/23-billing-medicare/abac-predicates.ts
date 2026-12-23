@@ -11,8 +11,9 @@
 //   provider_entity_billing_scope      — the actor's membership is scoped to the resource's ProviderEntity
 //                                        (or holds org-wide billing scope, or is a system principal for
 //                                        the M25/M26 service-to-service seam calls).
-//   claim_in_billing_manager_caseload  — the claim's patient is in the actor's caseload AND the claim's
-//                                        ProviderEntity is in scope (both must hold for a scoped role).
+//   claim_in_billing_manager_caseload  — the claim's ProviderEntity is in scope; tenant billing roles use
+//                                        their provider-scoped billing assignment, while clinical roles
+//                                        additionally require the patient's M5 caseload assignment.
 //   override_role_eligible             — the actor holds the `overrideRoleRequired` role the failed
 //                                        validation_result's rule demands (typed OverrideRole check, read
 //                                        from the code-side rule registry — not a string match).
@@ -97,6 +98,19 @@ export type M23RegisteredAbacPredicate = (typeof M23_REGISTERED_ABAC_PREDICATES)
 export const ORG_WIDE_BILLING_SCOPE_ROLES: readonly string[] = [
   "org_admin",
   "compliance_officer",
+] as const;
+
+/**
+ * Billing roles whose M23 default permissions are provider-scoped rather than tied to a clinical M5
+ * patient assignment. M5 patient assignments represent care-team membership and must not be fabricated
+ * for billing staff. RBAC still decides which claim operations each role may perform; this list only
+ * supplies the resource scope after the claim's provider has passed `inProviderScope`.
+ */
+export const PROVIDER_SCOPED_BILLING_CLAIM_ROLES: readonly string[] = [
+  "billing_manager",
+  "biller",
+  "coder",
+  "accounts_receivable",
 ] as const;
 
 /**
@@ -357,9 +371,11 @@ export function buildM23AbacPredicates(
       return inProviderScope(context, facts.providerEntityId);
     },
 
-    // The claim's patient is in the actor's caseload AND the claim's ProviderEntity is in scope. §4.7. An
-    // org-wide billing role / system principal satisfies BOTH axes; otherwise both the provider scope and
-    // the M5 caseload membership must hold. Guards the claim read / update / submit / replace / void paths.
+    // Claim access has two legitimate scoping contracts. Tenant billing roles are scoped to their server-
+    // assembled provider entities and rely on RBAC for the exact billing operation. Clinical and other
+    // non-billing roles must also have the patient in their active M5 caseload. Org-wide roles and verified
+    // system principals retain their existing broad-scope behavior. In every case the claim is loaded under
+    // organization RLS and the provider check runs before any role-specific scope allowance.
     claim_in_billing_manager_caseload: async (context, target) => {
       const claimId = targetStr(target, "claimId");
       if (!claimId) return false; // route must supply the claim id → fail-closed
@@ -369,6 +385,10 @@ export function buildM23AbacPredicates(
       // Broad-scope principals bypass the per-patient caseload axis (they see every provider's claims).
       if (isSystemPrincipal(context)) return true;
       if (ORG_WIDE_BILLING_SCOPE_ROLES.some((r) => hasRole(context, r))) return true;
+      // Billing roles are not members of the clinical M5 caseload. Their explicit M23 role templates grant
+      // billing access at provider scope (M5 §6 permits patient reads under billing scope). Never let this
+      // bypass an absent or mismatched provider binding, which was checked above.
+      if (PROVIDER_SCOPED_BILLING_CLAIM_ROLES.some((r) => hasRole(context, r))) return true;
       if (!context.userId) return false;
       return isInCaseload({
         organizationId: context.organizationId,

@@ -111,6 +111,52 @@ describe("notice lifecycle projections", () => {
     expect(JSON.stringify(view.evidenceTimeline)).not.toContain("MBI");
   });
 
+  it("labels an offline synthetic NOE acknowledgment as simulated rather than MAC acceptance", () => {
+    const view = mapNoe(
+      {
+        ...noeRow,
+        state: "ack_accepted",
+        acceptedAt: recordedAt,
+        latestSubmissionId: "00000000-0000-4000-8000-000000000099",
+      } as repositories.NoeRecord,
+      [],
+      recordedAt,
+      null,
+      true,
+    );
+    expect(view.syntheticAcknowledgment).toBe(true);
+    expect(view.evidenceTimeline).toContainEqual(
+      expect.objectContaining({
+        kind: "synthetic_acknowledgment",
+        verification: "simulated",
+        safeSummary: expect.stringContaining("not MAC or payer acceptance"),
+      }),
+    );
+    expect(view.evidenceTimeline).not.toContainEqual(
+      expect.objectContaining({ kind: "mac_accepted" }),
+    );
+  });
+
+  it("projects only safe metadata for protected notice transport evidence", () => {
+    const view = mapNoe(noeRow, [], created, null, true, {
+      artifactPersisted: true,
+      receiptEvidencePersisted: true,
+      receiptObservationCount: 1,
+      acknowledgmentCount: 2,
+      lastReceiptObservedAt: recordedAt.toISOString(),
+    });
+    expect(view.protectedTransportEvidence).toEqual({
+      artifactPersisted: true,
+      receiptEvidencePersisted: true,
+      receiptObservationCount: 1,
+      acknowledgmentCount: 2,
+      lastReceiptObservedAt: recordedAt.toISOString(),
+    });
+    expect(JSON.stringify(view.protectedTransportEvidence)).not.toMatch(
+      /accountReference|routeFingerprint|payloadSha256|raw|ciphertext/i,
+    );
+  });
+
   it("does not apply five-day NOTR deadline when an org-scoped final claim is already filed", () => {
     const view = mapNotr(notrRow, [], new Date("2026-11-04T12:00:00Z"), true);
     expect(view.deadline).toMatchObject({ applies: false, risk: "not_applicable" });

@@ -80,6 +80,8 @@ export function mountAdmissionRoutes(
   priorElectionClosure?: PriorElectionClosurePort,
   /** Milestone 10a — the NOMNC / expedited-review service; its routes mount when bound. */
   nomnc?: NomncService,
+  /** Optional server-composed clock for an explicitly isolated synthetic UAT runtime. */
+  nowProvider: () => Date = () => new Date(),
 ): AdmissionRouteService {
   // 42 CFR 418.25(a) / 418.26(b) — ONE physician-authority binding for the route-40 predicate and the service.
   const physicianAuthority = createDbPhysicianAuthority(db);
@@ -102,6 +104,8 @@ export function mountAdmissionRoutes(
       f2fClinicianRoles,
       f2fSignedNotes,
       physicianAuthority,
+      undefined,
+      nowProvider,
     ),
   );
   _registerM6Routes(app, {

@@ -49,9 +49,10 @@ clinical workflow:
 
 ```bash
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- seed-domain
-CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- seed-transport
 CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- complete-domain
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-21 bun run billing:uat1d -- verify-transport
 ```
 
 The date is an explicit fictional reference date used for coverage and admission. The tested value
@@ -152,9 +153,10 @@ bun run billing:uat1d -- down
 bun run billing:uat1d -- up
 bun run billing:uat1d -- seed
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- seed-domain
-CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- seed-transport
 CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- complete-domain
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-12-22 bun run billing:uat1d -- verify-transport
 bun run billing:uat1d -- browser
 bun run billing:uat1d -- verify
 ```
@@ -185,9 +187,11 @@ external egress or reuse these identities for production data.
 
 ## Offline Claim.MD transport qualification (BIL-UAT1F1)
 
-The optional offline transport is available only after the fictional domain fixture has been
-prepared and authenticated through its supported clinical workflow. Provision and verify it with
-the same task-owned launcher:
+The optional offline transport is provisioned after the M5/M6 identity and admission reservation
+exists, then clinical completion runs against the server-pinned fictional clock supplied by that
+exact offline composition. M6 activation opens the election period, so the offline clock must be
+pinned to the reservation's election date before activation. Provision and verify it with the same
+task-owned launcher:
 
 ```bash
 bun run billing:uat1d -- seed-transport
@@ -239,3 +243,52 @@ server composition, not through a customer-facing claim screen: the fictional ad
 assembled claim, so claim-specific preparation and customer submission remain UAT1G work. Remove
 only this task-owned runtime using the normal identity-checked commands in “Restart and clean
 recreation”; do not reuse its private credentials or account identity in another environment.
+
+## Offline NOE and claim readiness qualification (BIL-UAT1F2)
+
+Use one explicit historical fixture timeline. The provider, admission, election and 28-day RHC
+period begin on 2026-10-01. Provision the Test-only account and route before authenticated clinical
+activation so M6 uses the reservation's server-pinned election clock:
+
+```bash
+bun run billing:uat1d -- up --rebuild
+bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-transport
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- advance-offline-clock 2026-10-06
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-noe-claim
+bun run billing:uat1d -- verify
+```
+
+`qualify-noe-claim` uses three separate authenticated billing-only browser sessions. The first
+submits the operational NOE through its M23 API and waits for the canonical outbox/registered
+worker path; the browser does not call the worker processor. The local interceptor accepts only the
+rendered NOE multipart contract and the task-generated synthetic account key. It supplies a
+deterministic transport receipt and synthetic acknowledgment records dated 2026-10-06. The normal
+acknowledgment workers persist the 999 and 277CA processing results. The second session assembles
+the 2026-10-01 through 2026-10-28 institutional claim and runs the ordinary M23 validation route.
+The command restarts API and worker, then a third fresh billing-only passkey session reads back the
+same NOE and READY claim.
+
+The isolated M23 validation date is 2026-10-07 (admission day 6), while the simulated notice
+acceptance date remains 2026-10-06 (the fifth calendar day). This preserves the actual five-day
+filing rule: a DRAFT NOE at validation day 6 blocks; an acknowledgment accepted on day 5 passes.
+The claim uses the normal assembled one-line, 28-unit RHC billing period. Its line charge is
+reconstructed from persisted units and rate, reconciled to the persisted charge total, and the
+persisted expected payment is independently recomputed using the stored sequestration percentage.
+
+Notice artifacts and Claim.MD notice evidence use the existing organization-scoped M23 Postgres
+stores: the rendered X12 is tenant-key-ring encrypted and integrity checked by its SHA-256 digest;
+notice receipt facts are stored by the Claim.MD evidence port with the billing TIN sealed under its
+evidence cipher. Authorized NOE detail returns safe persistence flags/counts only. The raw X12,
+ciphertext, billing identifiers and response internals are not returned by ordinary read APIs. This
+is the M23 notice evidence path; the separate UAT1D RustFS probe is not used as a substitute.
+
+Keep the operation offline. `dispatchEnabled` remains false. The account remains `draft`, enrollment
+remains `pending` with `offline_uat_contract` provenance, and no BAA or vendor verification is
+recorded. The intercept is not genuine Claim.MD behavior. Do not use this workflow for an external
+account or endpoint. The only supported intercepted upload here is an NOE; NOTR and institutional
+837I uploads remain refused.

@@ -445,14 +445,24 @@ export interface NoeStatusSnapshot {
    * Present only for the in-process isolated billing-test composition. Operational NOE rows do not carry this
    * marker; a synthetic acknowledgment must never be confused with a payer or DDE-recorded acceptance.
    */
-  readonly syntheticTestProvenance?: {
-    readonly kind: "synthetic_test";
-    readonly fixtureId: string;
-    readonly intendedTransport: "test";
-    readonly simulatedAt: IsoDateTime;
-    readonly validUntil: IsoDateTime;
-    readonly eventIds: readonly string[];
-  };
+  readonly syntheticTestProvenance?:
+    | {
+        readonly kind: "synthetic_test";
+        readonly fixtureId: string;
+        readonly intendedTransport: "test";
+        readonly simulatedAt: IsoDateTime;
+        readonly validUntil: IsoDateTime;
+        readonly eventIds: readonly string[];
+      }
+    | {
+        readonly kind: "offline_uat_contract";
+        readonly fixtureId: string;
+        readonly intendedTransport: "test";
+        readonly accountReference: string;
+        readonly routeFingerprint: string;
+        readonly acknowledgmentId: string;
+        readonly observedAt: IsoDateTime;
+      };
 }
 
 /** The active sequestration policy snapshot (D11). `null` if none configured (a config defect). */

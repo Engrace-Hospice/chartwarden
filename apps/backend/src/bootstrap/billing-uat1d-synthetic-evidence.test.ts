@@ -19,10 +19,15 @@ describe("Billing UAT1D synthetic evidence runtime boundary", () => {
     expect(billingUat1dSyntheticEvidenceTargetFromEnv(validEnv)).toEqual({
       project: "chartwarden-bil-uat1d-a1b2c3d4",
       databaseName: "chartwarden_biluat1c_a1b2c3d4",
+      processRole: "api",
     });
     expect(
       billingUat1dSyntheticEvidenceTargetFromEnv({ ...validEnv, PROCESS_ROLE: "worker" }),
-    ).not.toBeNull();
+    ).toEqual({
+      project: "chartwarden-bil-uat1d-a1b2c3d4",
+      databaseName: "chartwarden_biluat1c_a1b2c3d4",
+      processRole: "worker",
+    });
   });
 
   it.each([

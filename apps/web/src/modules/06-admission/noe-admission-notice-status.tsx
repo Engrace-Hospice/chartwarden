@@ -7,6 +7,7 @@ interface NoeSummary {
   readonly noeId: string;
   readonly state: string;
   readonly electionEffectiveDate: string;
+  readonly syntheticAcknowledgment?: boolean;
   readonly deadline?: {
     readonly risk: string;
     readonly dueDate: string | null;
@@ -78,7 +79,9 @@ export function NoeAdmissionNoticeStatus({
   }, [admissionId, client]);
 
   if (!notice) return null;
-  const state = lifecycleLabel(notice.deadline?.lifecycle);
+  const state = notice.syntheticAcknowledgment
+    ? { label: "Offline simulated acknowledgment · not MAC evidence", tone: "warning" as const }
+    : lifecycleLabel(notice.deadline?.lifecycle);
   const risk = notice.deadline?.risk.replaceAll("_", " ") ?? "deadline unavailable";
   return (
     <InlineAlert tone={notice.state === "ack_rejected" ? "error" : "info"}>

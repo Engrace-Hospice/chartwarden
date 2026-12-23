@@ -1,16 +1,16 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
 const FIXTURE_ORG_SLUG = "juniper-valley-hospice-uat";
 const FIXTURE_ORG_NAME = "Juniper Valley Hospice UAT";
 const FIXTURE_PROVIDER_CCN = "SYN001";
 const FIXTURE_PROVIDER_NPI = "1234567893";
-const FIXTURE_BILLING_EMAIL = "billing.uat@chartwarden.local";
 
 export interface BillingUat1dSyntheticEvidenceTarget {
   readonly project: string;
   readonly databaseName: string;
+  readonly processRole: "api" | "worker";
 }
 
 type UatEnv = Readonly<Record<string, string | undefined>>;
@@ -49,7 +49,7 @@ export function billingUat1dSyntheticEvidenceTargetFromEnv(
     return refuse();
   }
 
-  return { project, databaseName };
+  return { project, databaseName, processRole: env.PROCESS_ROLE };
 }
 
 /** Refuse a lookalike environment even when the process configuration has the UAT marker. */
@@ -86,14 +86,15 @@ export interface BillingUat1dSyntheticEvidenceAccess {
 
 /**
  * Rechecks the fictional org/provider through the app-role RLS path on every use. The wage-index
- * exception is limited to the authenticated billing fixture actor; M40 test evidence is limited to
- * the exact UAT organization and provider. No record is created or promoted by this reader.
+ * exception is limited to an active billing-finance member whose default provider is this exact
+ * fixture provider; M40 test evidence is limited to the exact UAT organization and provider. No
+ * record is created or promoted by this reader.
  */
 export function createBillingUat1dSyntheticEvidenceAccess(
   db: DbClient,
   target: BillingUat1dSyntheticEvidenceTarget,
 ): BillingUat1dSyntheticEvidenceAccess {
-  async function fixtureOrganizationMatches(organizationId: string): Promise<boolean> {
+  async function fixtureProviderIdForOrg(organizationId: string): Promise<string | null> {
     return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
       const identityResult = await tx.execute(
         sql`SELECT current_database()::text AS database_name,
@@ -111,7 +112,7 @@ export function createBillingUat1dSyntheticEvidenceAccess(
         identity.is_superuser !== false ||
         identity.bypasses_rls !== false
       ) {
-        return false;
+        return null;
       }
       const [organization] = await tx
         .select({ id: schema.organizations.id })
@@ -121,7 +122,7 @@ export function createBillingUat1dSyntheticEvidenceAccess(
             eq(schema.organizations.id, organizationId),
             eq(schema.organizations.slug, FIXTURE_ORG_SLUG),
             eq(schema.organizations.displayName, FIXTURE_ORG_NAME),
-            eq(schema.organizations.status, "created"),
+            eq(schema.organizations.status, "active"),
           ),
         )
         .limit(1);
@@ -131,8 +132,8 @@ export function createBillingUat1dSyntheticEvidenceAccess(
         .where(
           and(
             eq(schema.tenantAccount.organizationId, organizationId),
-            eq(schema.tenantAccount.status, "onboarding"),
-            isNull(schema.tenantAccount.activatedAt),
+            eq(schema.tenantAccount.status, "active"),
+            isNotNull(schema.tenantAccount.activatedAt),
           ),
         )
         .limit(1);
@@ -148,13 +149,19 @@ export function createBillingUat1dSyntheticEvidenceAccess(
           ),
         )
         .limit(1);
-      return Boolean(organization && tenant && provider);
+      return organization && tenant && provider ? provider.id : null;
     });
   }
 
   return {
     async allowSyntheticLocalWageIndexForOrg(organizationId, userId) {
-      if (!(await fixtureOrganizationMatches(organizationId))) return false;
+      const providerEntityId = await fixtureProviderIdForOrg(organizationId);
+      if (!providerEntityId) return false;
+      // The ordinary worker actor intentionally has no user ID. In this exact task-owned worker
+      // composition, the verified runtime and fixture tenant/provider are the authority for the
+      // local-only neutral factor; no such allowance exists in production or shared staging.
+      if (target.processRole === "worker" && userId === "") return true;
+      if (!userId) return false;
       return withOrgContext(db, { organizationId, userId }, async (tx) => {
         const [member] = await tx
           .select({ id: schema.memberships.id })
@@ -171,11 +178,14 @@ export function createBillingUat1dSyntheticEvidenceAccess(
           .where(
             and(
               eq(schema.memberships.organizationId, organizationId),
+              eq(schema.memberships.defaultProviderEntityId, providerEntityId),
               eq(schema.memberships.userId, userId),
               eq(schema.memberships.status, "active"),
               eq(schema.users.status, "active"),
-              eq(schema.users.email, FIXTURE_BILLING_EMAIL),
+              eq(schema.roles.organizationId, organizationId),
               eq(schema.roles.key, "billing_manager"),
+              eq(schema.roles.category, "billing_finance"),
+              eq(schema.roles.enabled, true),
               isNull(schema.membershipRoles.expiresAt),
             ),
           )
@@ -184,7 +194,7 @@ export function createBillingUat1dSyntheticEvidenceAccess(
       });
     },
     async allowSyntheticM40EvidenceForOrg(organizationId) {
-      return fixtureOrganizationMatches(organizationId);
+      return Boolean(await fixtureProviderIdForOrg(organizationId));
     },
   };
 }

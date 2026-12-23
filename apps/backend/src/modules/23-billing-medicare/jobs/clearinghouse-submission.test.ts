@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { tenantClaimMdAccountReference } from "../claimmd-evidence/store";
-import { ClearinghouseTransportError, transportUpload } from "./clearinghouse-submission";
+import {
+  ClearinghouseTransportError,
+  authorizeOfflineClearinghouseTransaction,
+  transportUpload,
+} from "./clearinghouse-submission";
 
 const x12 = readFileSync(
   new URL(
@@ -340,6 +344,208 @@ describe("M23 Claim.MD evidence boundary", () => {
     ).rejects.toMatchObject({ code: "CH_NOT_WIRED", ambiguous: false });
     expect(asked).toEqual([]);
     expect(order).toEqual([]);
+    expect(submitNotice).not.toHaveBeenCalled();
+  });
+
+  it("permits only the exact offline NOE account and route through the real transport port", async () => {
+    const order: string[] = [];
+    const submitNotice = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        clearinghouseSubmissionId: "offline-noe-receipt",
+        idempotencyKey: "notice-key",
+        controlNumber: "WXNOE0001",
+        receivedAt: new Date().toISOString(),
+        replayed: false,
+        vendorIdentifiers: [{ field: "fileid", value: "offline-noe-receipt" }],
+      },
+    }));
+    // The fixture's payer-facing identifier is `STEDI`; the runtime context has
+    // to agree because the transport validates the actual rendered X12 parties.
+    const routeContext = {
+      ...context,
+      payerId: "STEDI",
+      claimMdRouteFingerprint: "c".repeat(64),
+    };
+    const allowed = vi.fn(async (input: unknown) => {
+      expect(input).toEqual({
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        accountReference: `tenant:${context.organizationId}`,
+        usage: "test",
+        transaction: "noe",
+      });
+      return true;
+    });
+    const transport = {
+      binding: {
+        vendor: "claimmd",
+        account: "tenant",
+        accountReference: "credential-ref-synthetic",
+        transport: { submitClaim: vi.fn(), submitNotice },
+      },
+      offlineExecution: {
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        accountReference: `tenant:${context.organizationId}`,
+        credentialReference: "credential-ref-synthetic",
+        allowsTransaction: allowed,
+      },
+      contexts: {
+        contextFor: vi.fn(async () => routeContext),
+        providerEntitiesFor: async () => [],
+      },
+      tenantClaimMdEvidence: {
+        submission: () => ({}) as never,
+        notice: () => ({
+          accountReference: `tenant:${context.organizationId}`,
+          usage: "test" as const,
+          reserve: async () => {
+            order.push("reserve");
+            return "offline-evidence";
+          },
+          observe: async () => order.push("observe"),
+        }),
+      },
+    };
+    const result = await transportUpload(transport as never)({
+      organizationId: context.organizationId,
+      providerEntityId: context.providerEntityId,
+      effectiveDate: "2026-10-01",
+      kind: "noe",
+      x12: noticeX12("noe"),
+      controlNumber: "WXNOE0001",
+      noticeId: "00000000-0000-4000-8000-000000000005",
+      submissionId: "00000000-0000-4000-8000-000000000006",
+      attemptIndex: 0,
+    });
+    expect(result).toMatchObject({ accepted: true });
+    expect(allowed).toHaveBeenCalledTimes(1);
+    expect(transport.contexts.contextFor).toHaveBeenCalledWith(
+      context.organizationId,
+      context.providerEntityId,
+      { effectiveDate: "2026-10-01" },
+    );
+    expect(order).toEqual(["reserve", "observe"]);
+    expect(submitNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a queued offline NOE when its current transaction capability is revoked before upload", async () => {
+    const order: string[] = [];
+    let routeAuthorized = true;
+    const allowed = vi.fn(async () => routeAuthorized);
+    const submitNotice = vi.fn(async () => {
+      order.push("upload");
+      return {
+        ok: true as const,
+        data: {
+          clearinghouseSubmissionId: "offline-noe-receipt",
+          idempotencyKey: "notice-key",
+          controlNumber: "WXNOE0001",
+          receivedAt: new Date().toISOString(),
+          replayed: false,
+          vendorIdentifiers: [{ field: "fileid", value: "offline-noe-receipt" }],
+        },
+      };
+    });
+    const transport = {
+      binding: {
+        vendor: "claimmd",
+        account: "tenant",
+        accountReference: "credential-ref-synthetic",
+        transport: { submitClaim: vi.fn(), submitNotice },
+      },
+      offlineExecution: {
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        accountReference: `tenant:${context.organizationId}`,
+        credentialReference: "credential-ref-synthetic",
+        allowsTransaction: allowed,
+      },
+      contexts: {
+        contextFor: vi.fn(async () => ({
+          ...context,
+          claimMdRouteFingerprint: "c".repeat(64),
+        })),
+        providerEntitiesFor: async () => [],
+      },
+      tenantClaimMdEvidence: {
+        submission: () => ({}) as never,
+        notice: () => ({
+          accountReference: `tenant:${context.organizationId}`,
+          usage: "test" as const,
+          reserve: async () => {
+            order.push("evidence-reserved");
+            return "offline-evidence";
+          },
+          observe: async () => order.push("receipt-observed"),
+        }),
+      },
+    };
+    const scope = {
+      organizationId: context.organizationId,
+      providerEntityId: context.providerEntityId,
+      effectiveDate: "2026-10-01",
+    };
+
+    await expect(
+      authorizeOfflineClearinghouseTransaction(transport as never, {
+        ...scope,
+        transaction: "noe",
+      }),
+    ).resolves.toMatchObject({ claimMdRouteFingerprint: "c".repeat(64) });
+    routeAuthorized = false;
+
+    await expect(
+      transportUpload(transport as never)({
+        ...scope,
+        kind: "noe",
+        x12: noticeX12("noe"),
+        controlNumber: "WXNOE0001",
+        noticeId: "00000000-0000-4000-8000-000000000005",
+        submissionId: "00000000-0000-4000-8000-000000000006",
+        attemptIndex: 0,
+      }),
+    ).rejects.toMatchObject({ code: "CH_NOT_WIRED", ambiguous: false });
+    expect(allowed).toHaveBeenCalledTimes(2);
+    expect(submitNotice).not.toHaveBeenCalled();
+    expect(order).toEqual([]);
+  });
+
+  it("refuses an offline NOE when the tenant transport credential identity drifts", async () => {
+    const submitNotice = vi.fn();
+    const transport = {
+      binding: {
+        vendor: "claimmd",
+        account: "tenant",
+        accountReference: "different-credential-reference",
+        transport: { submitClaim: vi.fn(), submitNotice },
+      },
+      offlineExecution: {
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        accountReference: `tenant:${context.organizationId}`,
+        credentialReference: "credential-ref-synthetic",
+        allowsTransaction: vi.fn(async () => true),
+      },
+      contexts: {
+        contextFor: vi.fn(async () => context),
+        providerEntitiesFor: async () => [],
+      },
+    };
+    await expect(
+      transportUpload(transport as never)({
+        organizationId: context.organizationId,
+        providerEntityId: context.providerEntityId,
+        effectiveDate: "2026-10-01",
+        kind: "noe",
+        x12: noticeX12("noe"),
+        controlNumber: "WXNOE0001",
+        noticeId: "00000000-0000-4000-8000-000000000005",
+        submissionId: "00000000-0000-4000-8000-000000000006",
+        attemptIndex: 0,
+      }),
+    ).rejects.toMatchObject({ code: "CH_NOT_WIRED", ambiguous: false });
     expect(submitNotice).not.toHaveBeenCalled();
   });
 });

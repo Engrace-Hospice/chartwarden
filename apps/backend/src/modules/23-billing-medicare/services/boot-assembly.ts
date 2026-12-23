@@ -193,6 +193,8 @@ export interface M23BootAssemblyPorts {
     organizationId: string,
     userId: string,
   ) => Promise<boolean>;
+  /** Exact isolated fixture clock; ordinary application compositions use the host clock. */
+  readonly referenceDataNow?: () => Date;
   /** Exact test-runtime identity gate for M40 synthetic license evidence; production omits this port. */
   readonly allowSyntheticM40EvidenceForOrg?: (organizationId: string) => Promise<boolean>;
 }
@@ -284,7 +286,11 @@ export function buildM23BootAssemblySeams(
     // REAL for all four methods: wageIndexForCcn / activeSequestrationPolicy (#250) and, as of F-210, the
     // TENANT-ENTERED perDiemRateTable / chcHourlyRateCents (M23-owned `hospice_rate_table`, read org-explicitly
     // over `db` — no injected port; `RATE_TABLE_MISSING`/422 when no table covers the service date).
-    referenceData: buildM23ReferenceDataAdapter(db, ports.allowSyntheticLocalWageIndexForOrg),
+    referenceData: buildM23ReferenceDataAdapter(
+      db,
+      ports.allowSyntheticLocalWageIndexForOrg,
+      ports.referenceDataNow,
+    ),
     ...(ports.m6ElectionAddendum ? { electionAddendum: ports.m6ElectionAddendum } : {}),
     ...(ports.claimZips ? { cbsa: buildHospiceCbsaReader(db, ports.claimZips) } : {}),
     ruleRegistry: createDefaultBillingRegistry(),

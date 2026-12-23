@@ -220,6 +220,12 @@ async function initializeState(): Promise<RuntimeState> {
     CHARTWARDEN_BIL_UAT_IMAGE_PREFIX: project,
     CHARTWARDEN_DB_NAME: database,
     CHARTWARDEN_BIL_UAT_DATABASE_NAME: database,
+    // Fixed fictional admission timeline; clinical setup begins on the election date and the
+    // isolated transport clock advances to the fifth calendar day for a timely simulated NOE.
+    CHARTWARDEN_BIL_UAT_REFERENCE_DATE:
+      process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE?.trim() || "2026-10-01",
+    CHARTWARDEN_BIL_UAT_OPERATION_DATE:
+      process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE?.trim() || "2026-10-01",
     CHARTWARDEN_BIL_UAT_ORG_ID: "",
     CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: "0",
     CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: `biluat1f:${suffix}:${randomBytes(32).toString("hex")}`,
@@ -237,6 +243,9 @@ async function initializeState(): Promise<RuntimeState> {
     CHARTWARDEN_M34_TENANT_KEK: m34,
     CHARTWARDEN_M35_PSEUDONYM_KEY_KEK: m35,
     M24_CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+    // Used by the actual M23 preview and notice renderers to bind builder inputs without
+    // persisting their PHI-bearing contents. Keep it unique to this disposable runtime.
+    CLAIM_PREVIEW_INTEGRITY_KEY: secret(48),
     CHARTWARDEN_BETTER_AUTH_SECRET: betterAuthSecret,
     M24_LAUNCH_GATEWAY_ENABLED: "false",
     MESSAGING_ATTACHMENT_SCANNER: "clamd",
@@ -316,6 +325,21 @@ async function loadState(): Promise<RuntimeState> {
     env.CHARTWARDEN_BETTER_AUTH_SECRET = secret();
     envUpdated = true;
   }
+  if (!env.CLAIM_PREVIEW_INTEGRITY_KEY) {
+    env.CLAIM_PREVIEW_INTEGRITY_KEY = secret(48);
+    envUpdated = true;
+  }
+  // Older task-owned environments may predate the deterministic clinical fixture clock.
+  // Backfill only this non-secret runtime setting after the state and private-file identities
+  // above have been verified, so status/restart do not lose the pinned admission timeline.
+  if (!env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE) {
+    env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE = "2026-10-01";
+    envUpdated = true;
+  }
+  if (!env.CHARTWARDEN_BIL_UAT_OPERATION_DATE) {
+    env.CHARTWARDEN_BIL_UAT_OPERATION_DATE = env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE;
+    envUpdated = true;
+  }
   if (envUpdated) {
     await writeFile(
       parsed.envFile,
@@ -377,7 +401,9 @@ async function removePrivateBrowserArtifacts(state: RuntimeState): Promise<void>
       fail("refusing to remove an unrecognized Playwright credential directory");
     }
     for (const name of await readdir(passkeyDirectory)) {
-      if (!/^virtual-passkey-[A-Za-z0-9%._-]+\.json$/.test(name)) {
+      const recognizedVirtualPasskey = /^virtual-passkey-[A-Za-z0-9%._-]+\.json$/.test(name);
+      const recognizedSanitizedUatEvidence = /^uat1f2-(?:noe-)?evidence\.json$/.test(name);
+      if (!recognizedVirtualPasskey && !recognizedSanitizedUatEvidence) {
         fail("refusing to remove an unknown file from the Playwright credential directory");
       }
       const path = join(passkeyDirectory, name);
@@ -989,11 +1015,16 @@ async function verifyApplicationContainerEnvironment(
     if (inspected.status !== 0) fail(`could not verify the task ${service} environment identity`);
     const entries = JSON.parse(inspected.stdout) as string[];
     const values = parseRuntimeEnvironment(entries.join("\n"));
+    if (values.get("PROCESS_ROLE") !== service) {
+      fail(`task ${service} container is not composed with the matching application process role`);
+    }
     if (
       values.get("BETTER_AUTH_SECRET") !== env.CHARTWARDEN_BETTER_AUTH_SECRET ||
       values.get("M34_TENANT_KEK") !== env.CHARTWARDEN_M34_TENANT_KEK ||
       values.get("M35_PSEUDONYM_KEY_KEK") !== env.CHARTWARDEN_M35_PSEUDONYM_KEY_KEK ||
       values.get("M24_CREDENTIAL_ENCRYPTION_KEY") !== env.M24_CREDENTIAL_ENCRYPTION_KEY ||
+      values.get("CLAIM_PREVIEW_INTEGRITY_KEY") !== env.CLAIM_PREVIEW_INTEGRITY_KEY ||
+      (values.get("CLAIM_PREVIEW_INTEGRITY_KEY")?.length ?? 0) < 32 ||
       values.get("M35_PSEUDONYM_SEAL_SCHEME") !== "bound"
     ) {
       fail(
@@ -1053,7 +1084,11 @@ async function verifyApplicationContainerEnvironment(
       );
     }
   }
-  return { taskKeysAndRestrictedConnectionsVerified: true, externalCredentialsAbsent: true };
+  return {
+    matchingApiAndWorkerProcessRolesVerified: true,
+    taskKeysAndRestrictedConnectionsVerified: true,
+    externalCredentialsAbsent: true,
+  };
 }
 
 async function checkRedis(
@@ -1320,7 +1355,8 @@ async function verifyRuntime(
   const applicationEnvironment = await verifyApplicationContainerEnvironment(state, env);
   const keyConfigured =
     /^kek-bil-uat1d:[A-Za-z0-9+/]{43}=?$/.test(env.CHARTWARDEN_M34_TENANT_KEK ?? "") &&
-    /^m35-bil-uat1d:[A-Za-z0-9+/]{43}=?$/.test(env.CHARTWARDEN_M35_PSEUDONYM_KEY_KEK ?? "");
+    /^m35-bil-uat1d:[A-Za-z0-9+/]{43}=?$/.test(env.CHARTWARDEN_M35_PSEUDONYM_KEY_KEK ?? "") &&
+    (env.CLAIM_PREVIEW_INTEGRITY_KEY?.length ?? 0) >= 32;
   if (!keyConfigured)
     fail("task-local M34 or M35 cryptographic configuration is missing or malformed");
   const api = await checkHttp(`http://127.0.0.1:${state.ports.api}/ready`, "API readiness");
@@ -1404,6 +1440,10 @@ async function runSeed(state: RuntimeState): Promise<void> {
     DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
     BETTER_AUTH_URL: env.BETTER_AUTH_URL,
   });
+  // The base seed creates the fictional tenant using the supported disposable initialization
+  // contract. Provision its M22-owned tenant bucket before any M5/M6 operation can request a
+  // rendered document; otherwise the real renderer fails closed on the first protected object PUT.
+  await verifyRuntime(state, false);
 }
 
 async function runDomainFixture(
@@ -1413,6 +1453,7 @@ async function runDomainFixture(
   await verifyOwnedResources(state);
   const env = await envFor(state);
   await verifyDatabase(state, env);
+  if (command === "seed-domain") await loadPinnedIcd10cmCatalog(state, env);
   const appUrl = new URL(
     `postgres://chartwarden_app:${encodeURIComponent(env.CHARTWARDEN_APP_PASSWORD ?? "")}@127.0.0.1:${state.ports.postgres}/${state.database}`,
   );
@@ -1432,12 +1473,46 @@ async function runDomainFixture(
     CHARTWARDEN_BIL_UAT_FIXTURE: "1",
     CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
     CHARTWARDEN_BIL_UAT_PROJECT: state.project,
-    ...(process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE
-      ? {
-          CHARTWARDEN_BIL_UAT_REFERENCE_DATE: process.env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE,
-        }
-      : {}),
+    CHARTWARDEN_BIL_UAT_REFERENCE_DATE: env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE,
     M34_TENANT_KEK: env.CHARTWARDEN_M34_TENANT_KEK,
+  });
+}
+
+async function loadPinnedIcd10cmCatalog(
+  state: RuntimeState,
+  env: Record<string, string>,
+): Promise<void> {
+  const cache = join(ROOT, ".cache", "terminology", "icd10cm");
+  const cacheStat = await lstat(cache).catch(() => null);
+  if (!cacheStat?.isDirectory() || cacheStat.isSymbolicLink()) {
+    fail(
+      "the pinned CMS ICD-10-CM release cache is unavailable; run the verified catalog acquisition first",
+    );
+  }
+  const cachePath = await realpath(cache);
+  if (dirname(cachePath) !== join(ROOT, ".cache", "terminology")) {
+    fail("the ICD-10-CM source cache is outside the task-owned repository cache");
+  }
+  const releases = [
+    "icd10cm-code-descriptions-2026.zip",
+    "icd10cm-table-and-index-2026.zip",
+    "icd10cm-code-descriptions-2027.zip",
+    "icd10cm-table-and-index-2027.zip",
+  ];
+  for (const release of releases) {
+    const file = join(cachePath, release);
+    const fileStat = await lstat(file).catch(() => null);
+    if (!fileStat?.isFile() || fileStat.isSymbolicLink()) {
+      fail(`the pinned ICD-10-CM release file ${release} is missing or not a regular file`);
+    }
+  }
+  runInherit("bun", ["run", "scripts/db/load-icd10cm.ts", "--", "--source", cachePath], {
+    ...composeProcessEnv(),
+    ...env,
+    NODE_ENV: "development",
+    CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+    CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
+    DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
   });
 }
 
@@ -1468,6 +1543,33 @@ async function runTransportFixture(
   if (command === "seed-transport") {
     const current = await readFile(state.envFile, "utf8");
     const parsed = parseEnv(current);
+    const referenceDate = parsed.CHARTWARDEN_BIL_UAT_REFERENCE_DATE ?? "";
+    const referenceMs = Date.parse(`${referenceDate}T00:00:00.000Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate) ||
+      !Number.isFinite(referenceMs) ||
+      new Date(referenceMs).toISOString().slice(0, 10) !== referenceDate
+    ) {
+      fail("offline NOE transport requires the exact task-owned fixture reference date");
+    }
+    const previousOperationDate = parsed.CHARTWARDEN_BIL_UAT_OPERATION_DATE ?? referenceDate;
+    const previousOperationMs = Date.parse(`${previousOperationDate}T00:00:00.000Z`);
+    const observedDate = new Date().toISOString().slice(0, 10);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(previousOperationDate) ||
+      !Number.isFinite(previousOperationMs) ||
+      new Date(previousOperationMs).toISOString().slice(0, 10) !== previousOperationDate ||
+      previousOperationDate > observedDate
+    ) {
+      fail("offline transport refuses an invalid or future task-local operation date");
+    }
+    // M6 admission activation must run on the same date as the fictional election period. Keep
+    // this setup-only clock at the reference date; after clinical preparation completes, the
+    // operator advances it monotonically to day five before any transport request is made.
+    if (previousOperationMs !== referenceMs) {
+      fail("seed-transport requires a fresh fixture clock at the pinned election reference date");
+    }
+    parsed.CHARTWARDEN_BIL_UAT_OPERATION_DATE = referenceDate;
     parsed.CHARTWARDEN_BIL_UAT_ORG_ID = identity.organizationId;
     parsed.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD = "1";
     await writeFile(
@@ -1491,6 +1593,104 @@ async function runTransportFixture(
     ["exec", "-T", "api", "bun", "run", "scripts/bil-uat1d/transport-fixture.ts", command],
     true,
   );
+  if (command === "seed-transport") {
+    // Persisted account and route facts let the server derive the offline capability. Recompose
+    // API and worker after provisioning so M6 receives the pinned fixture clock.
+    await stopProxy(state);
+    dockerCompose(state, ["restart", "api", "worker"], true);
+    await waitHealthy(state);
+    await verifyRuntime(state, false);
+  }
+}
+
+async function advanceOfflineClock(targetDate: string): Promise<void> {
+  const state = await loadState();
+  await verifyOwnedResources(state, false);
+  const env = await envFor(state);
+  await verifyDatabase(state, env);
+  const domainFile = `${state.credentialsFile}.domain.json`;
+  const identity = JSON.parse(await readFile(domainFile, "utf8")) as {
+    organizationId?: unknown;
+  };
+  const referenceDate = env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE;
+  const currentDate = env.CHARTWARDEN_BIL_UAT_OPERATION_DATE;
+  const parseDate = (value: string): number | null => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const parsed = Date.parse(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value
+      ? parsed
+      : null;
+  };
+  const reference = referenceDate ? parseDate(referenceDate) : null;
+  const current = currentDate ? parseDate(currentDate) : null;
+  const target = parseDate(targetDate);
+  const observedToday = new Date().toISOString().slice(0, 10);
+  const observed = parseDate(observedToday);
+  if (
+    typeof identity.organizationId !== "string" ||
+    (env.CHARTWARDEN_BIL_UAT_ORG_ID &&
+      identity.organizationId !== env.CHARTWARDEN_BIL_UAT_ORG_ID) ||
+    reference === null ||
+    current === null ||
+    target === null ||
+    observed === null ||
+    target < reference ||
+    target < current ||
+    target > observed
+  ) {
+    fail(
+      "offline clock target is invalid, non-monotonic, or outside the current task-owned fixture",
+    );
+  }
+  if (target === current) {
+    console.log(`Isolated offline clock is already at ${targetDate}.`);
+    return;
+  }
+  const offlineTransportEnabled = env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD === "1";
+  if (offlineTransportEnabled) {
+    const observed = dockerCompose(state, [
+      "exec",
+      "-T",
+      "api",
+      "bun",
+      "-e",
+      'const r=await fetch("http://claimmd-interceptor:4017/__health");if(!r.ok)throw new Error("interceptor health unavailable");const x=await r.json();console.log(JSON.stringify(x.transactionCounts));',
+    ]);
+    const counts = JSON.parse(observed) as Record<string, unknown>;
+    if (
+      Number(counts.upload) !== 0 ||
+      Number(counts.noeReceipts) !== 0 ||
+      Number(counts.rejected) !== 0
+    ) {
+      fail("offline clock cannot change after a transport upload or refused request");
+    }
+  }
+  const content = parseEnv(await readFile(state.envFile, "utf8"));
+  content.CHARTWARDEN_BIL_UAT_OPERATION_DATE = targetDate;
+  await writeFile(
+    state.envFile,
+    `${Object.entries(content)
+      .map(([key, value]) => `${key}=${value}`)
+      .join("\n")}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+  await chmod(state.envFile, 0o600);
+  await stopProxy(state);
+  dockerCompose(
+    state,
+    [
+      "up",
+      "-d",
+      "--no-deps",
+      "api",
+      "worker",
+      ...(offlineTransportEnabled ? ["claimmd-interceptor"] : []),
+    ],
+    true,
+  );
+  await waitHealthy(state);
+  await verifyRuntime(state, false);
+  console.log(`Isolated offline clock advanced to ${targetDate}.`);
 }
 
 async function launchBrowserJourney(state: RuntimeState): Promise<Record<string, unknown>> {
@@ -1611,6 +1811,235 @@ async function completeDomainJourney(state: RuntimeState): Promise<void> {
   await runDomainFixture(state, "verify-domain");
 }
 
+async function launchNoeClaimQualification(state: RuntimeState): Promise<Record<string, unknown>> {
+  await verifyOwnedResources(state, false);
+  const env = await envFor(state);
+  await verifyDatabase(state, env);
+  const domainFile = `${state.credentialsFile}.domain.json`;
+  const domainStat = await lstat(domainFile).catch(() => null);
+  if (!domainStat?.isFile() || domainStat.isSymbolicLink() || (domainStat.mode & 0o077) !== 0) {
+    fail("run the domain fixture first; its private task-owned identity binding is unavailable");
+  }
+  const domain = JSON.parse(await readFile(domainFile, "utf8")) as {
+    organizationId?: unknown;
+  };
+  if (
+    typeof domain.organizationId !== "string" ||
+    domain.organizationId !== env.CHARTWARDEN_BIL_UAT_ORG_ID ||
+    env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD !== "1" ||
+    !env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE ||
+    !env.CHARTWARDEN_BIL_UAT_OPERATION_DATE
+  ) {
+    fail("offline execution is not bound to the current task-owned fixture");
+  }
+  const referenceMs = Date.parse(`${env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE}T00:00:00.000Z`);
+  const operationMs = Date.parse(`${env.CHARTWARDEN_BIL_UAT_OPERATION_DATE}T00:00:00.000Z`);
+  if (
+    !Number.isFinite(referenceMs) ||
+    !Number.isFinite(operationMs) ||
+    env.CHARTWARDEN_BIL_UAT_OPERATION_DATE < env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE
+  ) {
+    fail("offline execution clock is inconsistent with the pinned election date");
+  }
+  const timelyNoeDate = new Date(referenceMs + 5 * 86_400_000).toISOString().slice(0, 10);
+  const validationDate = new Date(referenceMs + 6 * 86_400_000).toISOString().slice(0, 10);
+  const hostObservedDate = new Date().toISOString().slice(0, 10);
+  if (env.CHARTWARDEN_BIL_UAT_OPERATION_DATE > hostObservedDate) {
+    fail("offline execution date cannot be later than the observed validation date");
+  }
+  if (env.CHARTWARDEN_BIL_UAT_OPERATION_DATE < timelyNoeDate) {
+    fail("seed-transport must pin the isolated response clock to the NOE's fifth calendar day");
+  }
+  if (!(await credentialsAvailable(state))) fail("run the base Billing UAT seed first");
+  const privateOutputDir = await privatePasskeyDirectory(state);
+  const selectedBrowser = process.env.CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH?.trim();
+  let browserPath: string | undefined;
+  if (selectedBrowser) {
+    browserPath = await realpath(selectedBrowser).catch(() => undefined);
+    const binary = browserPath ? await stat(browserPath).catch(() => null) : null;
+    if (!binary?.isFile())
+      fail("selected Playwright browser path does not resolve to a regular file");
+  }
+  const launchPhase = async (phase: "notice" | "claim" | "readback") => {
+    // Each phase is an independent fresh authenticated session. Give it its own fictional
+    // billing-only actor so the persisted WebAuthn counter belongs to exactly one browser
+    // authenticator; never reset or weaken M2 replay protection between phases.
+    runInherit("bun", ["run", "scripts/bil-uat1d/provision-browser-actor.ts"], {
+      ...process.env,
+      ...env,
+      NODE_ENV: "development",
+      CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+      CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
+      CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
+      CHARTWARDEN_SEED_CREDENTIALS_FILE: state.credentialsFile,
+      DATABASE_ADMIN_URL: env.DATABASE_ADMIN_URL,
+    });
+    const credentials = await readFile(state.credentialsFile, "utf8");
+    const billingEmail = credentials.match(/\| Billing UAT Operator \| `([^`]+)` \|/)?.[1];
+    if (!billingEmail)
+      fail("task-local Billing UAT browser actor credentials were not provisioned");
+    const result = run(
+      "bunx",
+      [
+        "playwright",
+        "test",
+        "--config=e2e/playwright.config.ts",
+        "--project=chromium",
+        "e2e/specs/billing-uat1f2-noe-claim.spec.ts",
+        "--grep",
+        phase === "notice"
+          ? "operational NOE acknowledgment"
+          : phase === "claim"
+            ? "post-window institutional claim validation"
+            : "fresh authenticated session",
+      ],
+      {
+        cwd: ROOT,
+        env: {
+          ...composeProcessEnv(),
+          CHARTWARDEN_BIL_UAT_FIXTURE: "1",
+          CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
+          CHARTWARDEN_E2E_CREDENTIALS_FILE: state.credentialsFile,
+          CHARTWARDEN_E2E_BILLING_UAT_EMAIL: billingEmail,
+          CHARTWARDEN_E2E_ORG_NAME: "Juniper Valley Hospice UAT",
+          CHARTWARDEN_E2E_PRIVATE_OUTPUT_DIR: privateOutputDir,
+          CHARTWARDEN_E2E_REDIS_PORT: String(state.ports.redis),
+          CHARTWARDEN_E2E_REDIS_PASSWORD: env.CHARTWARDEN_REDIS_PASSWORD,
+          CHARTWARDEN_BIL_UAT_REFERENCE_DATE: env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE,
+          CHARTWARDEN_BIL_UAT_OPERATION_DATE: env.CHARTWARDEN_BIL_UAT_OPERATION_DATE,
+          CHARTWARDEN_BIL_UAT_TIMELY_NOE_DATE: timelyNoeDate,
+          E2E_BASE_URL: `http://localhost:${state.ports.web}`,
+          ...(browserPath ? { CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH: browserPath } : {}),
+        },
+      },
+    );
+    if (result.stdout) console.log(result.stdout.trim());
+    if (result.stderr) console.error(result.stderr.trim());
+    if (result.status !== 0) fail(`Billing UAT NOE/claim ${phase} qualification failed`);
+  };
+  const waitForAnonymousAuthWindow = async () => {
+    // M2 deliberately shares its anonymous passkey rate limit across loopback clients. Each
+    // phase is a fresh browser session; keep the real limit intact and let its one-minute window
+    // expire between independently authenticated phases.
+    console.log("Waiting for the M2 anonymous passkey rate window before the next fresh session.");
+    await new Promise((resolve) => setTimeout(resolve, 65_000));
+  };
+  const readInterceptor = () => {
+    const output = dockerCompose(state, [
+      "exec",
+      "-T",
+      "api",
+      "bun",
+      "-e",
+      'const r=await fetch("http://claimmd-interceptor:4017/__health");if(!r.ok)throw new Error("interceptor health unavailable");const x=await r.json();console.log(JSON.stringify({status:x.status,transactionCounts:x.transactionCounts}));',
+    ]);
+    return JSON.parse(output) as {
+      status?: unknown;
+      transactionCounts?: Record<string, unknown>;
+    };
+  };
+  const interceptorBeforeNotice = readInterceptor();
+  if (interceptorBeforeNotice.status !== "ready")
+    fail("local Claim.MD interceptor was not ready before NOE processing");
+  await waitForAnonymousAuthWindow();
+  await launchPhase("notice");
+  const evidencePaths = {
+    notice: join(privateOutputDir, "uat1f2-noe-evidence.json"),
+    claim: join(privateOutputDir, "uat1f2-evidence.json"),
+  };
+  const noticeEvidenceStat = await lstat(evidencePaths.notice).catch(() => null);
+  if (
+    !noticeEvidenceStat?.isFile() ||
+    noticeEvidenceStat.isSymbolicLink() ||
+    (noticeEvidenceStat.mode & 0o077) !== 0
+  ) {
+    fail("sanitized NOE evidence was not written to task-private storage");
+  }
+  const noticeEvidence = JSON.parse(await readFile(evidencePaths.notice, "utf8")) as {
+    initialState?: unknown;
+    dispatchRequestedThisPhase?: unknown;
+    finalState?: unknown;
+    syntheticAcknowledgment?: unknown;
+    persistedAcknowledgmentCount?: unknown;
+    protectedArtifactPersisted?: unknown;
+    protectedReceiptPersisted?: unknown;
+  };
+  if (
+    typeof noticeEvidence.dispatchRequestedThisPhase !== "boolean" ||
+    noticeEvidence.finalState !== "ack_accepted" ||
+    noticeEvidence.syntheticAcknowledgment !== true ||
+    noticeEvidence.persistedAcknowledgmentCount !== 2 ||
+    noticeEvidence.protectedArtifactPersisted !== true ||
+    noticeEvidence.protectedReceiptPersisted !== true
+  ) {
+    fail("durable synthetic NOE acknowledgment evidence was incomplete");
+  }
+  const noticeInterceptor = readInterceptor();
+  if (noticeInterceptor.status !== "ready")
+    fail("local Claim.MD interceptor was not ready after NOE processing");
+  const beforeNoticeCounts = interceptorBeforeNotice.transactionCounts ?? {};
+  const afterNoticeCounts = noticeInterceptor.transactionCounts ?? {};
+  const noticeUploadDelta =
+    Number(afterNoticeCounts.upload ?? 0) - Number(beforeNoticeCounts.upload ?? 0);
+  const noticeReceiptDelta =
+    Number(afterNoticeCounts.noeReceipts ?? 0) - Number(beforeNoticeCounts.noeReceipts ?? 0);
+  const expectedNoticeRequests = noticeEvidence.dispatchRequestedThisPhase ? 1 : 0;
+  if (
+    noticeUploadDelta !== expectedNoticeRequests ||
+    noticeReceiptDelta !== expectedNoticeRequests
+  ) {
+    fail("NOE adapter HTTP count did not match the durable notice state transition");
+  }
+  await waitForAnonymousAuthWindow();
+  await launchPhase("claim");
+  const beforeRestart = readInterceptor();
+  if (beforeRestart.status !== "ready")
+    fail("local Claim.MD interceptor was not ready after NOE processing");
+  const counts = beforeRestart.transactionCounts ?? {};
+  if (
+    Number(counts.upload ?? 0) !== Number(afterNoticeCounts.upload ?? 0) ||
+    Number(counts.noeReceipts ?? 0) !== Number(afterNoticeCounts.noeReceipts ?? 0)
+  ) {
+    fail("claim assembly or validation caused an unauthorized outbound Claim.MD upload");
+  }
+  if (Number(counts.upload) - Number(counts.noeReceipts) !== 0) {
+    fail("the isolated runtime attempted an unqualified non-NOE upload");
+  }
+  const customerEvidence: Record<string, unknown> = {};
+  for (const [kind, evidencePath] of Object.entries(evidencePaths)) {
+    const evidenceStat = await lstat(evidencePath).catch(() => null);
+    if (
+      !evidenceStat?.isFile() ||
+      evidenceStat.isSymbolicLink() ||
+      (evidenceStat.mode & 0o077) !== 0
+    ) {
+      fail(`sanitized ${kind} evidence was not written to task-private storage`);
+    }
+    customerEvidence[kind] = JSON.parse(await readFile(evidencePath, "utf8"));
+  }
+  await waitForAnonymousAuthWindow();
+  await restartApplication(state);
+  await launchPhase("readback");
+  return {
+    interceptedReadOnlyContractRequests:
+      Number(counts.eligdata ?? 0) + Number(counts.response ?? 0) + Number(counts.uploadlist ?? 0),
+    interceptedOperationalNoeRequests: counts.noeReceipts,
+    interceptedOperationalNoeRequestsThisQualification: noticeUploadDelta,
+    operationalNoeAlreadyAcceptedAtQualificationStart:
+      noticeEvidence.initialState === "ack_accepted",
+    interceptedInstitutional837iRequests: Number(counts.upload) - Number(counts.noeReceipts),
+    persistedNoticeAndClaimEvidence: customerEvidence,
+    fixtureTimeline: {
+      electionEffectiveDate: env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE,
+      syntheticNoeResponseDate: timelyNoeDate,
+      validationDate,
+    },
+    ackPullQueueExecutions: 2,
+    freshAuthenticatedReadback: "passed",
+    apiWorkerRestart: "passed",
+  };
+}
+
 async function ensureDockerAvailable(): Promise<void> {
   const info = run("docker", ["info", "--format", "{{.ServerVersion}}"]);
   if (info.status !== 0)
@@ -1681,6 +2110,14 @@ async function restart(): Promise<void> {
   console.log(JSON.stringify(await verifyRuntime(state, false), null, 2));
 }
 
+async function restartApplication(state: RuntimeState): Promise<void> {
+  await verifyOwnedResources(state, false);
+  await stopProxy(state);
+  dockerCompose(state, ["restart", "api", "worker", "web"], true);
+  await waitHealthy(state);
+  await verifyRuntime(state, false);
+}
+
 async function status(): Promise<void> {
   const state = await loadState();
   const result = dockerCompose(state, ["ps", "--all", "--format", "json"]);
@@ -1708,6 +2145,32 @@ async function down(purge: boolean): Promise<void> {
   await verifyOwnedResources(state);
   await stopProxy(state);
   dockerCompose(state, ["down", "--volumes", "--remove-orphans"], true);
+  // `down` removes the database and its persisted synthetic route/notice records. Do not carry
+  // the previous scenario's progressed offline clock or org grant into the next empty database:
+  // a clean recreation must begin at the pinned election date, with offline authorization off.
+  const retainedEnv = parseEnv(await readFile(state.envFile, "utf8"));
+  const referenceDate = retainedEnv.CHARTWARDEN_BIL_UAT_REFERENCE_DATE;
+  if (!referenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) {
+    fail("task-owned fixture reference date is missing; refusing to retain an ambiguous runtime");
+  }
+  const referenceMs = Date.parse(`${referenceDate}T00:00:00.000Z`);
+  if (
+    !Number.isFinite(referenceMs) ||
+    new Date(referenceMs).toISOString().slice(0, 10) !== referenceDate
+  ) {
+    fail("task-owned fixture reference date is invalid; refusing to retain an ambiguous runtime");
+  }
+  retainedEnv.CHARTWARDEN_BIL_UAT_OPERATION_DATE = referenceDate;
+  retainedEnv.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD = "0";
+  delete retainedEnv.CHARTWARDEN_BIL_UAT_ORG_ID;
+  await writeFile(
+    state.envFile,
+    `${Object.entries(retainedEnv)
+      .map(([key, value]) => `${key}=${value}`)
+      .join("\n")}\n`,
+    { encoding: "utf8", mode: 0o600 },
+  );
+  await chmod(state.envFile, 0o600);
   await removePrivateBrowserArtifacts(state);
   if (!purge) {
     console.log(
@@ -1771,6 +2234,15 @@ async function main(): Promise<void> {
       if (!state) fail("runtime is not initialized");
       await runDomainFixture(state, command);
       break;
+    case "seed-icd10cm":
+      if (!state) fail("runtime is not initialized");
+      await verifyOwnedResources(state);
+      {
+        const env = await envFor(state);
+        await verifyDatabase(state, env);
+        await loadPinnedIcd10cmCatalog(state, env);
+      }
+      break;
     case "complete-domain":
       if (!state) fail("runtime is not initialized");
       await completeDomainJourney(state);
@@ -1779,6 +2251,15 @@ async function main(): Promise<void> {
     case "verify-transport":
       if (!state) fail("runtime is not initialized");
       await runTransportFixture(state, command);
+      break;
+    case "advance-offline-clock":
+      if (!process.argv[3])
+        fail("usage: bun run billing:uat1d -- advance-offline-clock YYYY-MM-DD");
+      await advanceOfflineClock(process.argv[3]);
+      break;
+    case "qualify-noe-claim":
+      if (!state) fail("runtime is not initialized");
+      console.log(JSON.stringify(await launchNoeClaimQualification(state), null, 2));
       break;
     case "status":
       if (!state) fail("runtime is not initialized");
@@ -1814,7 +2295,7 @@ async function main(): Promise<void> {
       break;
     case "help":
       console.log(
-        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|complete-domain|verify-domain|seed-transport|verify-transport|status|verify|browser|restart|logs|down [--purge]>",
+        "Usage: bun run billing:uat1d -- <up [--rebuild]|seed|seed-domain|seed-icd10cm|seed-transport|complete-domain|advance-offline-clock|verify-domain|verify-transport|qualify-noe-claim|status|verify|browser|restart|logs|down [--purge]>",
       );
       break;
     default:

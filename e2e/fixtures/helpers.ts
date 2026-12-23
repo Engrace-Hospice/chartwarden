@@ -104,6 +104,9 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
     await page.goto("/login");
     await page.getByRole("button", { name: "Use a passkey" }).click();
     await page.waitForURL("**/login/organization", { timeout: 20_000 });
+    // The server advances the registered WebAuthn signature counter on every assertion. Persist the
+    // virtual authenticator's matching counter before a later fresh context reuses this credential.
+    await saveHeldPasskey(page.context());
     await declinePasskeyPromptAfter(page, async () => {
       await page.getByRole("button", { name: new RegExp(DEMO_ORG_NAME) }).click();
       await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
@@ -140,6 +143,7 @@ export async function signInAsWithFirstPasskey(page: Page, account: DemoAccount)
   // stable across copy edits to the surrounding guidance text).
   await page.getByRole("button", { name: "Use a passkey" }).click();
   await page.waitForURL("**/login/organization", { timeout: 20_000 });
+  await saveHeldPasskey(page.context());
   // Keep this browser-owned authenticator available to later real step-up ceremonies in the same
   // authenticated journey (for example, M7 requires fresh WebAuthn for each clinical signature).
   // The credential is not copied out of Chromium until the existing stepUpWithPasskey helper records

@@ -48,6 +48,8 @@ services:
       CHARTWARDEN_BIL_UAT_FIXTURE: "1"
       CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
       CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
+      CHARTWARDEN_BIL_UAT_REFERENCE_DATE: ${CHARTWARDEN_BIL_UAT_REFERENCE_DATE:?launcher must pin the fictional fixture timeline}
+      CHARTWARDEN_BIL_UAT_OPERATION_DATE: ${CHARTWARDEN_BIL_UAT_OPERATION_DATE:?launcher must bind the isolated application clock}
       CHARTWARDEN_BIL_UAT_ORG_ID: ${CHARTWARDEN_BIL_UAT_ORG_ID:-}
       CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: ${CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD:-0}
       CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:-}
@@ -55,6 +57,7 @@ services:
       M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
       M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
       M24_CREDENTIAL_ENCRYPTION_KEY: ${M24_CREDENTIAL_ENCRYPTION_KEY:?launcher must generate the task clearinghouse encryption key}
+      CLAIM_PREVIEW_INTEGRITY_KEY: ${CLAIM_PREVIEW_INTEGRITY_KEY:?launcher must generate a task-local claim/notice integrity key}
       M35_PSEUDONYM_SEAL_SCHEME: bound
       BETTER_AUTH_SECRET: ${CHARTWARDEN_BETTER_AUTH_SECRET:?launcher must generate the task authentication secret}
       M24_LAUNCH_GATEWAY_ENABLED: "false"
@@ -75,9 +78,14 @@ services:
         BUN_CACHE_SCOPE: ${CHARTWARDEN_BIL_UAT_BUN_CACHE_SCOPE:?launcher must bind the Bun cache to lockfile, version, and platform}
     ports: !reset []
     environment:
+      # The shared image defaults to the API role. This service is the canonical worker
+      # composition, and UAT-only M40/wage-index reads are deliberately role-gated.
+      PROCESS_ROLE: worker
       CHARTWARDEN_BIL_UAT_FIXTURE: "1"
       CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
       CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
+      CHARTWARDEN_BIL_UAT_REFERENCE_DATE: ${CHARTWARDEN_BIL_UAT_REFERENCE_DATE:?launcher must pin the fictional fixture timeline}
+      CHARTWARDEN_BIL_UAT_OPERATION_DATE: ${CHARTWARDEN_BIL_UAT_OPERATION_DATE:?launcher must bind the isolated application clock}
       CHARTWARDEN_BIL_UAT_ORG_ID: ${CHARTWARDEN_BIL_UAT_ORG_ID:-}
       CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD: ${CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD:-0}
       CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:-}
@@ -88,6 +96,7 @@ services:
       M34_TENANT_KEK: ${CHARTWARDEN_M34_TENANT_KEK:?launcher must generate the task tenant KEK}
       M35_PSEUDONYM_KEY_KEK: ${CHARTWARDEN_M35_PSEUDONYM_KEY_KEK:?launcher must generate the task M35 KEK}
       M24_CREDENTIAL_ENCRYPTION_KEY: ${M24_CREDENTIAL_ENCRYPTION_KEY:?launcher must generate the task clearinghouse encryption key}
+      CLAIM_PREVIEW_INTEGRITY_KEY: ${CLAIM_PREVIEW_INTEGRITY_KEY:?launcher must generate a task-local claim/notice integrity key}
       M35_PSEUDONYM_SEAL_SCHEME: bound
       BETTER_AUTH_SECRET: ${CHARTWARDEN_BETTER_AUTH_SECRET:?launcher must generate the task authentication secret}
       DOCLING_WORKER_URL: ""
@@ -105,6 +114,8 @@ services:
       CHARTWARDEN_BIL_UAT_FIXTURE: "1"
       CHARTWARDEN_BIL_UAT_PROJECT: ${CHARTWARDEN_BIL_UAT_IMAGE_PREFIX:?launcher must bind the project to its task identity}
       CHARTWARDEN_BIL_UAT_DATABASE_NAME: ${CHARTWARDEN_BIL_UAT_DATABASE_NAME:?launcher must bind the database to its task identity}
+      CHARTWARDEN_BIL_UAT_REFERENCE_DATE: ${CHARTWARDEN_BIL_UAT_REFERENCE_DATE:?launcher must pin the fictional fixture timeline}
+      CHARTWARDEN_BIL_UAT_OPERATION_DATE: ${CHARTWARDEN_BIL_UAT_OPERATION_DATE:?launcher must bind the isolated application clock}
       CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY: ${CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:?launcher must generate a task-local synthetic Claim.MD key}
     healthcheck:
       test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:4017/__health'); if(!r.ok) process.exit(1)"]

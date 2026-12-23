@@ -33,7 +33,10 @@ import {
   type TenantClaimMdEvidence,
   claimMdEvidenceFor,
 } from "../claimmd-evidence/store";
-import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
+import type {
+  OfflineClaimMdTransaction,
+  OfflineClearinghouseExecution,
+} from "../offline-clearinghouse-execution";
 import {
   type CredentialAlertPort,
   type CredentialGuardDeps,
@@ -115,6 +118,56 @@ export function activeTransport(deps: {
   readonly transport?: M23TransportDeps;
 }): M23TransportDeps | null {
   return deps.transport?.binding.vendor ? deps.transport : null;
+}
+
+/**
+ * Resolve the exact, current tenant route for one isolated offline transaction.
+ * This deliberately checks the per-organization transport and its credential reference
+ * before asking the route reader, then asks the runtime capability again for every call.
+ * A Test mode, a request field, or the legacy notice rollout switch cannot create this result.
+ */
+export async function authorizeOfflineClearinghouseTransaction(
+  transport: M23TransportDeps,
+  input: {
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly effectiveDate: string;
+    readonly transaction: OfflineClaimMdTransaction;
+  },
+): Promise<ClearinghouseContext | null> {
+  const offline = transport.offlineExecution;
+  const binding = transport.binding;
+  if (
+    !offline ||
+    binding.vendor !== "claimmd" ||
+    binding.account !== "tenant" ||
+    binding.accountReference !== offline.credentialReference ||
+    input.organizationId !== offline.organizationId ||
+    input.providerEntityId !== offline.providerEntityId
+  ) {
+    return null;
+  }
+  const context = await transport.contexts.contextFor(
+    input.organizationId,
+    input.providerEntityId,
+    { effectiveDate: input.effectiveDate },
+  );
+  if (
+    context.organizationId !== input.organizationId ||
+    context.providerEntityId !== input.providerEntityId ||
+    context.usage !== "test" ||
+    !context.claimMdRouteFingerprint
+  ) {
+    return null;
+  }
+  const allowed = await offline.allowsTransaction({
+    organizationId: input.organizationId,
+    providerEntityId: input.providerEntityId,
+    accountReference: offline.accountReference,
+    usage: context.usage,
+    transaction: input.transaction,
+  });
+  return allowed ? context : null;
 }
 
 /** True when each organization has its own clearinghouse (tenant clearinghouses); the legacy ports are then never a fallback. */
@@ -312,7 +365,18 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
         "this file kind is not routable through the clearinghouse",
       );
     }
-    if (kind !== "claim" && transport.binding.vendor !== "direct_mac") {
+    const offlineNoeContext =
+      kind === "noe"
+        ? await beforeSend(kind, "the offline NOE account or route is not authorized", () =>
+            authorizeOfflineClearinghouseTransaction(transport, {
+              organizationId: input.organizationId,
+              providerEntityId: input.providerEntityId,
+              effectiveDate: input.effectiveDate ?? new Date().toISOString().slice(0, 10),
+              transaction: "noe",
+            }),
+          )
+        : null;
+    if (kind !== "claim" && transport.binding.vendor !== "direct_mac" && !offlineNoeContext) {
       // Generic support for 837I institutional claims is not conformance evidence for hospice NOE,
       // NOTR, or transfer-notice transactions. Keep this transport boundary fail-closed even if a
       // caller bypasses the BullMQ capability preflight or turns on the legacy rollout switch.
@@ -322,12 +386,14 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
         "transaction-specific hospice notice support is not verified for this clearinghouse",
       );
     }
-    const ctx = await beforeSend(kind, "the clearinghouse context could not be built", () =>
-      transport.contexts.contextFor(input.organizationId, input.providerEntityId, {
-        effectiveDate: input.effectiveDate,
-        ...(input.claimId ? { claimId: input.claimId } : {}),
-      }),
-    );
+    const ctx =
+      offlineNoeContext ??
+      (await beforeSend(kind, "the clearinghouse context could not be built", () =>
+        transport.contexts.contextFor(input.organizationId, input.providerEntityId, {
+          effectiveDate: input.effectiveDate,
+          ...(input.claimId ? { claimId: input.claimId } : {}),
+        }),
+      ));
     // A tenant's own Claim.MD account records under its own stores, the platform account under the platform's (never crossed).
     const evidence = claimMdEvidenceFor(transport, input.organizationId, ctx.usage);
     let evidenceId: string | null = null;
@@ -433,7 +499,8 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
       } else {
         const noticeKind = input.kind === "claim_837i" ? null : input.kind;
         const noticeStore = evidence.notice;
-        if (!noticeKind || !transport.claimMdNoticeUploadsEnabled || !noticeStore)
+        const authorizedNoticeUpload = noticeKind === "noe" && offlineNoeContext !== null;
+        if (!noticeKind || !authorizedNoticeUpload || !noticeStore)
           throw failure(
             kind,
             CH.NOT_WIRED,

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { chmod, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { argon2idHash } from "@chartwarden/auth";
 import { Client } from "pg";
 
@@ -7,6 +7,7 @@ const DATABASE_NAME = process.env.CHARTWARDEN_BIL_UAT_DATABASE_NAME;
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL;
 const EXPECTED_PORT = process.env.CHARTWARDEN_POSTGRES_HOST_PORT;
 const CREDENTIALS_PATH = process.env.CHARTWARDEN_SEED_CREDENTIALS_FILE;
+const DOMAIN_FILE = process.env.CHARTWARDEN_BIL_UAT_DOMAIN_FILE;
 
 function refuse(message: string): never {
   throw new Error(message);
@@ -24,6 +25,20 @@ async function main(): Promise<void> {
   ) {
     refuse("browser actor provisioning requires the task-owned Billing UAT environment");
   }
+  const domain = DOMAIN_FILE
+    ? (JSON.parse(await readFile(DOMAIN_FILE, "utf8")) as {
+        organizationId?: unknown;
+        providerEntityId?: unknown;
+      })
+    : null;
+  if (
+    domain &&
+    (typeof domain.organizationId !== "string" || typeof domain.providerEntityId !== "string")
+  ) {
+    refuse("the task-owned Billing UAT provider identity is unavailable");
+  }
+  const providerEntityId = domain?.providerEntityId;
+  const organizationId = domain?.organizationId;
   const connection = new URL(ADMIN_URL);
   if (
     connection.protocol !== "postgres:" ||
@@ -53,18 +68,29 @@ async function main(): Promise<void> {
       source_membership_id: string | null;
       role_id: string | null;
       role_category: string | null;
+      source_provider_entity_id: string | null;
+      target_provider_active: boolean | null;
+      target_provider_organization_id: string | null;
     }>(
       `SELECT current_database() AS database_name, current_user AS role_name,
               (SELECT rolbypassrls FROM pg_roles WHERE rolname='chartwarden_app') AS app_bypass,
               o.id AS organization_id, u.id AS source_user_id, m.id AS source_membership_id,
-              r.id AS role_id, r.category::text AS role_category
+              r.id AS role_id, r.category::text AS role_category,
+              m.default_provider_entity_id AS source_provider_entity_id,
+              p.status='active' AS target_provider_active,
+              p.organization_id AS target_provider_organization_id
        FROM organization o
        LEFT JOIN "user" u ON u.email='billing.uat@chartwarden.local' AND u.status='active'
        LEFT JOIN membership m ON m.user_id=u.id AND m.organization_id=o.id AND m.status='active'
        LEFT JOIN membership_role mr ON mr.membership_id=m.id AND mr.organization_id=o.id
        LEFT JOIN role r ON r.id=mr.role_id AND r.organization_id=o.id AND r.key='billing_manager' AND r.enabled=true
-       WHERE o.slug='juniper-valley-hospice-uat'
+       LEFT JOIN provider_entity p ON p.id=$1 AND p.organization_id=o.id
+       WHERE o.slug='juniper-valley-hospice-uat' AND ($2::uuid IS NULL OR o.id=$2)
        FOR SHARE OF o`,
+      [
+        typeof providerEntityId === "string" ? providerEntityId : null,
+        typeof organizationId === "string" ? organizationId : null,
+      ],
     );
     if (identity.rowCount !== 1)
       refuse("fictional Billing UAT organization or source actor is missing or ambiguous");
@@ -78,7 +104,10 @@ async function main(): Promise<void> {
       !row.source_user_id ||
       !row.source_membership_id ||
       !row.role_id ||
-      row.role_category !== "billing_finance"
+      row.role_category !== "billing_finance" ||
+      (typeof providerEntityId === "string" &&
+        (row.target_provider_active !== true ||
+          row.target_provider_organization_id !== row.organization_id))
     ) {
       refuse(
         "task database, restricted application role, or billing-only source membership failed verification",
@@ -104,9 +133,15 @@ async function main(): Promise<void> {
     );
     await client.query(
       `INSERT INTO membership (id,user_id,organization_id,status,default_location_ids,default_provider_entity_id,accepted_at)
-       SELECT $1,$2,organization_id,'active',default_location_ids,default_provider_entity_id,now()
+       SELECT $1,$2,organization_id,'active',default_location_ids,COALESCE($5,default_provider_entity_id),now()
        FROM membership WHERE id=$3 AND organization_id=$4`,
-      [membershipId, userId, row.source_membership_id, row.organization_id],
+      [
+        membershipId,
+        userId,
+        row.source_membership_id,
+        row.organization_id,
+        typeof providerEntityId === "string" ? providerEntityId : null,
+      ],
     );
     await client.query(
       `INSERT INTO membership_role (organization_id,membership_id,role_id,scope,granted_by,expires_at)

@@ -34,6 +34,10 @@ export interface OfflineClearinghouseExecution {
   readonly credentialReference: string;
   readonly runtimeProject: string;
   readonly databaseName: string;
+  /** Date-only clock for this exact offline fixture; ordinary compositions use their real clock. */
+  readonly now: () => Date;
+  /** Post-window M23 evaluation date, separate from the simulated notice upload/response date. */
+  readonly validationNow: () => Date;
   readonly transportIdentity: "billing-uat1f-local-interceptor";
   readonly matchesConfiguration: (organizationId: string, row: ConfigRow) => boolean;
   readonly authorizeConfiguration: (organizationId: string, row: ConfigRow) => Promise<boolean>;
@@ -79,6 +83,12 @@ function rowsOf(result: unknown): Array<Record<string, unknown>> {
   return (result as { rows?: Array<Record<string, unknown>> } | null)?.rows ?? [];
 }
 
+function validIsoDate(value: string | undefined): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 /** Returns null when this is an ordinary process; a partial or lookalike opt-in refuses boot. */
 export function offlineClearinghouseExecutionFromEnv(input: {
   db: DbClient;
@@ -91,6 +101,8 @@ export function offlineClearinghouseExecutionFromEnv(input: {
   const databaseName = env.CHARTWARDEN_BIL_UAT_DATABASE_NAME?.trim() ?? "";
   const organizationId = env.CHARTWARDEN_BIL_UAT_ORG_ID?.trim() ?? "";
   const accountKey = env.CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY?.trim() ?? "";
+  const referenceDate = env.CHARTWARDEN_BIL_UAT_REFERENCE_DATE?.trim();
+  const operationDate = env.CHARTWARDEN_BIL_UAT_OPERATION_DATE?.trim();
   if (requested !== "1") {
     if (requested !== undefined && requested !== "0") return refused();
     return null;
@@ -100,18 +112,27 @@ export function offlineClearinghouseExecutionFromEnv(input: {
   const databaseMatch = /^chartwarden_biluat1c_([a-f0-9]{8})$/.exec(databaseName);
   if (
     env.NODE_ENV !== "development" ||
+    env.CHARTWARDEN_BIL_UAT_FIXTURE !== "1" ||
     (env.PROCESS_ROLE !== "api" && env.PROCESS_ROLE !== "worker") ||
     !projectMatch ||
     !databaseMatch ||
     projectMatch[1] !== databaseMatch[1] ||
     !/^[0-9a-f-]{36}$/i.test(organizationId) ||
     !new RegExp(`^biluat1f:${projectMatch[1]}:[a-f0-9]{64}$`).test(accountKey) ||
+    !validIsoDate(referenceDate) ||
+    !validIsoDate(operationDate) ||
+    operationDate < referenceDate ||
     env.CLAIMMD_ACCOUNT_KEY?.trim() ||
     env.STEDI_API_KEY?.trim() ||
     !env.DATABASE_URL
   ) {
     return refused();
   }
+  const validationDate = new Date(Date.parse(`${referenceDate}T00:00:00.000Z`) + 6 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const observedDate = new Date().toISOString().slice(0, 10);
+  if (operationDate > validationDate || validationDate > observedDate) return refused();
   let databaseUrl: URL;
   try {
     databaseUrl = new URL(env.DATABASE_URL);
@@ -174,6 +195,11 @@ export function offlineClearinghouseExecutionFromEnv(input: {
         .from(schema.tenantAccount)
         .where(eq(schema.tenantAccount.organizationId, organizationId))
         .limit(1);
+      const [config] = await tx
+        .select()
+        .from(schema.tenantClearinghouseConfig)
+        .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
+        .limit(1);
       const [provider] = await tx
         .select({ id: schema.providerEntities.id })
         .from(schema.providerEntities)
@@ -192,6 +218,18 @@ export function offlineClearinghouseExecutionFromEnv(input: {
         org.status !== "active" ||
         account?.status !== "active" ||
         account.activatedAt === null ||
+        !config ||
+        config.vendor !== "claimmd" ||
+        config.mode !== "test" ||
+        config.status !== "draft" ||
+        config.secretCipher === null ||
+        config.credentialFingerprint !== expectedFingerprint ||
+        config.credentialFingerprintKeyId !== expectedFingerprintKeyId ||
+        config.baaVendor !== null ||
+        config.baaEffectiveDate !== null ||
+        config.baaDocumentRef !== null ||
+        config.baaVerifiedAt !== null ||
+        config.baaRevokedAt !== null ||
         !provider
       ) {
         return false;
@@ -249,6 +287,8 @@ export function offlineClearinghouseExecutionFromEnv(input: {
     credentialReference,
     runtimeProject,
     databaseName,
+    now: () => new Date(`${operationDate}T12:00:00.000Z`),
+    validationNow: () => new Date(`${validationDate}T12:00:00.000Z`),
     transportIdentity: "billing-uat1f-local-interceptor",
     matchesConfiguration: (org, row) =>
       org === organizationId &&

@@ -106,6 +106,16 @@ export interface NoticeAck {
   readonly receivedAt: Date;
   /** The payer's dates the gateway parsed (ISO): 277CA STC02; 999 GS04 / ISA09. All optional. */
   readonly payerDates?: AckPayerDates;
+  /** Present only when the exact server-owned local UAT execution capability authorized the read. */
+  readonly syntheticProvenance?: OfflineSyntheticNoticeAckProvenance;
+}
+
+/** Persisted only on an acknowledgment read through the exact no-egress offline transport. */
+export interface OfflineSyntheticNoticeAckProvenance {
+  readonly source: "offline_uat_contract";
+  readonly runtimeProject: string;
+  readonly accountReference: string;
+  readonly routeFingerprint: string;
 }
 
 /** The dates an acknowledgment carries that Medicare itself stamped (see `resolvePayerStatusDate`). */
@@ -219,6 +229,7 @@ export async function applyNoticeAck(
       payerStatusDate: payerDate.date,
       payerStatusDateSource: payerDate.source,
       [spec.idKey]: notice.id,
+      ...(ack.syntheticProvenance ? { syntheticProvenance: ack.syntheticProvenance } : {}),
     },
     outcomeStatus: outcome,
   });

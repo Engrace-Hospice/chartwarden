@@ -24,11 +24,20 @@ interface FakeNoe {
   readonly windowBreachedAt: Date | null;
   readonly electionEffectiveDate: string;
   readonly acceptedAt: Date | null;
+  readonly latestSubmissionId?: string | null;
+  readonly latestAcknowledgmentId?: string | null;
   readonly payerStatusDate: string | null;
   readonly payerStatusDateSource: string | null;
   readonly correctsNoticeId?: string | null;
 }
 const NOES: FakeNoe[] = [];
+const ACKS: {
+  id: string;
+  organizationId: string;
+  submissionId: string;
+  ackReceivedAt: Date;
+  parsedPayload: unknown;
+}[] = [];
 
 vi.mock("@chartwarden/billing", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@chartwarden/billing")>();
@@ -65,6 +74,11 @@ vi.mock("@chartwarden/billing", async (importOriginal) => {
       return [];
     }
   }
+  class ClaimAcknowledgmentRepository {
+    async findById(id: string) {
+      return ACKS.find((ack) => ack.id === id) ?? null;
+    }
+  }
   class ClaimRepository {
     async listByOrgPage() {
       return { items: [], nextCursor: null };
@@ -81,6 +95,7 @@ vi.mock("@chartwarden/billing", async (importOriginal) => {
       ...actual.repositories,
       NoeRepository,
       ClaimLineRepository,
+      ClaimAcknowledgmentRepository,
       ClaimRepository,
       EligibilityCheckRepository,
     },
@@ -101,8 +116,22 @@ const CLAIM = {
   totalChargeCents: 0,
 } as unknown as repositories.ClaimRecord;
 
-async function noeRuleFor(rows: FakeNoe[]) {
+async function noeRuleFor(
+  rows: FakeNoe[],
+  syntheticNoeEvidenceAuthorized?: (input: {
+    organizationId: string;
+    providerEntityId: string;
+    admissionId: string;
+    effectiveDate: string;
+    validationAt: Date;
+    runtimeProject: string;
+    accountReference: string;
+    routeFingerprint: string;
+  }) => boolean,
+  acknowledgments: (typeof ACKS)[number][] = [],
+) {
   NOES.splice(0, NOES.length, ...rows);
+  ACKS.splice(0, ACKS.length, ...acknowledgments);
   const port = buildClaimValidationContextPort({
     seams: fixedValidationSeams(
       { admissionId: ADMISSION, hospiceAdmissionDate: "2025-11-01" },
@@ -110,6 +139,7 @@ async function noeRuleFor(rows: FakeNoe[]) {
     ),
     eligibilityBound: false,
     now: () => new Date("2025-11-20T00:00:00.000Z"),
+    ...(syntheticNoeEvidenceAuthorized ? { syntheticNoeEvidenceAuthorized } : {}),
   });
   const { context } = await port.build(
     {} as never,
@@ -181,6 +211,8 @@ const noe = (
   windowBreachedAt: null,
   electionEffectiveDate: "2025-11-01",
   acceptedAt: state === "ack_accepted" ? new Date("2025-11-03T15:00:00Z") : null,
+  latestSubmissionId: state === "ack_accepted" ? "submission-1" : null,
+  latestAcknowledgmentId: state === "ack_accepted" ? `${id}-ack` : null,
   payerStatusDate: state === "ack_accepted" ? "2025-11-03" : null,
   payerStatusDateSource: state === "ack_accepted" ? "277ca_stc02" : null,
   ...ack,
@@ -191,6 +223,54 @@ describe("ValidationContextPort — the admission's effective NOE", () => {
     const { context, result } = await noeRuleFor([noe("ack_accepted", "2025-11-02T00:00:00Z")]);
     expect(context.noe?.state).toBe("ack_accepted");
     expect(result.passed).toBe(true);
+  });
+
+  it("accepts an offline acknowledgment only when server authorization matches its exact runtime", async () => {
+    const row = noe("ack_accepted", "2025-11-02T00:00:00Z", "offline-noe");
+    const ack = {
+      id: "offline-noe-ack",
+      organizationId: "org-1",
+      submissionId: "submission-1",
+      ackReceivedAt: new Date("2025-11-09T00:00:00.000Z"),
+      parsedPayload: {
+        syntheticProvenance: {
+          source: "offline_uat_contract",
+          runtimeProject: "chartwarden-bil-uat1d-a1b2c3d4",
+          accountReference: "synthetic-account-reference",
+          routeFingerprint: "route-v1:fixture",
+        },
+      },
+    };
+    const acceptsExactRuntime = (input: { runtimeProject: string }) =>
+      input.runtimeProject === "chartwarden-bil-uat1d-a1b2c3d4";
+    const accepted = await noeRuleFor([row], acceptsExactRuntime, [ack]);
+    expect(accepted.context.noe?.syntheticTestProvenance).toMatchObject({
+      kind: "offline_uat_contract",
+      accountReference: "synthetic-account-reference",
+      routeFingerprint: "route-v1:fixture",
+    });
+
+    const refused = await noeRuleFor([row], acceptsExactRuntime, [
+      {
+        ...ack,
+        parsedPayload: {
+          syntheticProvenance: {
+            source: "offline_uat_contract",
+            runtimeProject: "chartwarden-bil-uat1d-other",
+            accountReference: "synthetic-account-reference",
+            routeFingerprint: "route-v1:fixture",
+          },
+        },
+      },
+    ]);
+    expect(refused.context.noe).toBeNull();
+    expect(refused.result.passed).toBe(false);
+
+    const wrongSubmission = await noeRuleFor([row], acceptsExactRuntime, [
+      { ...ack, submissionId: "unrelated-submission" },
+    ]);
+    expect(wrongSubmission.context.noe).toBeNull();
+    expect(wrongSubmission.result.passed).toBe(false);
   });
 
   it("a rejected then re-filed and accepted NOE reads the accepted one", async () => {

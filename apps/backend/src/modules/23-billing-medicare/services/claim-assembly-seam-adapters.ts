@@ -370,6 +370,7 @@ function laborSharesMissing(rateTableId: string): ChartWardenError {
 export function buildM23ReferenceDataAdapter(
   db: BillingDb,
   allowSyntheticLocalWageIndexForOrg?: (orgId: string, userId: string) => Promise<boolean>,
+  now: () => Date = () => new Date(),
 ): BillingReferenceDataReader {
   return {
     async perDiemRateTable(_macJurisdiction, _fiscalYearStarting, scope) {
@@ -403,16 +404,19 @@ export function buildM23ReferenceDataAdapter(
       // F-211: the tenant's own `tenant_wage_index` row, else a platform AUTHORITATIVE `wage_index_factor` row; a
       // non-authoritative placeholder (migration 0080) never prices a claim, so this returns null and assembly fails
       // closed `WAGE_INDEX_UNAVAILABLE`.
-      const allowSyntheticLocalOnly =
-        userId && allowSyntheticLocalWageIndexForOrg
-          ? await allowSyntheticLocalWageIndexForOrg(orgId, userId)
-          : false;
+      // A background validation worker has no end-user identity (`userId === ""`). The isolated
+      // UAT worker callback still needs to evaluate that case against its task-owned runtime role;
+      // ordinary compositions have no callback, and the callback itself refuses empty IDs in API.
+      const allowSyntheticLocalOnly = allowSyntheticLocalWageIndexForOrg
+        ? await allowSyntheticLocalWageIndexForOrg(orgId, userId ?? "")
+        : false;
       const resolved = await resolveWageIndexForOrg(
         db,
         orgId,
         ccn,
         fiscalYearStarting,
         allowSyntheticLocalOnly,
+        now,
       );
       return resolved
         ? { factorDecimal: resolved.factorDecimal, cbsaCode: resolved.cbsaCode }

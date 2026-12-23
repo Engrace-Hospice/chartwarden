@@ -57,6 +57,7 @@ import type {
   MacCredentialView,
   MetricsFilter,
   NoeListFilter,
+  NoeProtectedTransportEvidenceView,
   NoeView,
   NoticeAttemptSummaryView,
   NotrListFilter,
@@ -423,6 +424,142 @@ export function buildDrizzleM23ReadService(
     return row;
   };
 
+  /** A safe boolean projection only; never return the stored synthetic authority object or vendor payload. */
+  const hasOfflineSyntheticNoeAcknowledgment = async (
+    tx: BillingDb,
+    row: repositories.NoeRecord,
+  ): Promise<boolean> => {
+    if (!row.latestAcknowledgmentId || !row.latestSubmissionId) return false;
+    const ack = await new repositories.ClaimAcknowledgmentRepository(tx).findById(
+      row.latestAcknowledgmentId,
+    );
+    if (
+      !ack ||
+      ack.organizationId !== row.organizationId ||
+      ack.submissionId !== row.latestSubmissionId
+    ) {
+      return false;
+    }
+    const payload = ack.parsedPayload;
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return false;
+    const provenance = (payload as Record<string, unknown>).syntheticProvenance;
+    return (
+      typeof provenance === "object" &&
+      provenance !== null &&
+      !Array.isArray(provenance) &&
+      (provenance as Record<string, unknown>).source === "offline_uat_contract"
+    );
+  };
+
+  /**
+   * Return only safe persisted evidence facts. The X12, beneficiary fields, credential reference, external receipt identifiers,
+   * and ciphertext stay inside their protected owner tables. The artifact is encrypted and finalized; receipt observations are
+   * normalized identifiers written by the Claim.MD evidence port.
+   */
+  const readNoeProtectedTransportEvidence = async (
+    tx: BillingDb,
+    row: repositories.NoeRecord,
+  ): Promise<NoeProtectedTransportEvidenceView> => {
+    if (!row.latestSubmissionId) {
+      return {
+        artifactPersisted: false,
+        receiptEvidencePersisted: false,
+        receiptObservationCount: 0,
+        acknowledgmentCount: 0,
+        lastReceiptObservedAt: null,
+      };
+    }
+    const identities = await tx
+      .select({
+        id: schema.medicareNoticeRenderIdentity.id,
+        accountReference: schema.medicareNoticeRenderIdentity.accountReference,
+        usage: schema.medicareNoticeRenderIdentity.usage,
+      })
+      .from(schema.medicareNoticeRenderIdentity)
+      .where(
+        and(
+          eq(schema.medicareNoticeRenderIdentity.organizationId, row.organizationId),
+          eq(schema.medicareNoticeRenderIdentity.providerEntityId, row.providerEntityId),
+          eq(schema.medicareNoticeRenderIdentity.noticeId, row.id),
+          eq(schema.medicareNoticeRenderIdentity.noticeKind, "noe"),
+          eq(schema.medicareNoticeRenderIdentity.submissionId, row.latestSubmissionId),
+        ),
+      )
+      .limit(2);
+    const identity = identities.length === 1 ? identities[0] : undefined;
+    if (!identity) {
+      return {
+        artifactPersisted: false,
+        receiptEvidencePersisted: false,
+        receiptObservationCount: 0,
+        acknowledgmentCount: 0,
+        lastReceiptObservedAt: null,
+      };
+    }
+    const artifacts = await tx
+      .select({
+        state: schema.medicareNoticeRenderArtifact.state,
+        contentSha256: schema.medicareNoticeRenderArtifact.contentSha256,
+        plaintextByteLength: schema.medicareNoticeRenderArtifact.plaintextByteLength,
+      })
+      .from(schema.medicareNoticeRenderArtifact)
+      .where(
+        and(
+          eq(schema.medicareNoticeRenderArtifact.organizationId, row.organizationId),
+          eq(schema.medicareNoticeRenderArtifact.renderIdentityId, identity.id),
+        ),
+      )
+      .limit(2);
+    const artifact = artifacts.length === 1 ? artifacts[0] : undefined;
+    const receiptRows = await tx
+      .select({
+        observedAt: schema.claimmdNoticeReceiptObservations.observedAt,
+        source: schema.claimmdNoticeReceiptObservations.observationSource,
+      })
+      .from(schema.claimmdNoticeReceiptObservations)
+      .innerJoin(
+        schema.claimmdNoticeSubmissionEvidence,
+        eq(
+          schema.claimmdNoticeReceiptObservations.evidenceId,
+          schema.claimmdNoticeSubmissionEvidence.id,
+        ),
+      )
+      .where(
+        and(
+          eq(schema.claimmdNoticeReceiptObservations.organizationId, row.organizationId),
+          eq(schema.claimmdNoticeSubmissionEvidence.organizationId, row.organizationId),
+          eq(schema.claimmdNoticeSubmissionEvidence.providerEntityId, row.providerEntityId),
+          eq(schema.claimmdNoticeSubmissionEvidence.noticeId, row.id),
+          eq(schema.claimmdNoticeSubmissionEvidence.noticeKind, "noe"),
+          eq(schema.claimmdNoticeSubmissionEvidence.submissionId, row.latestSubmissionId),
+          eq(schema.claimmdNoticeSubmissionEvidence.accountReference, identity.accountReference),
+          eq(schema.claimmdNoticeSubmissionEvidence.usage, identity.usage),
+        ),
+      );
+    const acknowledgments = await tx
+      .select({ id: schema.claimAcknowledgment.id })
+      .from(schema.claimAcknowledgment)
+      .where(
+        and(
+          eq(schema.claimAcknowledgment.organizationId, row.organizationId),
+          eq(schema.claimAcknowledgment.submissionId, row.latestSubmissionId),
+        ),
+      );
+    const lastReceiptObservedAt = receiptRows
+      .map((receipt) => receipt.observedAt)
+      .sort((a, b) => b.getTime() - a.getTime())[0];
+    return {
+      artifactPersisted:
+        artifact?.state === "finalized" &&
+        /^[a-f0-9]{64}$/.test(artifact.contentSha256) &&
+        artifact.plaintextByteLength > 0,
+      receiptEvidencePersisted: receiptRows.length > 0,
+      receiptObservationCount: receiptRows.length,
+      acknowledgmentCount: acknowledgments.length,
+      lastReceiptObservedAt: lastReceiptObservedAt?.toISOString() ?? null,
+    };
+  };
+
   /** Attach each claim's {@link ClaimAttentionView} from ONE batched M6 stay-end read (no-op when unbound). */
   const withAttention = async <C extends ClaimSummaryView>(
     actor: M23ReadActor,
@@ -785,10 +922,20 @@ export function buildDrizzleM23ReadService(
           actor.organizationId,
           page.items.map((r) => r.latestSubmissionId),
         );
+        const items = [];
+        for (const row of page.items) {
+          items.push(
+            mapNoe(
+              row,
+              corrections,
+              now(),
+              attempts.get(row.latestSubmissionId ?? "") ?? null,
+              await hasOfflineSyntheticNoeAcknowledgment(tx, row),
+            ),
+          );
+        }
         return {
-          items: page.items.map((r) =>
-            mapNoe(r, corrections, now(), attempts.get(r.latestSubmissionId ?? "") ?? null),
-          ),
+          items,
           nextCursor: page.nextCursor,
           hasMore: page.hasMore,
         } satisfies CursorPage<NoeView>;
@@ -808,6 +955,8 @@ export function buildDrizzleM23ReadService(
           await repo.listCorrectionsOf(row.id),
           now(),
           attempts.get(row.latestSubmissionId ?? "") ?? null,
+          await hasOfflineSyntheticNoeAcknowledgment(tx, row),
+          await readNoeProtectedTransportEvidence(tx, row),
         );
       });
     },

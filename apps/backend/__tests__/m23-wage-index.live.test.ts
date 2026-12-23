@@ -517,10 +517,12 @@ describe.skipIf(!DB_URL)("M23 tenant-entered wage index — LIVE Postgres (F-211
       await svc().createWageIndex(
         actorA,
         entry({
-          ccn: "SYN001",
+          ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
           fiscalYearStarting: currentFy - 1,
-          factorDecimal: "1.0000",
-          sourceReference: `${SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_PREFIX}test-only neutral factor`,
+          cbsaCode: undefined,
+          factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
+          sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
+          entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,
         }),
       );
 
@@ -539,6 +541,17 @@ describe.skipIf(!DB_URL)("M23 tenant-entered wage index — LIVE Postgres (F-211
         factorDecimal: "1.0000",
         source: "tenant",
       });
+      const fixtureClock = () => new Date(`${currentFy - 1}-10-06T12:00:00.000Z`);
+      expect(
+        await resolveWageIndexForOrg(
+          handle.db,
+          ORG_A,
+          SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+          currentFy - 1,
+          true,
+          fixtureClock,
+        ),
+      ).toMatchObject({ factorDecimal: "1.0000", source: "tenant" });
       expect(await resolveWageIndexForOrg(handle.db, ORG_A, "SYN002", currentFy, true)).toBeNull();
       expect(
         await resolveWageIndexForOrg(handle.db, ORG_A, "SYN001", currentFy - 1, true),
@@ -568,6 +581,19 @@ describe.skipIf(!DB_URL)("M23 tenant-entered wage index — LIVE Postgres (F-211
           actorA.userId,
         ),
       ).toBeNull();
+      const fixedClockAdapter = buildM23ReferenceDataAdapter(
+        handle.db,
+        async (orgId, userId) => orgId === ORG_A && userId === actorA.userId,
+        fixtureClock,
+      );
+      expect(
+        await fixedClockAdapter.wageIndexForCcn(
+          SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
+          currentFy - 1,
+          ORG_A,
+          actorA.userId,
+        ),
+      ).toMatchObject({ factorDecimal: "1.0000" });
       expect(
         await buildM23ReferenceDataAdapter(handle.db).wageIndexForCcn("SYN001", currentFy, ORG_A),
       ).toBeNull();

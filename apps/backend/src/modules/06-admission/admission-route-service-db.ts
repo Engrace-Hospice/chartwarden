@@ -674,8 +674,11 @@ export function createDbAdmissionRouteService(
   physicianAuthority: PhysicianAuthorityPort = createDbPhysicianAuthority(db),
   // GAP-033 - the patient / physician facts a signed CoP document carries (M5 / M40 seams, resolved lazily).
   renderSources: RenderSourcesPort = createSeamRenderSources(),
+  // A server-composed clock may be supplied by a verified disposable UAT composition. Ordinary app
+  // compositions retain the wall clock, and callers cannot pass this value through an HTTP request.
+  nowProvider: () => Date = () => new Date(),
 ): AdmissionRouteService {
-  const now = () => new Date();
+  const now = nowProvider;
 
   // Cross-module siting reads go through the OWNING module's exported reader, never its schema
   // (scripts/check-table-ownership.ts): M5's current-residence read and M1's location reads both run on
@@ -4374,7 +4377,7 @@ export function createDbAdmissionRouteService(
           // The admission's FIRST period starts here — period 1 for a first election, the continuing number for a
           // re-election (readmission). A transfer-in's inherited period keeps its old rule (it started elsewhere).
           isFirstElectionPeriod: facts.inheritedPeriod ? facts.periodSequence === 1 : true,
-          at: new Date().toISOString().slice(0, 10),
+          at: now().toISOString().slice(0, 10),
         } satisfies AdmissionEvent);
         const activatedAt = now();
         // #50 — activation is where the admission is sited at a LOCATION. It has to be here rather than
@@ -4686,7 +4689,7 @@ export function createDbAdmissionRouteService(
             })
             .where(and(eq(EP.id, cur.electionPeriodId), ne(EP.status, transition.to)));
 
-        const signedAt = new Date().toISOString().slice(0, 10);
+        const signedAt = now().toISOString().slice(0, 10);
         const [r] = await tx
           .update(ES)
           .set({
@@ -5191,7 +5194,7 @@ export function createDbAdmissionRouteService(
         // the publish below — `writtenCertDeadlineAt` is a required field on this event's schema, and
         // this call previously omitted it entirely (the computation ran only after the now-failed
         // publish), 500ing on every call.
-        const periodStart = cti.periodStart ?? new Date().toISOString().slice(0, 10);
+        const periodStart = cti.periodStart ?? now().toISOString().slice(0, 10);
         const writtenCertDeadlineAt = computeWrittenCertDeadline(periodStart, DEFAULT_ORG_TZ);
         await outbox.publish(tx, {
           eventName: "m6.cti.late_flagged",
@@ -6765,7 +6768,8 @@ export function createDbAdmissionRouteService(
           .innerJoin(ADM, eq(ADM.id, DE.admissionId))
           .where(and(eq(DE.id, dischargeEventId), eq(ADM.organizationId, organizationId)))
           .limit(1);
-        if (!row || row.status !== "pending_cosign" || row.filedByUserId === actorUserId) return null;
+        if (!row || row.status !== "pending_cosign" || row.filedByUserId === actorUserId)
+          return null;
         return {
           dischargeEventId: row.dischargeEventId,
           admissionId: row.admissionId,
@@ -6809,7 +6813,7 @@ export function createDbAdmissionRouteService(
           type: "acknowledgeNoticeOfRights",
           alreadyAcknowledged: !!existing,
         } satisfies AdmissionEvent);
-        const acknowledgedAt = new Date();
+        const acknowledgedAt = now();
         // TASK-034: the request's `deliveryMethod`/`acknowledgedByRole` used to be validated by the
         // route then discarded here — every acknowledgment silently recorded "patient, electronic
         // witnessed" regardless of what was submitted. `acknowledgedByRole`'s wire value

@@ -43,15 +43,21 @@ const db = dbHandle.db;
 const cipher = buildClearinghouseSecretCipherFromEnv(process.env);
 if (!cipher) fail("task-local clearinghouse credential encryption is unavailable");
 const verifiedCipher: ClearinghouseSecretCipher = cipher;
-const execution = offlineClearinghouseExecutionFromEnv({ db, env: process.env, cipher });
-if (
-  !execution ||
-  execution.runtimeProject !== runtimeProject ||
-  execution.databaseName !== databaseName
-) {
-  fail("the server-owned offline execution capability did not match the task runtime");
+function requireOfflineExecution() {
+  const execution = offlineClearinghouseExecutionFromEnv({
+    db,
+    env: process.env,
+    cipher: verifiedCipher,
+  });
+  if (
+    !execution ||
+    execution.runtimeProject !== runtimeProject ||
+    execution.databaseName !== databaseName
+  ) {
+    fail("the server-owned offline execution capability did not match the task runtime");
+  }
+  return execution;
 }
-const verifiedExecution = execution;
 
 async function fixtureActor() {
   return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
@@ -148,6 +154,9 @@ async function ensureSyntheticAccountAndRoute() {
         .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
         .limit(1),
   );
+  // Provision the draft Test account through the owner service first. Offline capability
+  // composition validates persisted account facts, so it is derived only after those facts exist.
+  const verifiedExecution = requireOfflineExecution();
   const accountAuthorized = persistedConfig
     ? await verifiedExecution.authorizeConfiguration(organizationId, persistedConfig)
     : false;
@@ -313,6 +322,7 @@ async function ensureSyntheticAccountAndRoute() {
 }
 
 async function verifyTransport() {
+  const verifiedExecution = requireOfflineExecution();
   const [provider] = await withOrgContext(db, { organizationId, userId: "" }, (tx) =>
     tx
       .select({ id: schema.providerEntities.id, npi: schema.providerEntities.npi })
@@ -485,10 +495,16 @@ async function verifyTransport() {
     offlineExecution: verifiedExecution,
     claimMdNoticeUploadsEnabled: true,
   };
-  await assertNoticeMayTransmit({ transport: workerTransport }, organizationId, "noe");
+  await assertNoticeMayTransmit({ transport: workerTransport }, organizationId, "noe", {
+    providerEntityId: provider.id,
+    effectiveDate: serviceDate,
+  });
   let notrRefused = false;
   try {
-    await assertNoticeMayTransmit({ transport: workerTransport }, organizationId, "notr");
+    await assertNoticeMayTransmit({ transport: workerTransport }, organizationId, "notr", {
+      providerEntityId: provider.id,
+      effectiveDate: serviceDate,
+    });
   } catch {
     notrRefused = true;
   }
@@ -512,6 +528,7 @@ async function verifyTransport() {
       { transport: { ...workerTransport, binding: ordinaryRuntime.binding } },
       organizationId,
       "noe",
+      { providerEntityId: provider.id, effectiveDate: serviceDate },
     );
   } catch {
     ordinaryNoeRefused = true;

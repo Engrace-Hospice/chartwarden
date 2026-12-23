@@ -1169,6 +1169,8 @@ describe("M23 route smoke — the M1 boundary", () => {
         payerClaimControlNumber: null,
       } satisfies ClaimDocument837iDetail,
       sourceFingerprint: "a".repeat(64),
+      billingProviderName: "Fixture Hospice Provider",
+      payerName: "Fixture Medicare Payer",
       accountReference: "legacy-mac",
       usage: "test" as const,
     }));

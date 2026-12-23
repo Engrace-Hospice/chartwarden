@@ -6,6 +6,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { ClearinghouseContext } from "@chartwarden/x12-837-client";
 import { and, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import { MedicareNoticeRenderHold } from "./medicare-notice-renderer";
 import type {
   MedicareNoticePersistencePort,
@@ -16,6 +17,73 @@ import { resolveMedicareProviderRouting } from "./medicare-provider-routing";
 type Binding = { readonly vendor: string | null; readonly account?: "tenant" };
 const claimMdEnrollmentReady = (status: string | null, count: number): boolean =>
   count === 1 && (status === "verified" || status === "not_required");
+
+type NoticeRouteBinding = {
+  readonly transactionType: string;
+  readonly provenance: string;
+};
+
+type NoticeEnrollmentBinding = {
+  readonly status: string;
+  readonly verificationSource: string | null;
+  readonly verificationRef: string | null;
+  readonly verifiedByMembershipId: string | null;
+  readonly verifiedAt: Date | null;
+};
+
+/**
+ * A pending Claim.MD enrollment can qualify the NOE renderer only under the exact isolated offline
+ * authority. It never satisfies the ordinary active-account predicate or a customer/provider route.
+ */
+export async function isMedicareNoticeEnrollmentAuthorized(input: {
+  readonly organizationId: string;
+  readonly providerEntityId: string;
+  readonly accountReference: string;
+  readonly usage: string;
+  readonly transaction: "noe" | "notr" | "transfer" | "cancellation";
+  readonly route: NoticeRouteBinding | null;
+  readonly enrollment: NoticeEnrollmentBinding | null;
+  readonly enrollmentCount: number;
+  readonly offlineExecution?: OfflineClearinghouseExecution;
+}): Promise<boolean> {
+  if (claimMdEnrollmentReady(input.enrollment?.status ?? null, input.enrollmentCount)) return true;
+  const { offlineExecution } = input;
+  if (
+    !offlineExecution ||
+    input.transaction !== "noe" ||
+    input.usage !== "test" ||
+    input.route?.transactionType !== "837i" ||
+    input.route.provenance !== "offline_uat_contract" ||
+    input.enrollmentCount !== 1 ||
+    !input.enrollment
+  ) {
+    return false;
+  }
+  const scope = {
+    organizationId: input.organizationId,
+    providerEntityId: input.providerEntityId,
+    accountReference: input.accountReference,
+    usage: input.usage,
+  };
+  const [routeAuthorized, enrollmentAuthorized, transactionAuthorized] = await Promise.all([
+    offlineExecution.authorizeRoute({
+      ...scope,
+      transactionType: input.route.transactionType,
+      provenance: input.route.provenance,
+    }),
+    offlineExecution.authorizePendingEnrollment({
+      ...scope,
+      transactionType: input.route.transactionType,
+      status: input.enrollment.status,
+      verificationSource: input.enrollment.verificationSource,
+      verificationRef: input.enrollment.verificationRef,
+      verifiedByMembershipId: input.enrollment.verifiedByMembershipId,
+      verifiedAt: input.enrollment.verifiedAt,
+    }),
+    offlineExecution.allowsTransaction({ ...scope, transaction: "noe" }),
+  ]);
+  return routeAuthorized && enrollmentAuthorized && transactionAuthorized;
+}
 
 export function buildDrizzleMedicareNoticePersistence(db: DbClient): MedicareNoticePersistencePort {
   const scoped = <T>(organizationId: string, read: (tx: DbClient) => Promise<T>): Promise<T> =>
@@ -71,6 +139,7 @@ export function buildDrizzleMedicareNoticePersistence(db: DbClient): MedicareNot
 
 export function buildDrizzleMedicareNoticeRoutePort(deps: {
   readonly db: DbClient;
+  readonly offlineExecution?: OfflineClearinghouseExecution;
   readonly bindingForOrg: (organizationId: string) => Promise<Binding>;
   readonly usageForOrg: (organizationId: string) => Promise<ClearinghouseContext["usage"]>;
   readonly accountReferenceFor: (organizationId: string, binding: Binding) => Promise<string>;
@@ -115,8 +184,7 @@ export function buildDrizzleMedicareNoticeRoutePort(deps: {
       });
       const coverage = await deps.coveragePayerFacts(input);
       if (
-        !coverage ||
-        coverage.coverageKind !== "medicare_ffs" ||
+        coverage?.coverageKind !== "medicare_ffs" ||
         coverage.effectiveFrom > input.effectiveDate ||
         (coverage.effectiveTo !== null && coverage.effectiveTo < input.effectiveDate)
       ) {
@@ -172,7 +240,31 @@ export function buildDrizzleMedicareNoticeRoutePort(deps: {
                 ),
               )
               .limit(2);
-            if (!claimMdEnrollmentReady(enrollments[0]?.status ?? null, enrollments.length)) {
+            const enrollmentAuthorized = await isMedicareNoticeEnrollmentAuthorized({
+              organizationId: input.organizationId,
+              providerEntityId: input.providerEntityId,
+              accountReference,
+              usage,
+              transaction: input.transaction,
+              route: routes[0]
+                ? {
+                    transactionType: routes[0].transactionType,
+                    provenance: routes[0].provenance,
+                  }
+                : null,
+              enrollment: enrollments[0]
+                ? {
+                    status: enrollments[0].status,
+                    verificationSource: enrollments[0].verificationSource,
+                    verificationRef: enrollments[0].verificationRef,
+                    verifiedByMembershipId: enrollments[0].verifiedByMembershipId,
+                    verifiedAt: enrollments[0].verifiedAt,
+                  }
+                : null,
+              enrollmentCount: enrollments.length,
+              ...(deps.offlineExecution ? { offlineExecution: deps.offlineExecution } : {}),
+            });
+            if (!enrollmentAuthorized) {
               throw new MedicareNoticeRenderHold(
                 "NOTICE_ROUTE_NOT_READY",
                 "payer.claimmdEnrollment",
