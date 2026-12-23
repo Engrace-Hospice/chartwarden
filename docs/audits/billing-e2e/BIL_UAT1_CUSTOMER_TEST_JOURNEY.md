@@ -1069,3 +1069,73 @@ qualification result, and refreshed PR state are recorded above.
 - A focused local security review checked runtime identity, account/route bindings, transaction scope, redirect handling, interceptor isolation and production refusal. No human independent review was represented as complete; PR #1415 remains Draft for that review boundary and pending CI.
 - The preceding task-owned runtime was removed using its identity-checked launcher cleanup. The newly recreated `e39d7867` runtime and private generated credentials remain task-owned and are retained for the explicitly assigned UAT1F2 continuation; no other database, Redis, storage, branch, worktree, stash or deployment resource was changed.
 - Request totals for this qualification: one intercepted eligibility contract request; zero intercepted operational NOE uploads; zero intercepted institutional 837I uploads; zero persisted operational NOE acknowledgments; zero claims; zero submissions; zero genuine vendor/healthcare requests and zero genuine claim POSTs.
+
+## BIL-UAT1G — customer-facing institutional claim journey (2026-12-23)
+
+### Source and environment
+
+- Starting source: `92ed2098e49fbd43e49ede3fd34a24939c629e13` on the existing UAT continuation stack.
+- Qualified implementation source: `6f1709bffde410a2edea94f810e483ce69474752` (`feat(billing): qualify offline UAT claim journey`).
+- The source was built and run from a clean task-owned UAT1D runtime using the committed launcher. The task-owned Compose project was `chartwarden-bil-uat1d-6c2d2a6b`, with database `chartwarden_biluat1c_6c2d2a6b`. The application connected as `chartwarden_app`, verified `NOBYPASSRLS` and outside staging capability-role membership. PostgreSQL, Redis, RustFS, application and interceptor used the isolated task runtime and internal network; the application/worker egress probes were denied. No genuine clearinghouse credentials were present.
+- Browser qualification used the installed `/usr/bin/google-chrome` through the launcher’s documented browser executable setting. Dates were fixed to the synthetic scenario: 28 RHC days from 2026-10-01 through 2026-10-28, with the isolated operation date 2026-10-29.
+
+### Reproduction
+
+From a clean task-owned environment, the final-source run used:
+
+```sh
+bun run billing:uat1d -- down --purge
+bun run billing:uat1d -- up --rebuild
+bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-transport
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- advance-offline-clock 2026-10-06
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-noe-claim
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-customer-journey
+bun run billing:uat1d -- verify
+```
+
+The launcher performs its existing identity checks before destructive setup and cleanup. The runtime was already seeded with the fictional Juniper Valley Hospice scenario and isolated synthetic Claim.MD Test account/route. `complete-domain` exercises the distinct fictional clinical sessions. `qualify-noe-claim` establishes the operational synthetic NOE evidence and five-day filing-window prerequisite before the customer claim journey.
+
+### Observed customer journey and durable path
+
+The Playwright journey authenticated the billing-only fictional user through the real passkey flow, opened Billing → Claims → Assemble new, selected the fictional provider and eligible admission, entered the 2026-10-01 to 2026-10-28 billing period, and assembled the institutional claim in the Claim Assembly Wizard. The customer reviewed provider, payer, service dates, RHC line/units and charges, then ran ordinary M23 validation. The persisted claim reached READY with a successful validation run; the screen resolved the configured Claim.MD Test route. The user completed the existing passkey step-up and explicit Review & Submit confirmation ceremony.
+
+The application persisted the submission and transactional outbox event. The canonical relay delivered its job to BullMQ and the registered billing worker used the real Claim.MD adapter over HTTP to the task-owned interceptor. The interceptor returned its deterministic synthetic contract response. The ordinary acknowledgment workers consumed the supported synthetic 999/277CA responses, and protected response evidence and status/history were read through authorized APIs. The journey restarted API and worker services, created a fresh authenticated browser session, and reopened the claim to confirm the same durable submission history.
+
+Directly observed result counts from the clean lifecycle:
+
+| Evidence | Count/result |
+| --- | ---: |
+| Operational NOE uploads (before claim journey) | 1 |
+| Institutional 837I uploads | 1 |
+| Persisted claims / READY claims | 1 / 1 |
+| Persisted submissions / successful worker dispatches | 1 / 1 |
+| Duplicate dispatches on replay | 0 |
+| Protected response observations | 2 |
+| Synthetic acknowledgment records | 2 (999 and 277CA) |
+| Additional read-only contract requests in the claim lifecycle | 9 |
+| Genuine vendor, healthcare or claim POST requests | 0 |
+
+The synthetic response is local contract-test evidence. It is not genuine Claim.MD acceptance, Medicare adjudication, payment, or ERA evidence. No vendor transaction ID or payment was invented.
+
+### Failure and security qualification
+
+- A real disposable PostgreSQL live submission test passed 19 cases, including a route closed at the final worker fence with durable refusal and no upload.
+- Focused service and API regressions passed for non-READY claims, tenant/provider and step-up authorization, stale claim/validation/account/route bindings, credential identity drift, missing Test credentials without Production fallback, and restricted offline transaction scope.
+- Ambiguous upload outcomes remain reconciliation-required and are not automatically resent. Repeated authorized confirmation and worker replay do not create another dispatch.
+- Production, arbitrary external endpoint, redirect, wrong tenant/provider/account/vendor/mode/submitter, and unapproved transaction contexts fail closed. The staging runtime still has `dispatchEnabled: false`; the local offline capability authorizes only this task-owned synthetic runtime and local interceptor.
+- Tests backed by service mocks are recorded as contract regressions, not as additional full-browser/PostgreSQL observations. The successful journey itself used the actual app, database, outbox, queue, registered worker, adapter, interceptor, protected storage and authorized read APIs.
+
+### Verification and GitHub state
+
+Focused tests passed: six Vitest files / 83 tests, plus the synthetic rehearsal suite’s seven tests (one opt-in protected historical queue smoke was skipped). The disposable PostgreSQL submission live suite passed 19 tests. Affected backend, scripts and web TypeScript projects passed. Migration numbering, compatibility, tenancy and compliance checks passed. The staged PHI scan and Gitleaks passed. Changed-file Biome completed without errors; it retained warning-only diagnostics in existing large composition files. `git diff --check` passed before publication. The repository E2E TypeScript project still reports the unrelated existing WardenLens type error at `e2e/specs/wardenlens-unified-review.spec.ts:138`; the Billing UAT1G spec has no reported type error.
+
+PR #1415 remains the publication target and still requires its code-owner review. At the time the evidence was prepared, its stacked non-main base had no automatic PR checks. The supported manual `ci.yml` run previously recorded in this report was for an earlier SHA and is not evidence for UAT1G; a fresh run is required after this source and evidence are published. PR #1409 remains Draft because the primary customer Billing journey is still tracked there and its integration/approval boundary is separate. No dependency PR was merged and no issue was closed by this qualification.
+
+### Disposition
+
+`BIL_UAT1_CUSTOMER_JOURNEY_QUALIFIED` applies to the fictional offline Claim.MD contract journey only. Browser assembly, normal validation/READY, authorized confirmation, durable PostgreSQL/outbox/BullMQ processing, one intercepted institutional HTTP request, protected response persistence, and fresh-session history read-back all passed. Genuine Claim.MD Test acceptance and production release approval were not attempted or established. No deployment or merge to `main` occurred.

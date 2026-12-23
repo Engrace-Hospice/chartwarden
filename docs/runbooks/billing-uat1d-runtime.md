@@ -321,3 +321,49 @@ The runtime command authenticates with task-owned fictional billing identities a
 passkey rate limits between sessions. If Playwright's bundled Chromium is unavailable, the explicit
 executable path above selects the installed system Chrome without changing authentication or the
 browser test configuration.
+
+## Offline customer claim journey (BIL-UAT1G)
+
+The following runs the fictional Claim.MD contract path through the actual Billing UI, API,
+PostgreSQL submission transaction, outbox relay, BullMQ, registered worker, Claim.MD adapter,
+internal HTTP interceptor, protected response persistence, and fresh-session history read-back.
+It is offline UAT only. The interceptor has no external forwarding and the launcher keeps egress
+blocked. Never add a genuine credential or repoint the adapter at a vendor endpoint.
+
+To recreate the task-owned environment from scratch and qualify the customer workflow:
+
+```bash
+bun run billing:uat1d -- down --purge
+bun run billing:uat1d -- up --rebuild
+bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-transport
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-transport
+bun run billing:uat1d -- advance-offline-clock 2026-10-06
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-noe-claim
+CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-customer-journey
+bun run billing:uat1d -- verify
+```
+
+The launcher validates ownership before clearing task resources. `qualify-noe-claim` establishes
+the synthetic operational NOE prerequisite; the customer journey then assembles a 28-day Routine
+Home Care claim for 2026-10-01 through 2026-10-28 and advances it through ordinary M23 validation
+and READY. The browser completes the existing passkey step-up and explicit submit confirmation.
+The worker's local synthetic response is not genuine Claim.MD acceptance, Medicare adjudication,
+or payment. The synthetic 999/277CA are test acknowledgments and do not represent a payer decision.
+
+The successful clean run produced one claim, one READY validation, one persisted submission, one
+outbox-to-BullMQ worker dispatch, and exactly one intercepted institutional 837I request. The
+journey persisted protected response evidence and two synthetic acknowledgments, restarted API
+and worker processes, and read the same history with a fresh authorized browser session. Replays
+did not produce a second upload. `dispatchEnabled` remains false. Use the following for runtime
+health and containment checks:
+
+```bash
+bun run billing:uat1d -- verify
+```
+
+To stop or remove only this task-owned
+runtime, use `bun run billing:uat1d -- down` or the identity-checked `down --purge` command.
