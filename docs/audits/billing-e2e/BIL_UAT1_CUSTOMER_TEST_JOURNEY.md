@@ -1196,6 +1196,8 @@ Claim.MD account readiness, actual vendor acceptance, payer adjudication or paym
 
 Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`. The current qualified source is #1415 at
 `a7809fc15eac6528a33c1b80def02bdcf957fe45`, stacked on UAT1E2 `74e6cbc8a5fc053a93ff701781f5379ce9f50a40`.
+This closeout's CI/test/evidence commit is `7a47a5b2231f9161647f0a0820a80ba3f58cb1c2`; the
+offline application source remains unchanged from UAT1G.
 The #1406 and #1407 dependency PRs remain open and await human owner approval; #1409 remains a
 separate Draft main-based UI branch. No PR was merged, closed, or retargeted. Issue #820 remains
 open because its explicit acknowledgment replay and `fetchClaimStatus` residuals are not met.

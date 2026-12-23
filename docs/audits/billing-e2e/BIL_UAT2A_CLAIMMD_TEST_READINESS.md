@@ -2,6 +2,9 @@
 
 Date checked: 2026-12-23
 
+Starting published Billing integration head: `a7809fc15eac6528a33c1b80def02bdcf957fe45`.
+Closeout implementation and evidence commit: `7a47a5b2231f9161647f0a0820a80ba3f58cb1c2`.
+
 ## Disposition
 
 - **Track A:** `BIL_UAT1R_INTEGRATION_PARTIAL`. The offline application journey remains qualified for its exact source, but the complete source stack is not integrated into an approved target, required human reviews are outstanding, and applicable full CI has not passed.
