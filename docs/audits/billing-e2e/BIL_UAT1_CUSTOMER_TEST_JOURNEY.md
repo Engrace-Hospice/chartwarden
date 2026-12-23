@@ -1194,9 +1194,11 @@ Claim.MD account readiness, actual vendor acceptance, payer adjudication or paym
 
 ### BIL-UAT1R disposition
 
-Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`. The current qualified source is #1415 at
-`a7809fc15eac6528a33c1b80def02bdcf957fe45`, stacked on UAT1E2 `74e6cbc8a5fc053a93ff701781f5379ce9f50a40`.
-This closeout's CI/test/evidence commit is `7a47a5b2231f9161647f0a0820a80ba3f58cb1c2`; the
+Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`. The latest CI-tested #1415 head is
+`e73d04899680b5b0fd2bcb467366158813a690f4`, stacked on UAT1E2
+`74e6cbc8a5fc053a93ff701781f5379ce9f50a40`. This closeout's implementation/evidence commits are
+`7a47a5b2231f9161647f0a0820a80ba3f58cb1c2` and
+`e73d04899680b5b0fd2bcb467366158813a690f4`; this final report refresh is documentation-only. The
 offline application source remains unchanged from UAT1G.
 The #1406 and #1407 dependency PRs remain open and await human owner approval; #1409 remains a
 separate Draft main-based UI branch. No PR was merged, closed, or retargeted. Issue #820 remains
@@ -1207,8 +1209,10 @@ showed PostgreSQL and Valkey host-port collisions on parallel self-hosted jobs; 
 workflow E2E job failed before app/browser tests. The same run also showed three missing test-double
 fields/methods in `billing-medicare-inject.test.ts`, now updated. A narrow CI correction uses
 loopback-bound ephemeral ports and run/attempt/job-scoped named containers. The unrelated E2E
-WardenLens fixture type error was filed as #1418 instead of being cast or hidden. Follow-up CI has
-not yet passed, so this is not a CI qualification claim.
+WardenLens fixture type error was filed as #1418 instead of being cast or hidden. Corrected follow-up
+run [51338297312](https://github.com/Engrace-Hospice/chartwarden/actions/runs/51338297312) was
+queued overall at 2026-12-23 13:02:45 UTC, with two jobs in progress, 159 queued, one completed and
+no failures reported. It had not completed, so no CI pass is claimed.
 
 ### BIL-UAT2A disposition
 
