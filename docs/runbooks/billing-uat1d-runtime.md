@@ -350,7 +350,10 @@ bun run billing:uat1d -- verify
 The launcher validates ownership before clearing task resources. `qualify-noe-claim` establishes
 the synthetic operational NOE prerequisite; the customer journey then assembles a 28-day Routine
 Home Care claim for 2026-10-01 through 2026-10-28 and advances it through ordinary M23 validation
-and READY. The browser completes the existing passkey step-up and explicit submit confirmation.
+and READY. The journey verifies that service days are complete against the server date, then uses
+the supported task-owned server-clock operation to advance to 2026-10-29. It does not change the
+host clock or backdate service records. The browser completes the existing passkey step-up and
+explicit submit confirmation.
 The worker's local synthetic response is not genuine Claim.MD acceptance, Medicare adjudication,
 or payment. The synthetic 999/277CA are test acknowledgments and do not represent a payer decision.
 
@@ -367,3 +370,5 @@ bun run billing:uat1d -- verify
 
 To stop or remove only this task-owned
 runtime, use `bun run billing:uat1d -- down` or the identity-checked `down --purge` command.
+
+The customer-facing steps are also available in the [Billing Test customer walkthrough](../implementation/billing-test-customer-walkthrough.md). It contains no operator credentials; fixture provisioning and cleanup remain operator-only.

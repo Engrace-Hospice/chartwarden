@@ -1100,6 +1100,11 @@ bun run billing:uat1d -- verify
 
 The launcher performs its existing identity checks before destructive setup and cleanup. The runtime was already seeded with the fictional Juniper Valley Hospice scenario and isolated synthetic Claim.MD Test account/route. `complete-domain` exercises the distinct fictional clinical sessions. `qualify-noe-claim` establishes the operational synthetic NOE evidence and five-day filing-window prerequisite before the customer claim journey.
 
+`qualify-customer-journey` checks that the 28 service days are complete against the server date,
+then advances only the task-owned server clock through its supported command path to 2026-10-29.
+The host clock and persisted clinical service dates are not rewritten. The 2026-10-06 synthetic
+NOE acceptance remains the day-5 result established by UAT1F2.
+
 ### Observed customer journey and durable path
 
 The Playwright journey authenticated the billing-only fictional user through the real passkey flow, opened Billing → Claims → Assemble new, selected the fictional provider and eligible admission, entered the 2026-10-01 to 2026-10-28 billing period, and assembled the institutional claim in the Claim Assembly Wizard. The customer reviewed provider, payer, service dates, RHC line/units and charges, then ran ordinary M23 validation. The persisted claim reached READY with a successful validation run; the screen resolved the configured Claim.MD Test route. The user completed the existing passkey step-up and explicit Review & Submit confirmation ceremony.
@@ -1108,17 +1113,36 @@ The application persisted the submission and transactional outbox event. The can
 
 Directly observed result counts from the clean lifecycle:
 
-| Evidence | Count/result |
-| --- | ---: |
-| Operational NOE uploads (before claim journey) | 1 |
-| Institutional 837I uploads | 1 |
-| Persisted claims / READY claims | 1 / 1 |
-| Persisted submissions / successful worker dispatches | 1 / 1 |
-| Duplicate dispatches on replay | 0 |
-| Protected response observations | 2 |
-| Synthetic acknowledgment records | 2 (999 and 277CA) |
-| Additional read-only contract requests in the claim lifecycle | 9 |
-| Genuine vendor, healthcare or claim POST requests | 0 |
+| Evidence | Nominal final-source clean recreation | Negative qualification | Restart/fresh-session replay delta |
+| --- | ---: | ---: | ---: |
+| Intercepted read-only requests | 9 | 0 additional dispatch-boundary requests | 0 uploads |
+| Intercepted operational NOE uploads | 1 | 0 additional uploads | 0 |
+| Intercepted institutional 837I uploads | 1 | 0 additional uploads | 0 |
+| Persisted claims / READY claims | 1 / 1 | No additional claim | No additional claim |
+| Persisted institutional submissions | 1 | 1 route-race refusal in the separate live PostgreSQL case | Same submission read back |
+| Dispatch attempts | 1 nominal completed attempt | 1 refused persisted route-race attempt; 0 HTTP sends | 0 additional attempts |
+| Protected outbound 837I artifacts | 1 | 0 | 0 |
+| Protected response receipt observations | 2 | 0 | Same 2 read back |
+| Synthetic acknowledgment records | 2 (999 and 277CA) | 0 | Same 2 read back |
+| Ambiguous-outcome submissions | 0 | 1 synthetic transport outcome persisted in the live DB regression; no retry upload | 0 |
+| Duplicate/replay uploads | 0 | 0 | 0 |
+| Genuine vendor, healthcare or claim POST requests | 0 | 0 | 0 |
+
+The live route-race row is the focused PostgreSQL test where the persisted route is closed at the
+worker's final authorization fence. It records a durable refused attempt and the adapter fetch
+spy remains at zero. The ambiguous-outcome case uses a synthetic transport result in the live
+database worker suite; the submission stays in doubt and the retry path sends no second upload.
+Other account, step-up, route/credential drift, production and arbitrary-endpoint refusals are
+covered by focused owner-contract tests and did not create additional intercepted requests. These
+negative counts are separate from the one successful browser submission.
+
+The persisted claim was version 2, validation outcome `all_pass`, and had one 28-unit RHC line:
+`$7,349.16` total charges and `$7,202.18` expected payment. The protected outbound artifact was
+persisted with SHA-256
+`30862b199d3256a5648cfc6ad7ec1fe26f25e33ff3acb685e60597e3cf742dcf`. Two protected response
+receipt observations and the two explicitly synthetic acknowledgments were read back. Claim,
+validation-run, submission and outbox identifiers remain in task-private evidence; they are not
+published here.
 
 The synthetic response is local contract-test evidence. It is not genuine Claim.MD acceptance, Medicare adjudication, payment, or ERA evidence. No vendor transaction ID or payment was invented.
 
@@ -1129,12 +1153,32 @@ The synthetic response is local contract-test evidence. It is not genuine Claim.
 - Ambiguous upload outcomes remain reconciliation-required and are not automatically resent. Repeated authorized confirmation and worker replay do not create another dispatch.
 - Production, arbitrary external endpoint, redirect, wrong tenant/provider/account/vendor/mode/submitter, and unapproved transaction contexts fail closed. The staging runtime still has `dispatchEnabled: false`; the local offline capability authorizes only this task-owned synthetic runtime and local interceptor.
 - Tests backed by service mocks are recorded as contract regressions, not as additional full-browser/PostgreSQL observations. The successful journey itself used the actual app, database, outbox, queue, registered worker, adapter, interceptor, protected storage and authorized read APIs.
+- The final worker's persisted route/configuration authorization check is the dispatch linearization point before the network call. PostgreSQL and remote HTTP cannot be committed atomically: a route revocation after that check cannot cancel an already-starting in-flight request. The live race test proves a revocation completed before the final check prevents a new upload; it does not claim cross-system atomicity.
 
 ### Verification and GitHub state
 
-Focused tests passed: six Vitest files / 83 tests, plus the synthetic rehearsal suite’s seven tests (one opt-in protected historical queue smoke was skipped). The disposable PostgreSQL submission live suite passed 19 tests. Affected backend, scripts and web TypeScript projects passed. Migration numbering, compatibility, tenancy and compliance checks passed. The staged PHI scan and Gitleaks passed. Changed-file Biome completed without errors; it retained warning-only diagnostics in existing large composition files. `git diff --check` passed before publication. The repository E2E TypeScript project still reports the unrelated existing WardenLens type error at `e2e/specs/wardenlens-unified-review.spec.ts:138`; the Billing UAT1G spec has no reported type error.
+Focused tests passed with these commands/results:
+
+```sh
+bunx vitest run apps/backend/__tests__/read-audit-emission.test.ts apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context.test.ts apps/backend/src/modules/23-billing-medicare/jobs/claim-submission-binding.test.ts apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-submission.test.ts apps/backend/src/modules/23-billing-medicare/offline-clearinghouse-execution.test.ts apps/web/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.dom.test.tsx
+bunx vitest run apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts
+bunx vitest run apps/backend/__tests__/m23-clearinghouse-submit.live.test.ts
+```
+
+Results: six focused files / 83 tests passed; the synthetic rehearsal suite passed seven tests with one opt-in protected historical queue smoke skipped; the disposable PostgreSQL M23 submission suite passed 19 tests, including synchronized route-close and ambiguous/no-resend cases. Affected backend, scripts and web TypeScript projects passed. Migration numbering, compatibility, tenancy and compliance checks passed. The staged PHI scan and Gitleaks passed. Changed-file Biome completed without errors; it retained warning-only diagnostics in existing large composition files. `git diff --check` passed before publication. The repository E2E TypeScript project still reports the unrelated WardenLens type error at `e2e/specs/wardenlens-unified-review.spec.ts:138` (`disagreed` is outside the existing union). That file is unchanged by this work; the Billing UAT1G spec has no reported type error.
 
 PR #1415 remains the publication target and still requires its code-owner review. At the time the evidence was prepared, its stacked non-main base had no automatic PR checks. The supported manual `ci.yml` run previously recorded in this report was for an earlier SHA and is not evidence for UAT1G; a fresh run is required after this source and evidence are published. PR #1409 remains Draft because the primary customer Billing journey is still tracked there and its integration/approval boundary is separate. No dependency PR was merged and no issue was closed by this qualification.
+
+The customer-facing, English-only walkthrough is [Billing Test customer walkthrough](../../implementation/billing-test-customer-walkthrough.md); operator setup and cleanup remain in the runtime runbook. The historical UAT1A/B preparation/confirmation, UAT1C authenticated browser access, UAT1D durable BullMQ business outcome, UAT1E domain facts, UAT1F1 offline transport, and UAT1F2 NOE/READY criteria now have later executable evidence in this stack. Their earlier partial reports remain historical records and were not rewritten as if those earlier runs had passed.
+
+### UAT2 handoff and separate readiness levels
+
+- **Offline customer journey:** qualified for the fictional local Claim.MD contract simulation described above.
+- **Integration/review readiness:** implementation and evidence are published on #1415; code-owner review and applicable manual CI result remain explicit review gates.
+- **Genuine Claim.MD Test:** not qualified. It needs a genuinely provisioned Test account and credential, vendor-confirmed supported institutional payer/submitter route and transaction behavior, actual NOE/999/277CA limitations, required account/enrollment/agreement evidence, and separate explicit authorization for external transmission.
+- **Customer sandbox deployment:** not qualified. It needs a separately isolated environment, controlled vendor-only egress, credential provisioning, and vendor-supported reconciliation/readback.
+- **Production:** not qualified or authorized. Existing production BAA, enrollment, provider/payer, security, audit and reconciliation controls remain in force.
+- **UAT2:** requires a review-approved external Test plan; confirmed synthetic patient/provider identifier acceptance; documented 837I and NOE behavior; actual response retrieval and reconciliation; and vendor-supported ERA behavior if available. No credential request, genuine request, deployment or campaign was started here.
 
 ### Disposition
 
