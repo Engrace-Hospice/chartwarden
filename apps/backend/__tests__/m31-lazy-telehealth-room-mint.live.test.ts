@@ -10,7 +10,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { readPlatformGlobalFlag } from "../src/bootstrap/feature-flag-store";
 import { createPortalRoomCipher } from "../src/modules/31-portal/portal-crypto";
 import { buildDrizzlePortalStore } from "../src/modules/31-portal/routes/store";
 import {
@@ -18,6 +19,10 @@ import {
   type RoomMintPorts,
   ensureTelehealthRoomForVisit,
 } from "../src/modules/31-portal/telehealth/room-mint";
+import {
+  TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+  buildDailyTelehealthAdapter,
+} from "../src/modules/31-portal/telehealth/vendor-adapter";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -224,6 +229,83 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
       [v.id],
     );
     expect(rows[0].n).toBe(0);
+  });
+
+  it("vendor gate: only the platform-global switch row opens media, read as chartwarden_app", async () => {
+    const vendorFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ name: "tlh_synthetic", url: "https://vendor.invalid/r", token: "t" }),
+    }));
+    vi.stubGlobal("fetch", vendorFetch);
+    const adapter = buildDailyTelehealthAdapter(
+      {
+        NODE_ENV: "test",
+        TELEHEALTH_SYNTHETIC_ONLY: "true",
+        TELEHEALTH_DAILY_API_KEY: "key",
+        TELEHEALTH_DAILY_WEBHOOK_SECRET: "whsec",
+        TELEHEALTH_ROOM_NAME_SECRET: "roomsec",
+      },
+      {
+        platformSwitchEnabled: async () =>
+          (
+            await readPlatformGlobalFlag(
+              handle.db,
+              "00000000-0000-0000-0000-000000000000",
+              TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+            )
+          ).enabled,
+        log: () => {},
+      },
+    );
+    if (!adapter) throw new Error("expected a bound adapter");
+    const setFlag = async (orgId: string | null) =>
+      (
+        await admin.query(
+          `INSERT INTO feature_flag (organization_id, flag_key, flag_kind, value_type, value)
+           VALUES ($1, $2, 'kill_switch', 'bool', 'true') RETURNING id`,
+          [orgId, TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY],
+        )
+      ).rows[0].id as string;
+    const v = visitFor(ORG_A);
+    const p = { ...ports(new Map([[v.id, v]])), adapter };
+    const join = () =>
+      adapter.mintParticipantToken({ telehealthVisitId: crypto.randomUUID(), role: "clinician" });
+    const unavailable = { code: "TELEHEALTH_VENDOR_UNAVAILABLE" };
+    const switchedOff = { reason: "PLATFORM_SWITCH_OFF" };
+
+    try {
+      // No row, then a tenant's own row: neither opens anything.
+      await expect(ensureTelehealthRoomForVisit(p, ORG_A, "", v.id)).rejects.toMatchObject(
+        unavailable,
+      );
+      await setFlag(ORG_A);
+      await expect(ensureTelehealthRoomForVisit(p, ORG_A, "", v.id)).rejects.toMatchObject(
+        unavailable,
+      );
+      await expect(join()).rejects.toMatchObject(switchedOff);
+      expect(vendorFetch).not.toHaveBeenCalled();
+
+      const flagId = await setFlag(null);
+      expect(await ensureTelehealthRoomForVisit(p, ORG_A, "", v.id)).not.toBeNull();
+      await expect(join()).resolves.toMatchObject({ token: "t" });
+
+      await admin.query("UPDATE feature_flag SET kill_switch_active = true WHERE id = $1", [
+        flagId,
+      ]);
+      await expect(join()).rejects.toMatchObject(switchedOff);
+
+      // Turning the platform switch on and killing it both leave an audit row.
+      const { rows } = await admin.query(
+        "SELECT event_type FROM audit_event WHERE resource_kind = 'feature_flag' AND resource_id = $1",
+        [flagId],
+      );
+      expect(rows.map((r) => r.event_type)).toEqual(
+        expect.arrayContaining(["feature_flag.insert", "feature_flag.update"]),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("cross-tenant: org B cannot see or re-use org A's room (RLS as chartwarden_app)", async () => {

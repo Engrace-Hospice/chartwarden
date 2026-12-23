@@ -135,6 +135,7 @@ import {
   createDrizzleFeatureFlagAdmin,
   createDrizzleFeatureFlagReader,
   createDrizzleFeatureFlagScopeLoader,
+  readPlatformGlobalFlag,
 } from "./bootstrap/feature-flag-store";
 // F-166 (#248) — M13's `m12.medication_order.active` materializer needs the order's location timezone.
 import { buildFoundationSiteReader } from "./bootstrap/foundation-site-reader";
@@ -1743,6 +1744,7 @@ import {
 } from "./modules/30-quality/index";
 import {
   M31_OUTBOX_EVENTS,
+  TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
   bindM31EventEmitter,
   buildDailyTelehealthAdapter,
   buildDrizzlePortalStore,
@@ -9907,9 +9909,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           // M31 (Patient/Family Portal & Telehealth) — mount the forty-seven §4.1 routes over the Drizzle
           // store (the three owned tables) + the injected video adapter. GAP-051: the Daily.co adapter
-          // is bound from TELEHEALTH_DAILY_* config (see telehealth/vendor-adapter.ts); with any of the three secrets
-          // missing it stays UNBOUND (a fail-closed NOOP: join/record 503, webhooks 401) rather than reaching a
-          // vendor with a half-configured key. Every lay READ route composes the upstream portal-summary seams and fails
+          // is bound from TELEHEALTH_DAILY_* config and only when the vendor use is authorized (see
+          // telehealth/vendor-adapter.ts); otherwise it stays UNBOUND (a fail-closed NOOP: join/record 503, webhooks
+          // 401). Each call that opens media re-checks. Every lay READ route composes the upstream portal-summary seams and fails
           // CLOSED; the owned-table reads/writes (accounts, grants, telehealth lifecycle) are live over RLS.
           // The reason cipher seals the operator's suspend/reinstate reason (#117); it composes over the
           // SAME M34 key ring M39's consent notes use, which is live on a DB boot (`registerLiveM34Seams`);
@@ -10013,7 +10015,18 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 ),
               },
             },
-            telehealth: buildDailyTelehealthAdapter(process.env),
+            telehealth: buildDailyTelehealthAdapter(process.env, {
+              // The platform-global row only, never a tenant's. The nil org id is just the RLS context that read needs.
+              platformSwitchEnabled: async () =>
+                (
+                  await readPlatformGlobalFlag(
+                    dbHandle.db,
+                    "00000000-0000-0000-0000-000000000000",
+                    TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+                  )
+                ).enabled,
+              log: (fields, message) => app.log.warn(fields, message),
+            }),
             provisioning: portalProvisioning,
             bereavementOptOut: {
               async optOut({ organizationId, userId, portalAccountId }) {

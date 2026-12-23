@@ -1,18 +1,26 @@
-// GAP-051 - the Daily.co adapter is bound from config and bridged to the route port against a fake vendor.
+// GAP-051 - the Daily.co adapter is bound from config and bridged to the route port against a fake vendor, and it
+// stays behind the vendor authorization gate: unbound at boot, and re-checked on every call that opens media.
 import { createHmac } from "node:crypto";
 import { DailyCoTelehealthProvider, type FetchLike } from "@chartwarden/telehealth-client";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TELEHEALTH_PARTICIPANT_TOKEN_TTL_SECONDS,
+  type TelehealthGateDeps,
   buildDailyTelehealthAdapter,
   toTelehealthAdapterPort,
 } from "../telehealth/vendor-adapter";
+import { signedAgreement, syntheticRegister } from "./vendor-register-fixture";
 
 const VISIT = "55555555-5555-4555-8555-555555555555";
-const FULL_ENV = {
+const SECRETS = {
   TELEHEALTH_DAILY_API_KEY: "key",
   TELEHEALTH_DAILY_WEBHOOK_SECRET: "whsec",
   TELEHEALTH_ROOM_NAME_SECRET: "roomsec",
+};
+const PRODUCTION_ENV = {
+  ...SECRETS,
+  NODE_ENV: "production",
+  TELEHEALTH_PRODUCTION_PHI_ENABLED: "true",
 };
 
 interface Call {
@@ -51,28 +59,190 @@ function fakeVendor() {
   return { calls, provider };
 }
 
-describe("buildDailyTelehealthAdapter", () => {
+/** Gate ports over a mutable state, so a test can revoke between two calls on the same adapter. */
+function gate() {
+  const state = {
+    switchOn: true,
+    switchError: false,
+    now: "2026-10-08T12:00:00.000Z",
+    agreement: signedAgreement() as object,
+  };
+  const log = vi.fn();
+  const deps: TelehealthGateDeps = {
+    platformSwitchEnabled: async () => {
+      if (state.switchError) throw new Error("connection to db.internal.example failed");
+      return state.switchOn;
+    },
+    log,
+    now: () => state.now,
+    readRegister: () => syntheticRegister({ "daily-co": state.agreement }),
+  };
+  return { state, log, deps };
+}
+
+/** Every outbound request the bound adapter makes; all answer as a healthy vendor. */
+function stubFetch() {
+  const fetch = vi.fn(async (_url: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ token: "tok", name: "n", url: "https://d.example/n", id: "rec" }),
+  }));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+const roomInput = {
+  telehealthVisitId: VISIT,
+  scheduledStartedAt: "2026-10-08T13:00:00.000Z",
+  recordingEnabled: false,
+};
+
+type Adapter = NonNullable<ReturnType<typeof buildDailyTelehealthAdapter>>;
+const openingCalls: readonly [string, (adapter: Adapter) => Promise<unknown>][] = [
+  ["mintRoom", async (a) => a.mintRoom?.(roomInput)],
+  [
+    "mintParticipantToken",
+    (a) => a.mintParticipantToken({ telehealthVisitId: VISIT, role: "patient" }),
+  ],
+  ["startRecording", (a) => a.startRecording("tlh_room")],
+];
+
+function bind(deps: TelehealthGateDeps): Adapter {
+  const adapter = buildDailyTelehealthAdapter(PRODUCTION_ENV, deps);
+  if (!adapter) throw new Error("expected a bound adapter");
+  return adapter;
+}
+
+describe("buildDailyTelehealthAdapter - binding", () => {
   it("stays unbound (undefined) unless every secret is configured", () => {
-    expect(buildDailyTelehealthAdapter({})).toBeUndefined();
-    expect(
-      buildDailyTelehealthAdapter({ ...FULL_ENV, TELEHEALTH_DAILY_API_KEY: " " }),
-    ).toBeUndefined();
-    expect(
-      buildDailyTelehealthAdapter({ ...FULL_ENV, TELEHEALTH_ROOM_NAME_SECRET: undefined }),
-    ).toBeUndefined();
+    const { deps } = gate();
+    for (const missing of Object.keys(SECRETS)) {
+      expect(buildDailyTelehealthAdapter({ ...PRODUCTION_ENV, [missing]: " " }, deps)).toBe(
+        undefined,
+      );
+    }
   });
 
-  it("binds a daily_co adapter when fully configured", () => {
-    const adapter = buildDailyTelehealthAdapter(FULL_ENV);
-    expect(adapter?.vendor).toBe("daily_co");
-    expect(typeof adapter?.mintRoom).toBe("function");
+  it("binds a daily_co adapter when configured and authorized", () => {
+    const adapter = bind(gate().deps);
+    expect(adapter.vendor).toBe("daily_co");
+    expect(typeof adapter.mintRoom).toBe("function");
+  });
+
+  it.each([
+    ["a pending agreement", PRODUCTION_ENV, { kind: "baa", status: "pending" }],
+    ["no deployment switch", { ...SECRETS, NODE_ENV: "production" }, signedAgreement()],
+    [
+      "a LiveKit Cloud endpoint",
+      { ...PRODUCTION_ENV, TELEHEALTH_DAILY_ENDPOINT: "https://synthetic.livekit.cloud" },
+      signedAgreement(),
+    ],
+    [
+      "an endpoint outside the vendor's domain",
+      { ...PRODUCTION_ENV, TELEHEALTH_DAILY_ENDPOINT: "https://example.test/v1" },
+      signedAgreement(),
+    ],
+  ])("stays unbound with %s, logging a code only", (_name, env, agreement) => {
+    const { state, log, deps } = gate();
+    state.agreement = agreement;
+
+    expect(buildDailyTelehealthAdapter(env, deps)).toBeUndefined();
+
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(Object.keys(log.mock.calls[0]![0] as object).sort()).toEqual(["code", "vendor"]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/example|livekit|whsec|roomsec/);
+  });
+
+  it("binds a declared synthetic-only run against the shipped register, and only that", () => {
+    const deps = { platformSwitchEnabled: async () => true, log: vi.fn() };
+    const synthetic = { ...SECRETS, NODE_ENV: "test", TELEHEALTH_SYNTHETIC_ONLY: "true" };
+    expect(buildDailyTelehealthAdapter(synthetic, deps)?.vendor).toBe("daily_co");
+    expect(buildDailyTelehealthAdapter({ ...SECRETS, NODE_ENV: "test" }, deps)).toBeUndefined();
+  });
+});
+
+describe("buildDailyTelehealthAdapter - every call that opens media", () => {
+  const refused = (code: string) => ({ code: "TELEHEALTH_VENDOR_NOT_AUTHORIZED", reason: code });
+
+  it.each(openingCalls)("%s reaches the vendor while authorized", async (_name, call) => {
+    const fetch = stubFetch();
+    await call(bind(gate().deps));
+    expect(fetch).toHaveBeenCalled();
+  });
+
+  it.each(openingCalls)(
+    "%s is refused as soon as the platform switch is off, and nothing is sent",
+    async (_name, call) => {
+      const fetch = stubFetch();
+      const { state, deps } = gate();
+      const adapter = bind(deps);
+      state.switchOn = false;
+
+      await expect(call(adapter)).rejects.toMatchObject(refused("PLATFORM_SWITCH_OFF"));
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(openingCalls)("%s is refused when the switch cannot be read", async (_name, call) => {
+    const fetch = stubFetch();
+    const { state, log, deps } = gate();
+    const adapter = bind(deps);
+    state.switchError = true;
+
+    const failure = await call(adapter).then(
+      () => null,
+      (error: unknown) => error as Error,
+    );
+
+    expect(failure).toMatchObject(refused("PLATFORM_SWITCH_UNREADABLE"));
+    expect(failure?.message).not.toContain("db.internal.example");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("db.internal.example");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("follows revocation and restore call by call, with no cached answer", async () => {
+    const fetch = stubFetch();
+    const { state, log, deps } = gate();
+    const adapter = bind(deps);
+    const join = () => adapter.mintParticipantToken({ telehealthVisitId: VISIT, role: "patient" });
+
+    await join();
+    state.agreement = { kind: "baa", status: "pending" };
+    await expect(join()).rejects.toMatchObject(refused("AGREEMENT_NOT_IN_FORCE"));
+    state.agreement = { ...signedAgreement(), expiresOn: "2026-10-08" };
+    await join();
+    state.now = "2026-10-09T00:00:00.000Z";
+    await expect(join()).rejects.toMatchObject(refused("AGREEMENT_NOT_IN_FORCE"));
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenLastCalledWith(
+      { vendor: "daily-co", operation: "mintParticipantToken", code: "AGREEMENT_NOT_IN_FORCE" },
+      expect.any(String),
+    );
+  });
+
+  it("can still end a room and stop a recording after revocation", async () => {
+    const fetch = stubFetch();
+    const { state, deps } = gate();
+    const adapter = bind(deps);
+    state.switchOn = false;
+    state.agreement = { kind: "baa", status: "pending" };
+
+    await adapter.endRoom("tlh_room");
+    await adapter.stopRecording("tlh_room", "rec");
+
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("toTelehealthAdapterPort", () => {
+  const allow = async () => {};
+
   it("addresses the participant token to the room the visit minted, role mapped to the owner flag", async () => {
     const { calls, provider } = fakeVendor();
-    const port = toTelehealthAdapterPort(provider);
+    const port = toTelehealthAdapterPort(provider, allow);
 
     const minted = await port.mintParticipantToken({ telehealthVisitId: VISIT, role: "clinician" });
 
@@ -89,7 +259,7 @@ describe("toTelehealthAdapterPort", () => {
 
   it("verifies the vendor webhook HMAC over the raw body", () => {
     const { provider } = fakeVendor();
-    const port = toTelehealthAdapterPort(provider);
+    const port = toTelehealthAdapterPort(provider, allow);
     const raw = '{"type":"meeting.ended"}';
     const signature = createHmac("sha256", "whsec").update(raw, "utf8").digest("hex");
 
