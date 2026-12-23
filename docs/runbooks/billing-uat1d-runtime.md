@@ -42,6 +42,23 @@ profile is not started; the API's document-extraction capability stays unbound a
 `seed` creates only the fictional UAT tenant and billing-only actor. It refuses an existing UAT
 tenant rather than purging or reseeding it. A clean runtime recreation is the supported reset.
 
+The default instance uses `~/.local/share/chartwarden/private/billing-uat1d/`. To create an
+independent runtime without touching an existing or retained instance, set a lowercase task slug for
+every launcher command:
+
+```bash
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-20261223 bun run billing:uat1d -- up
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-20261223 bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-20261223 bun run billing:uat1d -- status
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-20261223 bun run billing:uat1d -- down --purge
+```
+
+Each slug has a separate private state directory; Compose project, database, credentials and ports
+are still independently generated and checked by the launcher. Slugs are path-safe lowercase task
+identifiers (maximum 32 characters), not resource identities or authorization proof. The default
+instance remains unchanged, and the slug is only a local launcher selection; it is not accepted by
+the application API or customer UI.
+
 ### Fictional hospice domain preparation
 
 After `seed`, prepare and verify the fictional domain scenario, then run its distinct authenticated

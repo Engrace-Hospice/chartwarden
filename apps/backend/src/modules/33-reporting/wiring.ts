@@ -54,6 +54,7 @@ import {
   type DrilldownTenantKeyProvider,
   createDrilldownFilterEncryption,
 } from "./drilldown-crypto";
+import { M33_MAX_CRON_EXPRESSION_LENGTH } from "./routes/cron-constraints";
 import {
   CronExpressionInvalidError,
   type CronPort,
@@ -340,6 +341,11 @@ const HEALTHY_SINGLE_POOL_LAG_GATE: ReplicaLagGatePort = {
  */
 export const LIVE_CRON: CronPort = {
   nextRunAfter(cronExpression, tenantTimezone, after) {
+    if (cronExpression.length > M33_MAX_CRON_EXPRESSION_LENGTH) {
+      throw new CronExpressionInvalidError(
+        `the expression exceeds the ${M33_MAX_CRON_EXPRESSION_LENGTH}-character limit`,
+      );
+    }
     if (cronExpression.trim().length === 0) {
       throw new CronExpressionInvalidError(
         "the expression is blank (an empty cron parses as '* * * * *' — every minute — rather than failing)",

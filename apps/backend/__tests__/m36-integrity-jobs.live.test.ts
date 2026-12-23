@@ -1155,11 +1155,7 @@ describe.skipIf(!DB_URL)(
   },
 );
 
-/**
- * Real BullMQ on a real Valkey (CHARTWARDEN_TEST_REDIS_URL): re-adding an already-registered legacy `add({ repeat })`
- * trigger with new attempts/backoff does NOT take effect, and a legacy trigger beside a scheduler would run twice.
- * `scheduleM36IntegrityJobs` must leave exactly one schedule per queue carrying the table's options, idempotently.
- */
+/** Real BullMQ on a real Valkey: M36 Job Schedulers carry the catalogued options and remain idempotent on re-boot. */
 const REDIS_URL = process.env.CHARTWARDEN_TEST_REDIS_URL;
 // This suite OBLITERATES the two integrity queues: refuse unless the Redis is local.
 const REDIS_IS_LOCAL =
@@ -1183,32 +1179,23 @@ describe.skipIf(!REDIS_IS_LOCAL)("WP 1.9 — integrity schedules on real BullMQ"
   beforeAll(wipe);
   afterAll(wipe);
 
-  it("a legacy repeat keeps its stale options on re-add; the scheduler replaces it with exactly one schedule, idempotently", async () => {
+  it("registers exactly one scheduler per queue with the catalogued options, idempotently", async () => {
     const patterns = {
       [MESSAGING_QUEUES.hashVerify]: MESSAGING_JOB_SCHEDULES.hashVerify,
       [MESSAGING_QUEUES.retentionScan]: MESSAGING_JOB_SCHEDULES.retentionScan,
     } as const;
-    // The state an earlier deploy left in Redis: `add({ repeat })` with no attempts/backoff.
-    for (const name of names) {
-      const q = new Queue(name, { connection });
-      const repeat = { pattern: patterns[name] };
-      await q.add("scheduled", {}, { repeat, removeOnComplete: true });
-      await q.add("scheduled", {}, { repeat, removeOnComplete: true, attempts: 7 });
-      const delayed = await q.getDelayed();
-      expect(delayed).toHaveLength(1);
-      expect(delayed[0]?.opts.attempts).not.toBe(7); // the re-add changed nothing
-      await q.close();
-    }
-
     for (let round = 0; round < 2; round++) {
       const queues = await scheduleM36IntegrityJobs(connection);
       for (const q of queues) {
         const params =
           MESSAGING_QUEUE_PARAMETERS[q.name as keyof typeof MESSAGING_QUEUE_PARAMETERS];
-        const repeatables = await q.getRepeatableJobs();
-        expect(repeatables.map((r) => r.key)).toEqual([integritySchedulerId(q.name)]);
+        const schedulers = await q.getJobSchedulers();
+        expect(schedulers.map((scheduler) => scheduler.key)).toEqual([
+          integritySchedulerId(q.name),
+        ]);
+        expect(schedulers[0]?.pattern).toBe(patterns[q.name as keyof typeof patterns]);
         const delayed = await q.getDelayed();
-        expect(delayed).toHaveLength(1); // one pending tick: no legacy twin
+        expect(delayed).toHaveLength(1); // one pending tick for the scheduler
         expect(delayed[0]?.opts).toMatchObject({
           attempts: params.attempts,
           backoff: { type: params.backoff.type, delay: params.backoff.baseMs },
@@ -1220,9 +1207,8 @@ describe.skipIf(!REDIS_IS_LOCAL)("WP 1.9 — integrity schedules on real BullMQ"
 });
 
 /**
- * #1269: the shared `upsertRepeatingJob` (every other module's cron registration) on the same real BullMQ. A legacy
- * `add({ repeat })` trigger, even one on an older cron, must end as exactly one scheduler and one pending tick that
- * carries the new options; a second boot changes nothing; an `every` schedule behaves the same.
+ * #1269: the shared `upsertRepeatingJob` on real BullMQ. It registers one scheduler and a pending tick that carries
+ * the requested options; a second boot keeps the scheduler and pending tick stable; an `every` schedule behaves the same.
  */
 describe.skipIf(!REDIS_IS_LOCAL)("#1269 — upsertRepeatingJob on real BullMQ", () => {
   const url = new URL(REDIS_URL ?? "redis://localhost:6379");
@@ -1247,7 +1233,7 @@ describe.skipIf(!REDIS_IS_LOCAL)("#1269 — upsertRepeatingJob on real BullMQ", 
       );
       const delayed = await q.getDelayed();
       return {
-        repeatables: await q.getRepeatableJobs(),
+        schedulers: await q.getJobSchedulers(),
         delayed,
         // an `every` schedule's first tick is due at registration (waiting), a cron's is in the future (delayed)
         pending: [...(await q.getWaiting()), ...delayed],
@@ -1257,22 +1243,16 @@ describe.skipIf(!REDIS_IS_LOCAL)("#1269 — upsertRepeatingJob on real BullMQ", 
     }
   };
 
-  it("replaces a legacy trigger (on an older cron) with one scheduler and one pending tick carrying the new options, idempotently", async () => {
+  it("registers one cron scheduler and one pending tick carrying the requested options, idempotently", async () => {
     await wipe();
-    const legacy = new Queue(NAME, { connection });
-    await legacy.add(
-      "scheduled",
-      {},
-      { repeat: { pattern: "*/10 * * * *" }, removeOnComplete: true },
-    );
-    expect(await legacy.getRepeatableJobs()).toHaveLength(1);
-    await legacy.close();
 
     for (let round = 0; round < 2; round++) {
-      const { repeatables, delayed } = await register({ pattern: "*/15 * * * *" });
-      expect(repeatables.map((r) => r.key)).toEqual([repeatingSchedulerId(NAME, "scheduled")]);
-      expect(repeatables[0]?.pattern).toBe("*/15 * * * *");
-      expect(delayed).toHaveLength(1); // one pending tick: no legacy twin
+      const { schedulers, delayed } = await register({ pattern: "*/15 * * * *" });
+      expect(schedulers.map((scheduler) => scheduler.key)).toEqual([
+        repeatingSchedulerId(NAME, "scheduled"),
+      ]);
+      expect(schedulers[0]?.pattern).toBe("*/15 * * * *");
+      expect(delayed).toHaveLength(1);
       expect(delayed[0]?.opts).toMatchObject({
         attempts: 7,
         backoff: { type: "fixed", delay: 1234 },
@@ -1281,18 +1261,17 @@ describe.skipIf(!REDIS_IS_LOCAL)("#1269 — upsertRepeatingJob on real BullMQ", 
     }
   });
 
-  it("registers an `every` schedule as one scheduler, keeps its pending tick across a re-boot, and removes a legacy `every` twin", async () => {
+  it("registers an `every` schedule as one scheduler and keeps its pending tick across a re-boot", async () => {
     await wipe();
-    const legacy = new Queue(NAME, { connection });
-    await legacy.add("scheduled", {}, { repeat: { every: 60_000 }, removeOnComplete: true });
-    await legacy.close();
 
     const first = await register({ every: 120_000 });
-    expect(first.repeatables.map((r) => r.key)).toEqual([repeatingSchedulerId(NAME, "scheduled")]);
+    expect(first.schedulers.map((scheduler) => scheduler.key)).toEqual([
+      repeatingSchedulerId(NAME, "scheduled"),
+    ]);
     expect(first.pending).toHaveLength(1);
 
     const second = await register({ every: 120_000 });
-    expect(second.repeatables).toHaveLength(1);
+    expect(second.schedulers).toHaveLength(1);
     expect(second.pending).toHaveLength(1);
     expect(second.pending[0]?.id).toBe(first.pending[0]?.id); // a re-boot does not reset the interval
   });

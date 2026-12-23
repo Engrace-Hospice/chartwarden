@@ -13,8 +13,8 @@ import {
 //   #33 POST /views/:id/export.pdf  — the §1.1 M22 render handshake (Puppeteer; ≤5000-row gate → 413) → 202.
 //   #34 POST /views/:id/export.xlsx — the §1.1 M22 render handshake (file pipeline; no row gate) → 202.
 //
-// Every route is gated by the REAL Authorization Contract (`requirePermission` + `requireAbac` on the D8
-// `reportable_scope` predicate M33 OWNS, M3). PDF/XLSX are idempotency-required (the exportId is the
+// Every route is gated by the REAL Authorization Contract (`requirePermission` + `requireAbac` on the
+// `dashboard_visibility` (§4.7.2, 404 on deny) and D8 `reportable_scope` predicates M33 OWNS, M3). PDF/XLSX are idempotency-required (the exportId is the
 // `Idempotency-Key` so M22 renders at-most-once across a redelivered request). Org/actor binding is ALWAYS
 // server-side (request.context, never the body). Mirrors the M33 schedules/views route shape.
 import { type PreHandler, requireIdempotencyKey } from "@chartwarden/shared/route-kit";
@@ -33,11 +33,21 @@ const P = (key: string): PreHandler => requirePermission(key) as PreHandler;
 // `reportable_scope` (D8) — the cross-cutting read-scope predicate M33 owns; an export is a scoped read.
 const SCOPE = (key: string): PreHandler => requireAbac(key, "reportable_scope") as PreHandler;
 
+// The exported view must be visible to the actor, as on the view read (§4.7.2).
+const VIS = (key: string): PreHandler =>
+  requireAbac(key, "dashboard_visibility", {
+    getTarget: (request) => ({ viewId: (request.params as { id?: string }).id ?? "" }),
+    notFoundOnDeny: true, // §2.2 existence non-leak
+  }) as PreHandler;
+
 const EXPORT_CSV = P("report.export.csv");
+const EXPORT_CSV_VIS = VIS("report.export.csv");
 const EXPORT_CSV_SCOPE = SCOPE("report.export.csv");
 const EXPORT_PDF = P("report.export.pdf");
+const EXPORT_PDF_VIS = VIS("report.export.pdf");
 const EXPORT_PDF_SCOPE = SCOPE("report.export.pdf");
 const EXPORT_XLSX = P("report.export.xlsx");
+const EXPORT_XLSX_VIS = VIS("report.export.xlsx");
 const EXPORT_XLSX_SCOPE = SCOPE("report.export.xlsx");
 const IDEMPOTENT = requireIdempotencyKey();
 
@@ -70,7 +80,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
   // 32 — stream a saved view as CSV (direct replica stream; §4.8 250k cap → 413 before streaming). §4.1.
   app.post(
     "/api/v1/reporting/views/:id/export.csv",
-    { preHandler: [EXPORT_CSV, EXPORT_CSV_SCOPE] },
+    { preHandler: [EXPORT_CSV, EXPORT_CSV_VIS, EXPORT_CSV_SCOPE] },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const { id } = parse(ViewIdParams, request.params);
@@ -117,7 +127,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
   // 33 — request a PDF render (§1.1 M22 handshake; ≤5000-row gate → 413). Idempotent. §4.1.
   app.post(
     "/api/v1/reporting/views/:id/export.pdf",
-    { preHandler: [EXPORT_PDF, EXPORT_PDF_SCOPE, IDEMPOTENT] },
+    { preHandler: [EXPORT_PDF, EXPORT_PDF_VIS, EXPORT_PDF_SCOPE, IDEMPOTENT] },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const { id } = parse(ViewIdParams, request.params);
@@ -149,7 +159,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ExportRouteDeps
   // 34 — request an XLSX render (§1.1 M22 handshake; no row gate). Idempotent. §4.1.
   app.post(
     "/api/v1/reporting/views/:id/export.xlsx",
-    { preHandler: [EXPORT_XLSX, EXPORT_XLSX_SCOPE, IDEMPOTENT] },
+    { preHandler: [EXPORT_XLSX, EXPORT_XLSX_VIS, EXPORT_XLSX_SCOPE, IDEMPOTENT] },
     async (request, reply) => {
       const actor = writeActorOf(request);
       const { id } = parse(ViewIdParams, request.params);

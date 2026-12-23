@@ -940,7 +940,7 @@ describe.skipIf(!DB_URL)("GAP-108 M38 terminology loader + jobs — LIVE Postgre
         const icdQueue = schedules.find(
           (q) => q.name === TERMINOLOGY_QUEUES.scheduledIcd10cm,
         ) as Queue;
-        expect((await icdQueue.getRepeatableJobs()).map((j) => j.name).sort()).toEqual([
+        expect((await icdQueue.getJobSchedulers()).map((j) => j.name).sort()).toEqual([
           "activate",
           "dry_run",
         ]);

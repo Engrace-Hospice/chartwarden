@@ -39,7 +39,14 @@ type RuntimeState = {
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const PRIVATE_ROOT = join(homedir(), ".local/share/chartwarden/private");
-const PRIVATE_DIR = join(PRIVATE_ROOT, "billing-uat1d");
+const RUNTIME_INSTANCE = process.env.CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE ?? "default";
+if (!/^(?:default|[a-z0-9][a-z0-9-]{0,31})$/.test(RUNTIME_INSTANCE)) {
+  throw new Error("CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE must be 'default' or a lowercase task slug");
+}
+const PRIVATE_DIR = join(
+  PRIVATE_ROOT,
+  RUNTIME_INSTANCE === "default" ? "billing-uat1d" : `billing-uat1d-${RUNTIME_INSTANCE}`,
+);
 const STATE_FILE = join(PRIVATE_DIR, "runtime.json");
 const PROXY_PID_FILE = join(PRIVATE_DIR, "loopback-proxy.json");
 const COMPOSE = [

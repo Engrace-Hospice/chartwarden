@@ -722,7 +722,7 @@ describe("M33-reporting-inject — export + drilldown (#32-36)", () => {
     await expect(
       app.inject({
         method: "POST",
-        url: `/api/v1/reporting/views/${randomUUID()}/export.csv`,
+        url: `/api/v1/reporting/views/${DASHBOARD_ID}/export.csv`,
         headers: SUPER,
         payload: {},
       }),
@@ -734,7 +734,7 @@ describe("M33-reporting-inject — export + drilldown (#32-36)", () => {
     const { app } = makeServer();
     const res = await app.inject({
       method: "POST",
-      url: `/api/v1/reporting/views/${randomUUID()}/export.pdf`,
+      url: `/api/v1/reporting/views/${DASHBOARD_ID}/export.pdf`,
       headers: { ...SUPER, "idempotency-key": "export-pdf-1" },
       payload: {},
     });
@@ -747,12 +747,44 @@ describe("M33-reporting-inject — export + drilldown (#32-36)", () => {
     const { app } = makeServer();
     const res = await app.inject({
       method: "POST",
-      url: `/api/v1/reporting/views/${randomUUID()}/export.xlsx`,
+      url: `/api/v1/reporting/views/${DASHBOARD_ID}/export.xlsx`,
       headers: { ...SUPER, "idempotency-key": "export-xlsx-1" },
       payload: {},
     });
     expect(res.statusCode).toBe(202);
     await app.close();
+  });
+
+  // #1411 — every export applies the same `dashboard_visibility` ladder as the view read.
+  describe("saved-view visibility on export (#1411)", () => {
+    // Holds every M33 permission, but is neither the owner nor a holder of a shared role.
+    const OTHER: Record<string, string> = { ...SUPER, "x-test-membership": MEMBER_NOPERM };
+    const post = (app: FastifyInstance, viewId: string, format: string) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/reporting/views/${viewId}/export.${format}`,
+        headers: { ...OTHER, "idempotency-key": `vis-export-${format}` },
+        payload: {},
+      });
+
+    it.each(["csv", "pdf", "xlsx"])(
+      "non-owner export.%s of a private view → 404",
+      async (format) => {
+        const { app } = makeServer();
+        const viewId = await seedView(app, SUPER, `private-${format}`);
+        const res = await post(app, viewId, format);
+        expect(res.statusCode).toBe(404);
+        await app.close();
+      },
+    );
+
+    // CSV's allowed path is not drivable through `.inject()` (see #32 above).
+    it.each(["pdf", "xlsx"])("non-owner export.%s of an org-shared view → 202", async (format) => {
+      const { app } = makeServer();
+      const res = await post(app, DASHBOARD_ID, format);
+      expect(res.statusCode).toBe(202);
+      await app.close();
+    });
   });
 
   it("#35 drilldown emit resolves + audits a consent-narrowed URL → 201", async () => {
