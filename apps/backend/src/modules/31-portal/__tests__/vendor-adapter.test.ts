@@ -171,6 +171,9 @@ describe("buildDailyTelehealthAdapter - binding", () => {
       });
     }
     expect(fetch).not.toHaveBeenCalled();
+    const raw = '{"type":"meeting.ended"}';
+    const signature = createHmac("sha256", "whsec").update(raw, "utf8").digest("hex");
+    expect(adapter.verifyWebhookSignature({ "x-webhook-signature": signature }, raw)).toBe(false);
     await adapter.endRoom("tlh_room");
     await adapter.stopRecording("tlh_room", "rec");
 

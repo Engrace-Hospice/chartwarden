@@ -139,8 +139,14 @@ export function buildDailyTelehealthAdapter(
     throw new TelehealthVendorNotAuthorizedError(code);
   };
 
-  return toTelehealthAdapterPort(
+  const port = toTelehealthAdapterPort(
     new DailyCoTelehealthProvider({ endpoint, apiKey, webhookSecret, roomNameSecret, now }),
     authorize,
   );
+  // Binding for teardown must not start accepting the vendor's callbacks while it is unauthorized.
+  return {
+    ...port,
+    verifyWebhookSignature: (headers, rawBody) =>
+      denial() === null && port.verifyWebhookSignature(headers, rawBody),
+  };
 }
