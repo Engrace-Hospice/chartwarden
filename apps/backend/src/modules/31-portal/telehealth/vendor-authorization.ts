@@ -2,9 +2,9 @@
 // DENY BY DEFAULT. Every environment is treated as able to hold PHI unless it declares itself synthetic-only, and
 // then only a `development` or `test` run is believed. Elsewhere two keys are needed: the deployment switch, and
 // every named row of the bundled agreement register signed and in force. The register changes only by a reviewed
-// commit; configuration can restrict, never grant. Managed LiveKit endpoints are refused everywhere.
+// commit; no configuration value stands in for a row. Managed LiveKit endpoints are refused everywhere.
 import { readFileSync } from "node:fs";
-import { load } from "js-yaml";
+import { CORE_SCHEMA, load } from "js-yaml";
 
 export type VendorDenialCode =
   | "ENDPOINT_PROHIBITED"
@@ -55,16 +55,17 @@ interface RegisterRow {
 
 function registerRows(readRegister: () => string): readonly RegisterRow[] | null {
   try {
-    const vendors = (load(readRegister()) as { vendors?: unknown } | undefined)?.vendors;
+    // CORE_SCHEMA keeps dates as written, so `calendarDay` sees an impossible one instead of a rolled-over Date.
+    const document = load(readRegister(), { schema: CORE_SCHEMA });
+    const vendors = (document as { vendors?: unknown } | undefined)?.vendors;
     return Array.isArray(vendors) ? (vendors as RegisterRow[]) : null;
   } catch {
     return null;
   }
 }
 
-/** `YYYY-MM-DD` for a real calendar date (YAML may hand over a string or a Date), else null. */
-function calendarDay(value: unknown): string | null {
-  const text = value instanceof Date ? value.toISOString().slice(0, 10) : value;
+/** `YYYY-MM-DD` for a real calendar date, else null. */
+function calendarDay(text: unknown): string | null {
   if (typeof text !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
   const parsed = new Date(`${text}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(text) ? text : null;
@@ -86,23 +87,32 @@ function inForce(row: RegisterRow, today: string): boolean {
   return started && end !== null && end >= today && covered;
 }
 
-/** Why this vendor use is refused, or null when it is authorized. Evaluated afresh on every call. */
+/** Why NOTHING may be sent to this endpoint, ending and stopping included, or null. */
+export function endpointDenial(
+  use: MediaVendorUse,
+  env: EnvLike,
+): "ENDPOINT_PROHIBITED" | "ENDPOINT_NOT_AUTHORIZED" | null {
+  const target = parseEndpoint(use.endpoint);
+  if (!target || MANAGED_MEDIA_DOMAINS.some((d) => inDomain(target.host, d)))
+    return "ENDPOINT_PROHIBITED";
+  if (isSyntheticOnlyRun(env)) return null;
+  const authorized =
+    ENCRYPTED_PROTOCOLS.includes(target.protocol) &&
+    use.authorizedDomains.some((d) => inDomain(target.host, d));
+  return authorized ? null : "ENDPOINT_NOT_AUTHORIZED";
+}
+
+/** Why this vendor use may not open media, or null when it is authorized. Evaluated afresh on every call. */
 export function vendorDenial(
   use: MediaVendorUse,
   env: EnvLike,
   readRegister: () => string,
   now: Date,
 ): VendorDenialCode | null {
-  const target = parseEndpoint(use.endpoint);
-  if (!target || MANAGED_MEDIA_DOMAINS.some((d) => inDomain(target.host, d)))
-    return "ENDPOINT_PROHIBITED";
+  const refusedEndpoint = endpointDenial(use, env);
+  if (refusedEndpoint) return refusedEndpoint;
   if (isSyntheticOnlyRun(env)) return null;
   if (env.TELEHEALTH_PRODUCTION_PHI_ENABLED !== "true") return "DEPLOYMENT_SWITCH_OFF";
-  if (
-    !ENCRYPTED_PROTOCOLS.includes(target.protocol) ||
-    !use.authorizedDomains.some((d) => inDomain(target.host, d))
-  )
-    return "ENDPOINT_NOT_AUTHORIZED";
   const rows = registerRows(readRegister);
   if (!rows) return "AGREEMENT_UNREADABLE";
   const today = now.toISOString().slice(0, 10);

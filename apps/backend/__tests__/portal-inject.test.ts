@@ -491,6 +491,8 @@ function makeServer(
     readonly provisioningUnbound?: boolean;
     /** GAP-095 — override pieces of the fake vendor adapter (spies / failures). */
     readonly telehealthAdapter?: Partial<TelehealthAdapterPort>;
+    /** Leave the video vendor UNBOUND, so the routes fall back to their own placeholder. */
+    readonly telehealthUnbound?: boolean;
     /** M31 staff-telehealth scope — what the M5 `CaseloadProvider` answers (`userId → patient ids`), or
      *  `"throws"` for an unreadable seam. Default: `staff_user` carries `PATIENT` (the seeded visits' patient). */
     readonly staffCaseload?: Readonly<Record<string, readonly string[]>> | "throws";
@@ -920,7 +922,7 @@ function makeServer(
   };
   const deps: PortalRouteDeps = {
     store: backend.store,
-    telehealth,
+    ...(opts.telehealthUnbound ? {} : { telehealth }),
     engagementReader: {
       async engagementScope() {
         if (opts.engagementCoverage === "throws") throw new Error("engagement reader unreadable");
@@ -3001,6 +3003,23 @@ describe("M31 telehealth — the lifecycle reaches the vendor (GAP-095)", () => 
     fail = false;
     expect((await postStaff(app, "end", "k095-r-end2")).statusCode).toBe(200);
     expect(endRoom).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+
+  it("with no vendor bound, stopping or ending never reports success and keeps the recording id", async () => {
+    const { app, backend } = makeServer({ telehealthUnbound: true });
+    await backend.store.updateTelehealthLifecycle(ORG, "staff_user", VISIT_ROOM_MINTED, {
+      lifecycleState: "in_progress",
+      recordingEnabled: true,
+      recordingRequested: true,
+      vendorRecordingId: "rec-77",
+      recordingStartedByUserId: "staff_user",
+    });
+    expect((await postStaff(app, "stop-recording", "unbound-stop")).statusCode).toBe(503);
+    expect(
+      (await backend.store.telehealthRoomFacts(ORG, VISIT_ROOM_MINTED))?.vendorRecordingId,
+    ).toBe("rec-77");
+    expect((await postStaff(app, "end", "unbound-end")).statusCode).toBe(503);
     await app.close();
   });
 

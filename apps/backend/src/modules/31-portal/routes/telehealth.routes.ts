@@ -33,18 +33,23 @@ import { assertStaffMayAccessVisit, staffVisitScopeGuard } from "./staff-visit-s
 
 const IDEMPOTENT = requireIdempotencyKey();
 
-/** A fail-closed adapter used when no vendor adapter is injected — mints nothing, denies recording. */
+/**
+ * A fail-closed adapter used when no vendor adapter is injected — mints nothing, denies recording. Ending a room
+ * and stopping a recording FAIL: success would claim a vendor room or recording is closed when nothing was told.
+ */
 const NOOP_ADAPTER: TelehealthAdapterPort = {
   vendor: "native_webrtc",
   async mintParticipantToken() {
     return { token: "", expiresAt: new Date(0).toISOString() };
   },
-  async endRoom() {},
+  async endRoom() {
+    throw new Error("no telehealth vendor is bound");
+  },
   async startRecording() {
     return { vendorRecordingId: "" };
   },
   async stopRecording() {
-    return { recordingUrl: "", durationSec: 0 };
+    throw new Error("no telehealth vendor is bound");
   },
   verifyWebhookSignature() {
     return false;

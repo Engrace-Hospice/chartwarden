@@ -1,5 +1,6 @@
 // GAP-051 - the Daily.co adapter is bound from config and bridged to the route port against a fake vendor, and it
-// stays behind the vendor authorization gate: unbound at boot, and re-checked on every call that opens media.
+// stays behind the vendor authorization gate: unbound for a refused endpoint, and re-checked on every call that
+// opens media. Ending and stopping stay possible.
 import { createHmac } from "node:crypto";
 import { DailyCoTelehealthProvider, type FetchLike } from "@chartwarden/telehealth-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -132,21 +133,20 @@ describe("buildDailyTelehealthAdapter - binding", () => {
   });
 
   it.each([
-    ["a pending agreement", PRODUCTION_ENV, { kind: "baa", status: "pending" }],
-    ["no deployment switch", { ...SECRETS, NODE_ENV: "production" }, signedAgreement()],
     [
       "a LiveKit Cloud endpoint",
       { ...PRODUCTION_ENV, TELEHEALTH_DAILY_ENDPOINT: "https://synthetic.livekit.cloud" },
-      signedAgreement(),
     ],
     [
       "an endpoint outside the vendor's domain",
       { ...PRODUCTION_ENV, TELEHEALTH_DAILY_ENDPOINT: "https://example.test/v1" },
-      signedAgreement(),
     ],
-  ])("stays unbound with %s, logging a code only", (_name, env, agreement) => {
-    const { state, log, deps } = gate();
-    state.agreement = agreement;
+    [
+      "an outside endpoint and no deployment switch",
+      { ...SECRETS, TELEHEALTH_DAILY_ENDPOINT: "https://example.test/v1" },
+    ],
+  ])("stays unbound with %s, logging a code only", (_name, env) => {
+    const { log, deps } = gate();
 
     expect(buildDailyTelehealthAdapter(env, deps)).toBeUndefined();
 
@@ -155,11 +155,40 @@ describe("buildDailyTelehealthAdapter - binding", () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/example|livekit|whsec|roomsec/);
   });
 
-  it("binds a declared synthetic-only run against the shipped register, and only that", () => {
+  // A room or recording opened before a restart must still be closable after it.
+  it.each([
+    ["a pending agreement", PRODUCTION_ENV, { kind: "baa", status: "pending" }],
+    ["no deployment switch", { ...SECRETS, NODE_ENV: "production" }, signedAgreement()],
+  ])("booted with %s, opens nothing but still ends and stops", async (_name, env, agreement) => {
+    const fetch = stubFetch();
+    const { state, log, deps } = gate();
+    state.agreement = agreement;
+    const adapter = buildDailyTelehealthAdapter(env, deps) as Adapter;
+
+    for (const [, call] of openingCalls) {
+      await expect(call(adapter)).rejects.toMatchObject({
+        code: "TELEHEALTH_VENDOR_NOT_AUTHORIZED",
+      });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    await adapter.endRoom("tlh_room");
+    await adapter.stopRecording("tlh_room", "rec");
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/example|whsec|roomsec/);
+  });
+
+  it("lets a declared synthetic-only run open media against the shipped register, and only that", async () => {
+    stubFetch();
     const deps = { platformSwitchEnabled: async () => true, log: vi.fn() };
     const synthetic = { ...SECRETS, NODE_ENV: "test", TELEHEALTH_SYNTHETIC_ONLY: "true" };
-    expect(buildDailyTelehealthAdapter(synthetic, deps)?.vendor).toBe("daily_co");
-    expect(buildDailyTelehealthAdapter({ ...SECRETS, NODE_ENV: "test" }, deps)).toBeUndefined();
+    const open = (env: Record<string, string>) =>
+      (buildDailyTelehealthAdapter(env, deps) as Adapter).startRecording("tlh_room");
+
+    await expect(open(synthetic)).resolves.toBeDefined();
+    await expect(open({ ...SECRETS, NODE_ENV: "test" })).rejects.toMatchObject({
+      reason: "DEPLOYMENT_SWITCH_OFF",
+    });
   });
 });
 

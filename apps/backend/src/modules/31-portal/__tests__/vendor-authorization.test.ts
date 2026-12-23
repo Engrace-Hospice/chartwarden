@@ -77,6 +77,13 @@ describe("vendorDenial - agreement register", () => {
     expect(deny(withDaily(patch))).toBe("AGREEMENT_NOT_IN_FORCE");
   });
 
+  // Hand-written YAML leaves dates unquoted; a loader that types them rolls 2026-09-31 over to October.
+  it("denies an impossible date written unquoted", () => {
+    const unquoted = () =>
+      withDaily({ expiresOn: "2026-19-08" })().replace('"2026-19-08"', "2026-19-08");
+    expect(deny(unquoted)).toBe("AGREEMENT_NOT_IN_FORCE");
+  });
+
   it("is in force on its last day", () => {
     expect(deny(withDaily({ expiresOn: "2026-10-08" }))).toBeNull();
   });

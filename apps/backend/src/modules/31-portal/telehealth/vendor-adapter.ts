@@ -1,9 +1,9 @@
 // apps/backend/src/modules/31-portal/telehealth/vendor-adapter.ts - binds the Daily.co `TelehealthProvider`
 // (`@chartwarden/telehealth-client`) to the route-facing `TelehealthAdapterPort` (GAP-051).
 //
-// CONFIG-DRIVEN. The adapter is bound only when the three secrets are present AND the vendor use is authorized
-// (`./vendor-authorization`); otherwise the factory returns `undefined` and the routes keep their fail-closed NOOP
-// (join/start-recording 503, webhooks 401):
+// CONFIG-DRIVEN. The adapter is bound when the three secrets are present AND nothing forbids talking to the
+// endpoint (`./vendor-authorization`); otherwise the factory returns `undefined` and the routes keep their
+// fail-closed NOOP (join/start-recording/stop/end 503, webhooks 401):
 //   TELEHEALTH_DAILY_API_KEY          Daily.co REST bearer key (held inside the adapter, never logged)
 //   TELEHEALTH_DAILY_WEBHOOK_SECRET   HMAC base for the inbound webhook signature (D13)
 //   TELEHEALTH_ROOM_NAME_SECRET       keys the opaque `tlh_<hmac(visitId)>` room name (D1, PHI-free)
@@ -11,13 +11,19 @@
 //   TELEHEALTH_PRODUCTION_PHI_ENABLED `true` is the deployment key wherever PHI may be present
 //   TELEHEALTH_SYNTHETIC_ONLY         `true` declares a development/test run that holds no PHI
 // EVERY CALL THAT OPENS MEDIA (room, participant token, recording start) re-checks the authorization and then the
-// platform switch, so revocation needs no restart. Ending a room and stopping a recording are never refused.
+// platform switch; flipping the switch needs no restart. Ending a room and stopping a recording are not gated by
+// either, so what was opened can be closed. Neither one ends a visit or recording already running by itself.
 // These are PLATFORM-level settings: one Daily.co account fronts every tenant, and the vendor only ever sees the
 // opaque room name, so a per-tenant key vault would add isolation the vendor boundary does not need. Rotating
 // TELEHEALTH_ROOM_NAME_SECRET re-mints rooms.
 import { DailyCoTelehealthProvider } from "@chartwarden/telehealth-client";
 import type { TelehealthAdapterPort } from "../routes/index";
-import { type VendorDenialCode, readBundledRegister, vendorDenial } from "./vendor-authorization";
+import {
+  type VendorDenialCode,
+  endpointDenial,
+  readBundledRegister,
+  vendorDenial,
+} from "./vendor-authorization";
 
 /** Participant-token lifetime handed to the vendor (the adapter clamps to its [30 min, 2 h] platform bounds). */
 export const TELEHEALTH_PARTICIPANT_TOKEN_TTL_SECONDS = 3_600;
@@ -91,7 +97,7 @@ async function platformSwitchRefusal(deps: TelehealthGateDeps): Promise<RefusalC
   }
 }
 
-/** The Daily.co route adapter when configured and authorized, else `undefined` (the routes stay fail-closed). */
+/** The Daily.co route adapter when configured for an acceptable endpoint, else `undefined`. */
 export function buildDailyTelehealthAdapter(
   env: EnvLike,
   deps: TelehealthGateDeps,
@@ -105,18 +111,25 @@ export function buildDailyTelehealthAdapter(
   const endpoint = present(env.TELEHEALTH_DAILY_ENDPOINT)
     ? env.TELEHEALTH_DAILY_ENDPOINT
     : DEFAULT_DAILY_ENDPOINT;
+  const use = { agreementIds: [DAILY_REGISTER_ID], endpoint, authorizedDomains: ["daily.co"] };
   const denial = () =>
-    vendorDenial(
-      { agreementIds: [DAILY_REGISTER_ID], endpoint, authorizedDomains: ["daily.co"] },
-      env,
-      deps.readRegister ?? readBundledRegister,
-      new Date(now()),
-    );
+    vendorDenial(use, env, deps.readRegister ?? readBundledRegister, new Date(now()));
 
+  const refusedEndpoint = endpointDenial(use, env);
+  if (refusedEndpoint !== null) {
+    deps.log(
+      { vendor: DAILY_REGISTER_ID, code: refusedEndpoint },
+      "telehealth vendor left unbound",
+    );
+    return undefined;
+  }
+  // Still bound: a room or recording opened while authorized must stay closable after a restart.
   const atBoot = denial();
   if (atBoot !== null) {
-    deps.log({ vendor: DAILY_REGISTER_ID, code: atBoot }, "telehealth vendor left unbound");
-    return undefined;
+    deps.log(
+      { vendor: DAILY_REGISTER_ID, code: atBoot },
+      "telehealth vendor will not open media until authorized",
+    );
   }
 
   const authorize = async (operation: MediaOperation): Promise<void> => {
