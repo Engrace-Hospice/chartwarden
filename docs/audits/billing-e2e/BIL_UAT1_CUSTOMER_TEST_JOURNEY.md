@@ -1184,3 +1184,46 @@ The customer-facing, English-only walkthrough is [Billing Test customer walkthro
 ### Disposition
 
 `BIL_UAT1_CUSTOMER_JOURNEY_QUALIFIED` applies to the fictional offline Claim.MD contract journey only. Browser assembly, normal validation/READY, authorized confirmation, durable PostgreSQL/outbox/BullMQ processing, one intercepted institutional HTTP request, protected response persistence, and fresh-session history read-back all passed. Genuine Claim.MD Test acceptance and production release approval were not attempted or established. No deployment or merge to `main` occurred.
+
+## BIL-UAT1R / BIL-UAT2A — integration closeout and genuine Test readiness (2026-12-23)
+
+The historical offline disposition above is preserved for application source
+`6f1709bffde410a2edea94f810e483ce69474752`. The complete customer journey remains qualified only
+for the fictional local Claim.MD HTTP contract simulation. It is not evidence of current genuine
+Claim.MD account readiness, actual vendor acceptance, payer adjudication or payment.
+
+### BIL-UAT1R disposition
+
+Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`. The current qualified source is #1415 at
+`a7809fc15eac6528a33c1b80def02bdcf957fe45`, stacked on UAT1E2 `74e6cbc8a5fc053a93ff701781f5379ce9f50a40`.
+The #1406 and #1407 dependency PRs remain open and await human owner approval; #1409 remains a
+separate Draft main-based UI branch. No PR was merged, closed, or retargeted. Issue #820 remains
+open because its explicit acknowledgment replay and `fetchClaimStatus` residuals are not met.
+
+Manual CI run [51305764686](https://github.com/Engrace-Hospice/chartwarden/actions/runs/51305764686)
+showed PostgreSQL and Valkey host-port collisions on parallel self-hosted jobs; the Critical
+workflow E2E job failed before app/browser tests. The same run also showed three missing test-double
+fields/methods in `billing-medicare-inject.test.ts`, now updated. A narrow CI correction uses
+loopback-bound ephemeral ports and run/attempt/job-scoped named containers. The unrelated E2E
+WardenLens fixture type error was filed as #1418 instead of being cast or hidden. Follow-up CI has
+not yet passed, so this is not a CI qualification claim.
+
+### BIL-UAT2A disposition
+
+Track B remains `BIL_UAT2A_TEST_READINESS_PARTIAL`. Official Claim.MD documentation accessed
+2026-12-23 describes vendor-provisioned Test accounts, multipart `/services/upload/`, 837I format,
+response cursor polling, and separate ERA operations. It also documents that API status responses
+are JSON/XML, 277 is SFTP-only, and 999 is not returned. The offline journey's synthetic 999/277CA
+records must therefore not be presented as genuine API behavior. The public materials do not
+document NOE/NOTR support.
+
+An internal report records historical vendor Test observations for one specific account in
+November 2026, including institutional upload and 81A/81B behavior to a synthetic vendor payer.
+That history is not a current account/key/route check. No credential was read, no private
+credential store was scanned, and no external request or campaign was performed during this task.
+The exact missing current account, route, vendor-confirmation, agreement, and external-runtime
+prerequisites are in
+[BIL_UAT2A_CLAIMMD_TEST_READINESS.md](BIL_UAT2A_CLAIMMD_TEST_READINESS.md).
+
+No genuine vendor, healthcare or claim POST requests were made. No production activation or
+deployment occurred.

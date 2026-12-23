@@ -237,6 +237,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD response inbox — LIVE Postgres", () => 
             st02: "0201",
           },
           payloadSha256: "b".repeat(64),
+          outboundX12: "synthetic-fixture-artifact-not-a-submission",
           outboundReference: "tenant-acct-attempt-1",
           reservedAt: new Date(),
         });

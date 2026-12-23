@@ -231,6 +231,7 @@ function createM23TestBackend(): {
       parsedAt: NOW,
       outcomeStatus: "accepted",
       parsedPayload: {},
+      offlineSimulation: false,
       createdAt: NOW,
     },
   ];
@@ -309,6 +310,8 @@ function createM23TestBackend(): {
         admissionId: ADMISSION,
         electionPeriodId: "10101010-1010-4101-8101-101010101010",
         state: "ready",
+        syntheticAcknowledgment: false,
+        protectedTransportEvidence: null,
         electionEffectiveDate: "2026-01-01",
         windowTargetAt: NOW,
         windowBreachedAt: null,
@@ -514,6 +517,12 @@ function createM23TestBackend(): {
   };
 
   const readService: M23ReadRouteService = {
+    async listAssemblyPatients() {
+      return [];
+    },
+    async listAssemblyPatientPayers() {
+      return [];
+    },
     async listInDoubtSubmissions() {
       return {
         items: [],
