@@ -205,11 +205,26 @@ deployment without treating its local synthetic account as genuine.
 PR #1415 remains open/Ready for Review at published head
 `cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, on stacked base
 `74e6cbc8a5fc053a93ff701781f5379ce9f50a40`; requested `fabwebdev` review has not been submitted.
-Run 51338297312 is not green and did not target that head. PR #1406 and #1407 remain open pending
-requested owner reviews; #1409 remains Draft; #1418 remains open while its separate Draft
-correction PR #1419 awaits review. Issues #727, #820, #1075, #1238, #1143, #1145 and #1146 remain
-open because their distinct Stedi, M41 recovery, Medicaid, outbound transport, agreement,
-least-privilege and genuine webhook acceptance criteria are not met by the offline journey.
+This continuation is committed locally as `435e3cf24407135cb71eb84a85fa3a94c4f7f15a`, parent
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`; it is not pushed, so PR #1415 still points at
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`. The PR check rollup is empty and the requested
+`fabwebdev` review has not been submitted. No PR description or GitHub lifecycle state was changed.
+
+Run [51338297312](https://github.com/Engrace-Hospice/chartwarden/actions/runs/51338297312) is a
+manual `workflow_dispatch` run on the older SHA `e73d04899680b5b0fd2bcb467366158813a690f4`. At
+the refresh on 2026-12-23, the workflow remained `queued`: 139 jobs were completed, 2 were in
+progress, and 21 were queued. Six completed jobs had failed: `build-and-verify` at architecture
+fitness; Critical-workflow E2E/accessibility; SECURITY DEFINER search-path RLS; FK-index RLS;
+Lifecycle G009 (M11); and Lifecycle G026 (M23 Claim.MD response suites). GitHub did not provide
+the failed-job logs while the workflow was still running, so the remaining exact runner errors
+are not inferred. Focused local corrections and PostgreSQL runs are recorded above; they do not
+turn this older workflow into a pass. The current published PR head has no check rollup.
+
+PR #1406 and #1407 remain open pending requested owner reviews; #1409 remains Draft; #1418
+remains open while its separate Draft correction PR #1419 awaits review. Issues #727, #820,
+#1075, #1238, #1143, #1145 and #1146 remain open because their distinct Stedi, M41 recovery,
+Medicaid, outbound transport, agreement, least-privilege and genuine webhook acceptance criteria
+are not met by the offline journey.
 
 Track C remains partial: no dedicated customer hostname or hosted sandbox was provisioned. The
 release owner must approve a dedicated offline environment, invitation and ingress model, support

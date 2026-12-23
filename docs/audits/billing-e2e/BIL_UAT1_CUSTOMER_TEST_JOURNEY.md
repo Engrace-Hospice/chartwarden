@@ -1281,14 +1281,15 @@ is not a completed CI pass. The two RLS failures and G026 response fixture failu
 local corrections and disposable PostgreSQL evidence below. This does not convert the old run into
 a pass. The full-stack E2E job did not provide a completed customer journey result.
 
-The API still reports the workflow run itself as `queued` while several jobs have concluded. The
-failed job steps are `Architecture fitness gates (arch:fitness)`, `Chromium browser workflows and
-axe-core WCAG 2A/AA scans (real stack)`, the RLS search-path test, the RLS FK-index test, the M11
-G009 lifecycle group, and the M23 G026 live suite. Check-run summaries did not include a diagnostic
-annotation, so the exact CI runner stderr for the browser step was not available from the status
-metadata. The local PostgreSQL reproduction isolated the concrete M23 inbox test issue to its
-fixture digest and verified the updated test; it does not establish what happened in the older CI
-browser workflow.
+The latest GitHub API refresh still reports the workflow run itself as `queued`: 139 jobs were
+completed, 2 were in progress, and 21 were queued. Six completed jobs had failed: `build-and-verify`
+at `Architecture fitness gates (arch:fitness)`, `Critical-workflow E2E + accessibility`, SECURITY
+DEFINER search-path RLS, FK-index RLS, Lifecycle G009 (M11), and Lifecycle G026 (M23 Claim.MD
+response suites). GitHub returned no failed-job logs while the workflow remained in progress, so
+the exact runner stderr for the full-stack browser, M11, and remaining failed jobs is unavailable;
+no cause is guessed. The local PostgreSQL reproduction isolated the concrete M23 inbox test issue
+to its fixture digest and verified the updated test; it does not establish what happened in the
+older CI browser workflow.
 
 This continuation adds owner-reader composition for M23's billing patient selector rather than
 direct M23 joins to M5/M6 records, plus bounded M6 admission paging and M5 coverage projection.
@@ -1369,6 +1370,13 @@ There was no deployment. PR #1409 remains Draft.
 No current-source full browser journey or final-head GitHub CI pass is claimed. The old workflow
 51338297312 remains queued overall with failed steps on older source `e73d048…`; it is not
 qualification for this continuation.
+
+This continuation is locally committed as
+`435e3cf24407135cb71eb84a85fa3a94c4f7f15a`, parent
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`. It has not been published. PR #1415 remains open,
+Ready for Review, at published head `cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, with no check
+rollup and no submitted requested review. The task-owned branch is one local commit ahead; no
+remote branch, PR description, issue, review, or merge state was changed.
 
 Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`; Track B remains
 `BIL_UAT2A_TEST_READINESS_PARTIAL`; Track C remains `BIL_UAT3A_CUSTOMER_SANDBOX_PARTIAL`. The
