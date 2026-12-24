@@ -26,6 +26,7 @@ import {
 import type { Check } from "../restore-drill/report";
 import { fingerprintObject, withClient } from "../restore-drill/verify";
 import {
+  DESTRUCTION_RECORDS,
   type LiveRef,
   type ManifestEntry,
   OBJECT_REF_COLUMN_PATTERN,
@@ -300,6 +301,18 @@ export async function liveRefs(c: Client): Promise<{ refs: LiveRef[]; discovered
     }
   }
   return { refs, discovered };
+}
+
+/** One `table organization key` string per destruction record, for {@link destructionRecordCheck}. */
+export async function destructionRecordKeys(c: Client): Promise<string[]> {
+  const out: string[] = [];
+  for (const { table, keyColumn } of DESTRUCTION_RECORDS) {
+    const { rows } = await c.query(
+      `SELECT t.organization_id::text AS org, t."${keyColumn}" AS key FROM "${table}" t`,
+    );
+    out.push(...rows.map((r) => `${table} ${r.org as string} ${r.key as string}`));
+  }
+  return out;
 }
 
 /** Object/row reconciliation + document retrieval through the app's own S3 adapter (presigned GET). */

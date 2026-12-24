@@ -3458,6 +3458,7 @@ controls:
     evidence:
       - script: backup:restore-drill
       - script: backup:coordinated-drill
+      # The drill also asserts that destruction records (CW-DS-01) restore intact; it does not replay the destruction list.
       - file: audit/restore-drill/2026-11-08-wolfi-migration-rehearsal.md
       - script: m36:restore-drill
       - file: audit/restore-drill/m36-restore-drill.md
