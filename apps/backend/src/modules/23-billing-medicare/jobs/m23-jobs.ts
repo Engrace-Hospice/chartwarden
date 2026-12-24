@@ -2688,12 +2688,6 @@ export async function runNoeSubmit(
   // Locked to the end of this transaction (past the upload): a concurrent record / park waits and loses its version check.
   const noe = await noes.findByIdForUpdate(job.noeId);
   if (!noe) throw new Error(`noe_record ${job.noeId} not found`);
-  // The same fresh account/route/transaction policy is used by holdBeforeRun and this
-  // dispatch fence. The worker never treats its queue payload as authorization.
-  await assertNoticeMayTransmit(deps, job.organizationId, "noe", {
-    providerEntityId: noe.providerEntityId,
-    effectiveDate: noe.electionEffectiveDate,
-  });
   const settled = await settleNoticeJobAttempt(tx, {
     organizationId: job.organizationId,
     submissionId: job.submissionId,
@@ -2725,6 +2719,15 @@ export async function runNoeSubmit(
     }
     return;
   }
+
+  // Close filed or already-settled attempts before consulting transport availability. A missing or
+  // revoked route must not strand a notice that has already been filed outside ChartWarden. For a
+  // still-queued attempt, the same fresh account/route/transaction policy used by holdBeforeRun is
+  // checked before rendering or upload; the worker never treats its queue payload as authorization.
+  await assertNoticeMayTransmit(deps, job.organizationId, "noe", {
+    providerEntityId: noe.providerEntityId,
+    effectiveDate: noe.electionEffectiveDate,
+  });
 
   if (!deps.noticeRenderer || !deps.noticeDispatch || !deps.transport) {
     throw new Error("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
@@ -2859,10 +2862,6 @@ export async function runNotrSubmit(
 
   const notr = await notrs.findByIdForUpdate(job.notrId);
   if (!notr) throw new Error(`notr_record ${job.notrId} not found`);
-  await assertNoticeMayTransmit(deps, job.organizationId, "notr", {
-    providerEntityId: notr.providerEntityId,
-    effectiveDate: notr.effectiveEndDate,
-  });
   const settled = await settleNoticeJobAttempt(tx, {
     organizationId: job.organizationId,
     submissionId: job.submissionId,
@@ -2873,6 +2872,11 @@ export async function runNotrSubmit(
     externalFilingStatus: notr.externalFilingStatus,
   });
   if (!settled.proceed) return;
+
+  await assertNoticeMayTransmit(deps, job.organizationId, "notr", {
+    providerEntityId: notr.providerEntityId,
+    effectiveDate: notr.effectiveEndDate,
+  });
 
   throw new Error("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
 }

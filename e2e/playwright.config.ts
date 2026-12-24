@@ -16,6 +16,11 @@ const VIEWPORT_SPEC = /viewport-matrix\.spec\.ts$/;
 const ADMIN_SPEC = /admin-console-(smoke|passkey)\.spec\.ts$/;
 const PORTAL_SPEC = /portal-smoke\.spec\.ts$/;
 const SPECIAL_SPECS = [VIEWPORT_SPEC, ADMIN_SPEC, PORTAL_SPEC];
+// Billing UAT specs require a private domain identity and task-owned runtime credentials. The
+// committed UAT launcher opts in after it verifies those identities; ordinary CI E2E must not
+// discover the fixtures as if they belonged to the generic seeded database.
+const BILLING_UAT_SPECS = /billing-uat1(?:e-domain|f2-noe-claim|g-customer-journey)\.spec\.ts$/;
+const includeBillingUat = process.env.CHARTWARDEN_E2E_BILLING_UAT === "1";
 
 /** The six required viewports (320 = WCAG 1.4.10 reflow floor; 768/1024 = tablet portrait/landscape). */
 const VIEWPORTS = [
@@ -66,7 +71,7 @@ export default defineConfig({
     // The default job: every spec EXCEPT the opt-in ones below. `test:e2e` runs this project only.
     {
       name: "chromium",
-      testIgnore: SPECIAL_SPECS,
+      testIgnore: [...SPECIAL_SPECS, ...(!includeBillingUat ? [BILLING_UAT_SPECS] : [])],
       use: { ...devices["Desktop Chrome"] },
     },
     // #852 — the six required viewports. One small layout smoke each (not every spec x 6), so the

@@ -41,7 +41,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const PRIVATE_ROOT = join(homedir(), ".local/share/chartwarden/private");
 const RUNTIME_INSTANCE = process.env.CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE ?? "default";
 if (!/^(?:default|[a-z0-9][a-z0-9-]{0,31})$/.test(RUNTIME_INSTANCE)) {
-  throw new Error("CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE must be 'default' or a lowercase task slug");
+  throw new Error(
+    "CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE must be 'default' or a lowercase task slug",
+  );
 }
 const PRIVATE_DIR = join(
   PRIVATE_ROOT,
@@ -140,6 +142,9 @@ function composeProcessEnv(): NodeJS.ProcessEnv {
       delete env[key];
     }
   }
+  // A child proxy process must reopen the same private state directory as its parent. The
+  // validated instance slug is launcher routing metadata, never an application credential.
+  env.CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE = RUNTIME_INSTANCE;
   return env;
 }
 
@@ -1949,6 +1954,7 @@ async function completeDomainJourney(state: RuntimeState): Promise<void> {
       cwd: ROOT,
       env: {
         ...composeProcessEnv(),
+        CHARTWARDEN_E2E_BILLING_UAT: "1",
         CHARTWARDEN_BIL_UAT_FIXTURE: "1",
         CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
         CHARTWARDEN_E2E_CREDENTIALS_FILE: state.credentialsFile,
@@ -2059,6 +2065,7 @@ async function launchNoeClaimQualification(
         cwd: ROOT,
         env: {
           ...composeProcessEnv(),
+          CHARTWARDEN_E2E_BILLING_UAT: "1",
           CHARTWARDEN_BIL_UAT_FIXTURE: "1",
           CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,
           CHARTWARDEN_E2E_CREDENTIALS_FILE: state.credentialsFile,
@@ -2359,6 +2366,7 @@ async function launchCustomerClaimQualification(
         cwd: ROOT,
         env: {
           ...composeProcessEnv(),
+          CHARTWARDEN_E2E_BILLING_UAT: "1",
           CHARTWARDEN_BIL_UAT_FIXTURE: "1",
           CHARTWARDEN_BIL_UAT_DATABASE_NAME: state.database,
           CHARTWARDEN_BIL_UAT_DOMAIN_FILE: domainFile,

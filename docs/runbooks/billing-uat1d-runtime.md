@@ -361,21 +361,26 @@ CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-tran
 CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- complete-domain
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-domain
 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-transport
-bun run billing:uat1d -- advance-offline-clock 2026-10-06
-CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-noe-claim
 CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-customer-journey
 bun run billing:uat1d -- verify
 ```
 
-The launcher validates ownership before clearing task resources. `qualify-noe-claim` establishes
-the synthetic operational NOE prerequisite; the customer journey then assembles a 28-day Routine
-Home Care claim for 2026-10-01 through 2026-10-28 and advances it through ordinary M23 validation
-and READY. The journey verifies that service days are complete against the server date, then uses
-the supported task-owned server-clock operation to advance to 2026-10-29. It does not change the
-host clock or backdate service records. The browser completes the existing passkey step-up and
-explicit submit confirmation.
+The launcher validates ownership before clearing task resources. `qualify-customer-journey` starts
+from a fixture with no claim or submission, establishes the synthetic operational NOE through its
+own NOE-only phase, and then assembles a 28-day Routine Home Care claim for 2026-10-01 through
+2026-10-28. It advances the task-owned application clock to 2026-10-29 before ordinary M23
+validation and READY. Do not run the standalone `qualify-noe-claim` first: that command includes
+its own claim phase and leaves the fixture non-empty, while the customer-journey browser test
+intentionally requires a claimless starting point. Use `qualify-noe-claim` only as a separate
+NOE-plus-claim qualification on its own fresh instance. No host clock or service record is changed.
+The browser completes the existing passkey step-up and explicit submit confirmation.
 The worker's local synthetic response is not genuine Claim.MD acceptance, Medicare adjudication,
 or payment. The synthetic 999/277CA are test acknowledgments and do not represent a payer decision.
+
+The generic Chromium project excludes the private `billing-uat1e-domain`,
+`billing-uat1f2-noe-claim`, and `billing-uat1g-customer-journey` specifications. Only this
+identity-checked launcher opts in to those specs after it has provisioned task-local runtime state
+and passes the corresponding private fixture paths to the browser process.
 
 The successful clean run produced one claim, one READY validation, one persisted submission, one
 outbox-to-BullMQ worker dispatch, and exactly one intercepted institutional 837I request. The

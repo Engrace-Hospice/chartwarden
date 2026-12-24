@@ -3,6 +3,7 @@ import { createDbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { NOT_WIRED_TRANSPORT } from "@chartwarden/x12-837-client";
 import { and, eq, sql } from "drizzle-orm";
+import { buildFoundationSiteReader } from "../../apps/backend/src/bootstrap/foundation-site-reader";
 import { buildClearinghouseAuditPort } from "../../apps/backend/src/m23-clearinghouse-audit";
 import { createDrizzleAttemptStore } from "../../apps/backend/src/modules/23-billing-medicare/clearinghouse-attempt-store";
 import { buildClearinghouseContextPort } from "../../apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-context";
@@ -48,6 +49,7 @@ function requireOfflineExecution() {
     db,
     env: process.env,
     cipher: verifiedCipher,
+    siteReader: buildFoundationSiteReader(),
   });
   if (
     !execution ||

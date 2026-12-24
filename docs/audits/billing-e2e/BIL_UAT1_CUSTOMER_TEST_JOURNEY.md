@@ -1367,9 +1367,10 @@ There was no deployment. PR #1409 remains Draft.
 - The full repository Vitest suite was not run after the pre-PR architecture gate remained red;
   the directly affected Billing and disposable PostgreSQL suites were run instead.
 
-No current-source full browser journey or final-head GitHub CI pass is claimed. The old workflow
-51338297312 remains queued overall with failed steps on older source `e73d048…`; it is not
-qualification for this continuation.
+At the time this earlier 2026-12-23 snapshot was written, no current-source full browser journey
+or final-head GitHub CI pass was claimed and workflow 51338297312 was still queued. It later
+completed with failures on older source `e73d048…`; neither result qualifies the then-current
+continuation.
 
 This continuation includes local implementation commit
 `435e3cf24407135cb71eb84a85fa3a94c4f7f15a` and documentation refresh commit
@@ -1383,3 +1384,108 @@ Track A remains `BIL_UAT1R_INTEGRATION_PARTIAL`; Track B remains
 `BIL_UAT2A_TEST_READINESS_PARTIAL`; Track C remains `BIL_UAT3A_CUSTOMER_SANDBOX_PARTIAL`. The
 historical offline journey remains qualified only for its exact recorded source. Genuine vendor
 requests: 0. Genuine healthcare requests: 0. Genuine claim POSTs: 0.
+
+## SEC-Q1 / BIL-UAT1R3 current-source requalification (2026-12-23)
+
+This continuation starts from the protected Billing checkout at `ed66494bd5d587d7299e0bae0b03ad80852dba2b` with its four unpublished Billing commits retained. The SEC-Q1 candidate is `a49f2e918e7c37193cef1158df9bcce3521f4b56`, based on main `747ef4075d51893c2d4d96c037be6b397eeaf39f`. The local integration candidate merged that security commit and the preserved Billing corrections onto current main at `14cf50ecaf7f9b31f73b1eb85b1c1e20c9ad8d44`. The post-merge current-source fixes in this continuation make the validated runtime-instance identity available to child proxy processes and pass the existing foundation-site reader to the offline transport fixture capability. They do not alter application submission or production authorization. The final commit SHA is recorded with the published source state when available.
+
+### SEC-Q1 — queue remediation
+
+After approval to migrate the full recurring-job surface, the candidate uses BullMQ `6.9.1` from the existing `6.x` major line, with `cron-parser 5.10.7`; the vulnerable BullMQ `5.81.6 → cron-parser 4.9.0` graph is removed. User-supplied M33 cron input is bounded at 128 characters before parser use. Recurring producers use Job Schedulers; v5 repeat APIs were removed from the shared scheduler and affected M10, M36, and M41 jobs. The v5-to-v6 bridge runbook requires repeatable metadata migration and verification on each Redis before starting v6, because v6 rejects legacy metadata. No protected Redis was used or modified.
+
+The SEC candidate passed the dependency advisory gate, all 57 architecture gates, repository typecheck, 55 focused queue/owner tests, M36 live Valkey scheduling (3 passed, 24 excluded by suite scope), migration checks, tenancy/compliance gates, changed-file Biome, PHI scan, Gitleaks, and diff checks. The repository-wide Vitest run was interrupted after approximately one hour while executing unrelated suites; it is not a pass. Existing v5 persisted-job compatibility and deployment bridge/rollback constraints are documented. The dependency remains a major-version rollout requiring owner review before release. SEC source is not yet published pending the repository compliance-evidence approval and required human review.
+
+### Fresh current-source Billing runtime and customer journey
+
+The prior task-owned runtime `chartwarden-bil-uat1d-43eef7eb` was kept intact after its independent NOE/READY qualification. It began with a claimless fixture, completed the real multi-actor domain preparation, then the standalone `qualify-noe-claim` command created a READY claim. A subsequent attempt to run the full customer qualifier on that already-used fixture was correctly refused by the browser's clean-scenario precondition before submission. The runbook now distinguishes the standalone NOE-plus-claim command from the full customer qualifier: a complete journey must start claimless because `qualify-customer-journey` performs the NOE-only prerequisite internally.
+
+For the complete current-source browser run, a second task-owned runtime was created from scratch with Compose project `chartwarden-bil-uat1d-ee58b792`, database `chartwarden_biluat1c_ee58b792`, unique Redis/storage identities, and private state under the instance-specific directory. The application build used the pinned Bun 1.3.5 image and frozen lockfile successfully. An earlier build attempt in the first fresh instance saw a transient `IntegrityCheckFailed` extracting `js-yaml`; an unchanged retry with the same pinned Bun version and frozen lockfile succeeded. Integrity verification and TLS were not disabled, and the lockfile was not regenerated. Both runtimes retained internal networks, denied the reserved TEST-NET egress probe, used a NOBYPASSRLS `chartwarden_app`, and reported `dispatchEnabled: false`.
+
+The clean second runtime executed the committed launcher sequence: `up --rebuild`, `seed`, `seed-domain` with reference date 2026-10-01, `seed-transport`, `complete-domain`, and then `qualify-customer-journey` directly. The authenticated M6/M7 fixture journey passed with distinct fictional intake, hospice physician, RN, director-of-nursing, and billing sessions; the billing actor had no clinical signing role. The admission was active, the initial 90-day benefit period was active, CTI/election actions used their M6 routes, and the M7 plan had separate authenticated RN and physician signatures. Synthetic M40 evidence was valid only for the fictional fixture dates and refused production/out-of-date contexts. Coverage, diagnosis, 28 RHC service days, rate and sequestration facts were consumed through the real M23 calculation/validation path.
+
+`qualify-customer-journey` passed the actual Billing browser flow and fresh-session read-back after API/worker restart. The sanitized output correlated claim version 2, successful `all_pass` validation, READY, the protected 837I digest, submission identity, dispatched outbox status, and worker correlation. It observed exactly one intercepted institutional upload and one intercepted operational NOE request; two synthetic acknowledgment records and protected receipt observations persisted. The claim was for 2026-10-01 through 2026-10-28 and submitted on isolated operation date 2026-10-29. A separate fresh authenticated browser session reopened the same submission history after restart. Exactly one institutional upload was observed in this run; the browser journey did not itself retry after dispatch, so replay safety is supported by the separately focused submission/idempotency regression coverage, not inferred from this single-send observation. These are local intercepted contract results, not genuine Claim.MD acceptance, payer adjudication, or payment.
+
+Final runtime verification confirmed API, web, worker, Redis, migrations, protected RustFS storage, M2 session-created event dispatch, M35 pseudonym key availability, and task-owned egress containment. `verify-transport` separately passed with the actual Claim.MD adapter: one read-only eligibility call reached the internal interceptor; external URL and redirect selection, production runtime, and mismatched account/route were refused. Offline account and route remain explicitly synthetic with no BAA or vendor verification. The correction to the UAT fixture's runtime capability reader was necessary because the fixture had omitted the production composition's `buildFoundationSiteReader()` port; the actual server composition already supplied that owner port. No production account resolver predicate was weakened.
+
+### Checks, integration, and remaining boundaries
+
+The exact integrated candidate includes four unpublished Billing corrections and the local SEC-Q1 candidate; they remain preserved. Focused SEC gates passed as listed above. Full customer journey passed in the fresh current-source runtime, including the browser workflow, canonical outbox/worker, internal HTTP adapter, protected response persistence, and fresh-session history. The first attempted full journey was not counted as a pass because the previous standalone NOE-plus-claim run had made the fixture non-empty. The repository-wide Vitest run remains interrupted. Workflow `51338297312` has now completed with failure on older source `e73d048…`; it is not an applicable pass for this candidate. No final-head GitHub CI run is claimed.
+
+The source changes have not been pushed or merged. Human owner review remains required for the BullMQ major-version candidate and Billing dependency stack. The compliance review also found that CW-AC-17's control text incorrectly excluded offline 837I; its transaction scope and evidence references are corrected in the local candidate, its status remains partial, and code-owner review of `/compliance/` is still required before integration. No protected branch, issue lifecycle, PR review, or release state was changed. PR #1415 and #1409 are not marked merged by this local consolidation. Stedi, genuine Claim.MD account verification, vendor agreements/enrollment, and customer-hosted sandbox delivery remain separate. No vendor or healthcare request, genuine claim POST, or deployment occurred.
+
+Dispositions remain independent: the historical UAT1 qualification is preserved for its exact original SHA; the new current-source offline Billing journey now has local executable evidence but is not yet an approved/CI-qualified integration; SEC-Q1 has a locally passing supported dependency/security candidate but still needs owner review and publication; genuine Claim.MD Test readiness and customer sandbox availability remain unqualified.
+
+### 2026-12-24 final-source rerun
+
+After the M23 worker settlement-order correction, the complete qualification was repeated on the
+current integration working tree in a third fresh task-owned runtime. Its Compose project was
+`chartwarden-bil-uat1d-14f214e8`, database `chartwarden_biluat1c_14f214e8`, and task-private state
+was under the instance `uat1r3-final-20261223`. The first clinical browser process was interrupted
+when the local container service stopped; read-only inspection showed the admission still pending
+and no election, CTI, care-plan, or level-of-care rows. The owned runtime was restarted, and the
+clinical workflow was rerun to completion. The interrupted attempt is not counted as a pass.
+
+The exact commands used were:
+
+```sh
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 bun run billing:uat1d -- up --rebuild
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 bun run billing:uat1d -- seed
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-domain
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- seed-transport
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- complete-domain
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-domain
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify-transport
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_E2E_BROWSER_EXECUTABLE_PATH=/usr/bin/google-chrome bun run billing:uat1d -- qualify-customer-journey
+CHARTWARDEN_BIL_UAT_RUNTIME_INSTANCE=uat1r3-final-20261223 CHARTWARDEN_BIL_UAT_REFERENCE_DATE=2026-10-01 bun run billing:uat1d -- verify
+```
+
+`complete-domain` passed its authenticated multi-actor M6/M7 Chromium test (1 passed, 5.1
+minutes). The full customer qualifier passed the operational NOE worker test (1 passed), the
+institutional claim browser journey (1 passed), and the post-restart fresh-session history test
+(1 passed). Its sanitized result correlated claim version 2, validation run, READY, and the
+approved outbound digest. The outbox was `dispatched` with worker correlation; exactly one
+intercepted NOE upload and exactly one intercepted institutional 837I upload were observed. Two
+synthetic acknowledgment records and protected receipt observations were read back. The fresh
+authenticated session reopened the same submission history after the API and worker restart.
+The final runtime verifier passed: API, web, worker, PostgreSQL, Redis, migrations, protected
+RustFS access, M2 session-created outbox handling, M35 pseudonym key, and internal-network egress
+containment were all available. `chartwarden_app` remained `NOBYPASSRLS` without staging
+capability membership, and dispatch remained disabled.
+
+The M23 `noe` and `notr` workers now settle already-filed or otherwise terminal notice attempts
+before checking current transport authorization. A still-queued attempt continues through the
+same route and transaction check before rendering or upload. The live M23 suite passed 32 tests
+with one existing TODO; the changed Billing payer-preflight DOM suite passed 19 tests. Generic
+Chromium E2E discovery lists 125 tests and excludes private Billing UAT fixtures unless the
+task-owned launcher supplies its explicit opt-in marker.
+
+Final changed-file Biome passed on six TypeScript files. `bun run harness:phi-scan --all` passed
+with 14,381 files clean. The repository Gitleaks tree scan checked about 363 MB and found no
+leaks. The earlier full typecheck and all 57 architecture gates passed on this integration
+candidate. These local results do not replace the missing final-head GitHub CI run or required
+human review. The full `bun run test` command was started but stopped after about nine minutes
+without a completion summary; the repository has 3,921 test/spec files, so this broad suite is
+recorded as incomplete, not passed. The working changes remain unpublished; the local source and
+evidence commit SHA is recorded after this review. Genuine vendor requests, healthcare requests,
+and genuine claim POSTs remain zero.
+
+GitHub state was refreshed on 2026-12-24. PR #1415 is open and Ready for Review at its older
+published head `cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, targets the intermediate UAT1E2 branch,
+and has no checks. PR #1409 remains Draft at `3218a4097a1c15d88344dd6e4cde82cf50bf40da`; its
+three existing PR-gate checks succeeded on that older head. PR #1406 and #1407 remain open with
+their three recorded PR-gate checks successful and no recorded review decision. PR #1419 remains
+Draft; its three PR-gate checks passed, while issue #1418 remains open pending integration. PR
+#1302 is merged; issue #820 remains open for replay and `fetchClaimStatus` acceptance. PRs #1301
+and #1408 remain open Draft Stedi work. No PR, issue, branch, or review state was changed.
+
+The fresh independent review of this current diff found no actionable findings in the BullMQ v6
+recurring-job migration, M23 notice-worker ordering, private UAT test opt-in, or offline transport
+composition. It confirmed the documented v5 bridge remains required before any v6 Redis rollout.
+The compliance reviewer found the CW-AC-17 837I wording mismatch; the local control text now states
+that offline institutional 837I requires a persisted READY claim and matching submission evidence,
+keeps NOTR refused, and preserves ordinary BAA/enrollment requirements. `arch:compliance` passed
+after the correction. CW-AC-17 stays partial and `/compliance/` code-owner review remains pending.
+After the control-text correction, the full `bun run arch:fitness` run passed all 57 gates,
+including the compliance gate. The independent compliance review confirmed the corrected scope
+and reported no remaining material wording issue. CI has not run against this unpublished local
+candidate.
