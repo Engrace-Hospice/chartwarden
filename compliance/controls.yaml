@@ -2349,6 +2349,10 @@ controls:
       - file: apps/backend/src/bootstrap/plugins/read-audit.ts
       - file: apps/backend/__tests__/m24-route-validation.test.ts
       - file: apps/backend/__tests__/read-audit-emission.test.ts
+      # M23 billing assembly's patient search is audited once per distinct patient returned, with each patient id as both the
+      # event resource and accounting patient; unit and live PostgreSQL tests mount registerClaimsRoutes and exercise the actual endpoint.
+      - file: apps/backend/src/modules/23-billing-medicare/routes/claims.routes.ts
+      - file: apps/backend/__tests__/gap-079-read-audit-emission.live.test.ts
       # #874 — the live suite proves a successful coverage void records a critical audit event keyed to
       # the payer row with its enumerated reason.
       - script: test:m5:payer-intervals:live

@@ -3050,6 +3050,8 @@ jobs:
       BETTER_AUTH_SECRET: ci-test-secret-at-least-32-characters-long
       BETTER_AUTH_URL: http://localhost:3000
       TWO_FACTOR_ENCRYPTION_KEY: Y2ktMmZhLXRlc3Qta2V5LTAxMjM0NTY3ODlhYmNkZWY=
+      # Hosted/self-hosted runner environment must not opt generic CI into private task-owned UAT specs.
+      CHARTWARDEN_E2E_BILLING_UAT: "0"
       # The target is the DEV stack the suite was written against (Vite dev server + its /api proxy),
       # not a production build: `NODE_ENV=production` would demand the full production secret set and
       # https origins, and prove nothing more about these workflows. The production-configuration boot
@@ -3286,8 +3288,8 @@ jobs:
       - name: Cleanup E2E containers
         if: always()
         env:
-          CI_PG_CONTAINER: chartwarden-ci-pg-e2e-${{ github.run_id }}
-          RUSTFS_CONTAINER: chartwarden-ci-rustfs-e2e-${{ github.run_id }}
+          CI_PG_CONTAINER: chartwarden-ci-pg-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          RUSTFS_CONTAINER: chartwarden-ci-rustfs-e2e-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           docker rm -f "$CI_PG_CONTAINER" 2>/dev/null || true
           docker rm -fv "$RUSTFS_CONTAINER" 2>/dev/null || true

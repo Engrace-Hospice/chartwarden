@@ -88,6 +88,11 @@ import type {
   M23WriteRouteService,
 } from "./write-service";
 
+export const CLAIM_ASSEMBLY_PATIENT_READ_AUDIT = {
+  resourceKind: "patient",
+  patientIdsPayload: { path: "items", key: "patientId" },
+} as const;
+
 export interface ClaimsRouteDeps {
   readonly readService: M23ReadRouteService;
   readonly writeService: M23WriteRouteService;
@@ -373,7 +378,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         querystring: ClaimAssemblyPatientQuerySchema,
         response: { 200: ClaimAssemblyPatientListResponseSchema },
       },
-      config: { auditRead: { resourceKind: "patient", list: true } },
+      config: { auditRead: CLAIM_ASSEMBLY_PATIENT_READ_AUDIT },
     },
     async (request) => {
       const actor = actorOf(request);
