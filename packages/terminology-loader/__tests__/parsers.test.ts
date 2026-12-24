@@ -100,13 +100,13 @@ describe("hcpcs", () => {
   it("reads each fixed-width column to its last character and no further", () => {
     // Column 120 (after SHORT DESC) and 285 (ACTION CD, after TERM DT) are filled, so a slice that runs on is seen.
     const record = hcpcsRecord({
-          code: "A0021",
-          recId: "3",
-          long: "L".repeat(80),
-          short: "S".repeat(28),
-          add: "20200101",
-          eff: "20210202",
-          term: "20261231",
+      code: "A0021",
+      recId: "3",
+      long: "L".repeat(80),
+      short: "S".repeat(28),
+      add: "20200101",
+      eff: "20210202",
+      term: "20261231",
     });
     const filled = `${record.slice(0, 119)}X${record.slice(120, 284)}A`;
     const [c] = parseSource("hcpcs", bytes(filled)).concepts;
