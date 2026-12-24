@@ -1772,9 +1772,11 @@ import {
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
+  registerM31VendorSwitchOffWorker,
   scheduleM31LateJoinWatchdogJob,
   scheduleM31PostDischargeGraceJob,
   scheduleM31SignatureReminderJob,
+  scheduleM31VendorSwitchOffJob,
   wireM31Tenancy,
 } from "./modules/31-portal/jobs/index";
 import { buildM31EncounterSignedTelehealthConsumer } from "./modules/31-portal/outbox-consumers/m8-encounter-signed-telehealth";
@@ -5187,6 +5189,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m32Events = createM32EventEmitter(bindCallerModule(txOutboxPublisher, "m32"));
   let m31Warn: (message: string, context: Record<string, string>) => void = (message, context) =>
     console.warn(message, context);
+  // The platform-global video switch: that row only, never a tenant's. The nil org id is just the RLS
+  // context the read needs. Shared by the per-call gate and the sweep that ends open visits.
+  const telehealthPlatformSwitchEnabled = async (): Promise<boolean> =>
+    dbHandle
+      ? (
+          await readPlatformGlobalFlag(
+            dbHandle.db,
+            "00000000-0000-0000-0000-000000000000",
+            TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+          )
+        ).enabled
+      : false;
+  let telehealthAdapter: ReturnType<typeof buildDailyTelehealthAdapter>;
   const m31Events = dbHandle
     ? createM31EventEmitter({
         db: dbHandle.db,
@@ -9967,6 +9982,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             },
             nowIso: () => new Date().toISOString(),
           });
+          telehealthAdapter = buildDailyTelehealthAdapter(process.env, {
+            platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+            log: (fields, message) => app.log.warn(fields, message),
+          });
           mountM31Routes(app, {
             signing: {
               store: buildPortalSignatureStore(dbHandle.db, m31Events ?? undefined),
@@ -10015,18 +10034,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 ),
               },
             },
-            telehealth: buildDailyTelehealthAdapter(process.env, {
-              // The platform-global row only, never a tenant's. The nil org id is just the RLS context that read needs.
-              platformSwitchEnabled: async () =>
-                (
-                  await readPlatformGlobalFlag(
-                    dbHandle.db,
-                    "00000000-0000-0000-0000-000000000000",
-                    TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
-                  )
-                ).enabled,
-              log: (fields, message) => app.log.warn(fields, message),
-            }),
+            telehealth: telehealthAdapter,
             provisioning: portalProvisioning,
             bereavementOptOut: {
               async optOut({ organizationId, userId, portalAccountId }) {
@@ -13227,6 +13235,37 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       app.addHook("onClose", async () => {
         await m31LateJoinWatchdogWorker.close();
       });
+      // While the platform video switch is off, end open video visits and recordings at the vendor.
+      const m31VendorSwitchOffWorker = registerM31VendorSwitchOffWorker({
+        connection: queueConnection,
+        db: dbHandle.db,
+        events: m31Events,
+        // Every status: a suspended or closed agency's room has to be closed too.
+        activeOrgs: buildActiveOrgEnumerator({
+          platformDb: platformDbHandle?.db,
+          auditBypass: m34PlatformBypassAuditor,
+          jobId: M31_PLATFORM_JOB_ID,
+          reason: "M31 video switch-off sweep fan-out (organization enumeration)",
+          statuses: ["created", "active", "suspended", "closed"],
+        }),
+        platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+        vendor: telehealthAdapter,
+        roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+          scheme: m31PortalSealScheme,
+        }),
+        warn: (message, context) => app.log.warn(context, message),
+      });
+      app.addHook("onClose", async () => {
+        await m31VendorSwitchOffWorker.close();
+      });
+      try {
+        const m31VendorSwitchOffQueue = await scheduleM31VendorSwitchOffJob(queueConnection);
+        app.addHook("onClose", async () => {
+          await m31VendorSwitchOffQueue.close();
+        });
+      } catch (err) {
+        app.log.error(err, "M31 video switch-off cron schedule registration failed");
+      }
       // ADR-0107 D7 - the daily reminder for signature requests still waiting; stamps the cadence and emits the event a push consumer follows.
       const m31SignatureReminderWorker = registerM31SignatureReminderWorker({
         connection: queueConnection,

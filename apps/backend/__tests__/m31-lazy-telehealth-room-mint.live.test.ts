@@ -12,6 +12,10 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readPlatformGlobalFlag } from "../src/bootstrap/feature-flag-store";
+import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
+import { createM31EventEmitter } from "../src/modules/31-portal/events";
+import { M31_OUTBOX_EVENTS } from "../src/modules/31-portal/events-by-m31";
+import { createVendorSwitchOffSweep } from "../src/modules/31-portal/jobs/telehealth-switch-off-sweep";
 import { createPortalRoomCipher } from "../src/modules/31-portal/portal-crypto";
 import { buildDrizzlePortalStore } from "../src/modules/31-portal/routes/store";
 import {
@@ -306,6 +310,127 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("switch off: ends every open room and recording once, per tenant, with audit and events", async () => {
+    await admin.query("DELETE FROM telehealth_visit");
+    const dek = async () => ({ version: "k1", key: KEY });
+    const cipher = createPortalRoomCipher({ dekForOrg: dek, dekForOrgVersion: dek });
+    const store = buildDrizzlePortalStore(handle.db);
+    const publisher = buildTxOutboxPublisher(buildBootOutboxCatalog([M31_OUTBOX_EVENTS]));
+    const events = createM31EventEmitter({
+      db: handle.db,
+      publisher: {
+        publish: (tx, input) => publisher.publish(tx, { ...input, callerModule: "m31" }),
+      },
+    });
+    const seed = async (org: string, room: string, set = "") => {
+      const id = crypto.randomUUID();
+      const v = visitFor(org);
+      await store.insertTelehealthVisitIfAbsent(org, "", {
+        id,
+        providerEntityId: pe[org] as string,
+        locationId: null,
+        m17VisitId: v.id,
+        patientId: v.patientId,
+        assignedMembershipId: v.assignedMembershipId,
+        vendor: "daily_co",
+        vendorRoomIdCipher: await cipher.encrypt(org, "vendor_room_id", room),
+        vendorRoomUrlCipher: "c2",
+        scheduledVisitSetting: "telephonic",
+      });
+      if (set) await admin.query(`UPDATE telehealth_visit SET ${set} WHERE id = $1`, [id]);
+      return id;
+    };
+    const live = await seed(
+      ORG_A,
+      "room-live",
+      "lifecycle_state='in_progress', visit_started_at=now(), recording_enabled=true, recording_requested=true, vendor_recording_id='rec-1'",
+    );
+    const waiting = await seed(ORG_B, "room-waiting");
+    const ended = await seed(
+      ORG_A,
+      "room-ended",
+      "lifecycle_state='ended_clean', end_reason='clean'",
+    );
+
+    const calls: string[] = [];
+    let vendorDown = false;
+    let switchState: "on" | "off" | "unreadable" = "on";
+    const deps = {
+      db: handle.db,
+      activeOrgs: {
+        listActiveOrgs: async () => [{ organizationId: ORG_A }, { organizationId: ORG_B }],
+      },
+      roomCipher: cipher,
+      events,
+      platformSwitchEnabled: async () => {
+        if (switchState === "unreadable") throw new Error("flag store down");
+        return switchState === "on";
+      },
+      vendor: {
+        endRoom: async (room: string) => {
+          if (vendorDown) throw new Error("vendor down");
+          calls.push(`end ${room}`);
+        },
+        stopRecording: async (room: string, recording: string) => {
+          calls.push(`stop ${room} ${recording}`);
+          return { recordingUrl: "", durationSec: 0 };
+        },
+      },
+    };
+    const sweep = createVendorSwitchOffSweep(deps);
+    const row = async (id: string) =>
+      (await admin.query("SELECT * FROM telehealth_visit WHERE id = $1", [id])).rows[0];
+
+    expect(await sweep()).toEqual({ ended: 0, failed: 0 });
+    expect(calls).toEqual([]);
+
+    // No bound vendor, then a vendor outage: nothing is recorded as closed.
+    switchState = "off";
+    await createVendorSwitchOffSweep({ ...deps, vendor: undefined })();
+    vendorDown = true;
+    expect(await sweep()).toEqual({ ended: 0, failed: 3 });
+    expect((await row(live)).lifecycle_state).toBe("in_progress");
+
+    vendorDown = false;
+    calls.length = 0;
+    expect(await sweep()).toEqual({ ended: 2, failed: 0 });
+    expect([...calls].sort()).toEqual([
+      "end room-ended",
+      "end room-live",
+      "end room-waiting",
+      "stop room-live rec-1",
+    ]);
+    expect(calls.indexOf("stop room-live rec-1")).toBeLessThan(calls.indexOf("end room-live"));
+    for (const id of [live, waiting]) {
+      expect(await row(id)).toMatchObject({
+        lifecycle_state: "ended_aborted",
+        end_reason: "other",
+        recording_enabled: false,
+        recording_requested: false,
+        vendor_recording_id: null,
+      });
+    }
+    expect((await row(ended)).lifecycle_state).toBe("ended_clean");
+
+    const audit = await admin.query(
+      "SELECT resource_id FROM audit_event WHERE event_type = 'telehealth_visit.update' AND correlation_id = 'telehealth-vendor-switch-off'",
+    );
+    expect(audit.rows.map((r) => r.resource_id).sort()).toEqual([live, waiting].sort());
+    const emitted = await admin.query(
+      "SELECT count(*)::int AS n FROM outbox_event WHERE event_type = 'm31.telehealth.visit_ended'",
+    );
+    expect(emitted.rows[0].n).toBe(2);
+
+    // Closed rooms are not deleted again; a failed flag read counts as off.
+    calls.length = 0;
+    switchState = "unreadable";
+    expect(await sweep()).toEqual({ ended: 0, failed: 0 });
+    expect(calls).toEqual([]);
+    await seed(ORG_A, "room-late");
+    expect(await sweep()).toEqual({ ended: 1, failed: 0 });
+    expect(calls).toEqual(["end room-late"]);
   });
 
   it("cross-tenant: org B cannot see or re-use org A's room (RLS as chartwarden_app)", async () => {

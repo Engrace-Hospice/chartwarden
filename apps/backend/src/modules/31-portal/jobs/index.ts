@@ -4,9 +4,11 @@ export {
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
+  registerM31VendorSwitchOffWorker,
   scheduleM31LateJoinWatchdogJob,
   scheduleM31PostDischargeGraceJob,
   scheduleM31SignatureReminderJob,
+  scheduleM31VendorSwitchOffJob,
 } from "./cron-workers";
 export {
   M31_LATE_JOIN_WINDOW_MS,
