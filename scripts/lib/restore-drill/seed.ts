@@ -28,9 +28,11 @@ import { createDbIdempotencyStore } from "../../../apps/backend/src/bootstrap/pl
 import { createM22BackedAttachmentStorage } from "../../../apps/backend/src/m36-attachment-storage";
 import {
   type ObjectStorePort,
+  createDrizzleDocumentEraseStore,
   createS3ObjectStore,
   createS3TenantStorageProvisioner,
   deriveTenantBucket,
+  eraseDocumentRecord,
 } from "../../../apps/backend/src/modules/22-documents";
 import { createDbAnnouncementService } from "../../../apps/backend/src/modules/36-messaging/announcement-service-db";
 import { createBuiltinScanner } from "../../../apps/backend/src/modules/36-messaging/attachments/attachment-scanners";
@@ -61,6 +63,8 @@ export interface World {
   readonly store: ObjectStorePort;
   seedBaseline(): Promise<void>;
   seedAfterBackup(): Promise<void>;
+  /** One document per org, destroyed by the real M22 eraser under the destruction credential (leaves a tombstone). */
+  eraseDocumentPerOrg(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -313,6 +317,43 @@ export async function createWorld(cfg: WorldConfig): Promise<World> {
     }
   }
 
+  /** A synthetic document for a synthetic patient, then the real eraser: objects destroyed, rows deleted, tombstone kept. */
+  async function eraseOneDocument(orgId: string): Promise<void> {
+    const patientId = randomUUID();
+    const objectKey = `documents/${patientId}/other/${randomUUID()}/erased.pdf`;
+    const bytes = pdfOfSize("erased", KB);
+    // Superuser with FKs off: the drill seeds no patient, and the eraser needs only the document and its version.
+    await admin.query("SET session_replication_role = replica");
+    try {
+      const documentId = (
+        await admin.query(
+          `INSERT INTO document (organization_id, patient_id, retention_class, source_kind, aggregate_type, title, created_by_membership_id)
+           VALUES ($1,$2,'clinical_record','user_upload','other','Synthetic doc',$3) RETURNING id`,
+          [orgId, patientId, randomUUID()],
+        )
+      ).rows[0].id as string;
+      await admin.query(
+        `INSERT INTO document_version (organization_id, document_id, version_number, object_key, mime_type, byte_size, sha256_hex, uploaded_by_kind)
+         VALUES ($1,$2,'1',$3,'application/pdf',$4,$5,'system_render')`,
+        [orgId, documentId, objectKey, bytes.length, sha256(bytes)],
+      );
+    } finally {
+      await admin.query("SET session_replication_role = DEFAULT");
+    }
+    await store.putObject({
+      bucket: deriveTenantBucket(orgId as never),
+      objectKey,
+      bytes,
+      mimeType: "application/pdf",
+    });
+    const { erased } = await eraseDocumentRecord(
+      orgId,
+      patientId,
+      createDrizzleDocumentEraseStore(destroyer.db, { objects: store }),
+    );
+    if (erased < 1) throw new Error("the eraser destroyed nothing");
+  }
+
   const [orgA, orgB] = orgs as [OrgFixture, OrgFixture];
 
   return {
@@ -346,6 +387,9 @@ export async function createWorld(cfg: WorldConfig): Promise<World> {
       await send(orgA, "post-backup A1");
       await send(orgA, "post-backup A2", [await upload(orgA, pdfOfSize("post-backup", 40 * KB))]);
       await send(orgB, "post-backup B1");
+    },
+    async eraseDocumentPerOrg() {
+      for (const org of orgs) await eraseOneDocument(org.orgId);
     },
     async close() {
       await app.close();
