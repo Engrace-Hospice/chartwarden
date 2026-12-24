@@ -168,7 +168,7 @@ describe.skipIf(!DB_URL)(
         ]),
       ).toMatchObject({ rowCount: 1 });
 
-      await credentials.replacePassword(provisioned.userId, replacementPassword);
+      await credentials.replacePassword(provisioned.userId, replacementPassword, async () => {});
       await expect(
         auth.api.signInUsername({ body: { username, password: temporaryPassword } }),
       ).rejects.toThrow();

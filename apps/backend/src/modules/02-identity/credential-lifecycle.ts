@@ -316,6 +316,28 @@ export function createUserProvisioningService(deps: {
     }
   };
 
+  // The flag is set from inside the password write, so a password refused by policy or by the breach
+  // check never leaves it behind (#1427).
+  const resetCredential = async (userId: string, temporaryPassword: string): Promise<number> => {
+    let version = 0;
+    try {
+      await deps.credentials.replacePassword(userId, temporaryPassword, async () => {
+        const next = await deps.lifecycle.requirePasswordChange(userId, "admin_reset");
+        if (next === null) throw new ChartWardenError("NOT_FOUND", "user not found", 404);
+        version = next;
+      });
+    } catch (error) {
+      // The adapter looks for a password account before the flag runs, so an unknown id lands here.
+      if (
+        credentialErrorCode(error) === "CREDENTIAL_ACCOUNT_NOT_FOUND" &&
+        !(await deps.lifecycle.state(userId))
+      )
+        throw new ChartWardenError("NOT_FOUND", "user not found", 404);
+      throw asPasswordPolicyError(error) ?? error;
+    }
+    return version;
+  };
+
   return {
     provision: (input) => provision(input),
     provisionSyntheticClinician: (input) => provision(input, true),
@@ -335,13 +357,7 @@ export function createUserProvisioningService(deps: {
         );
       if (eligibility === "inactive")
         throw new ChartWardenError("USER_INACTIVE", "inactive users cannot be reset", 409);
-      const version = await deps.lifecycle.requirePasswordChange(input.targetUserId, "admin_reset");
-      if (version === null) throw new ChartWardenError("NOT_FOUND", "user not found", 404);
-      try {
-        await deps.credentials.replacePassword(input.targetUserId, input.temporaryPassword);
-      } catch (error) {
-        throw asPasswordPolicyError(error) ?? error;
-      }
+      const version = await resetCredential(input.targetUserId, input.temporaryPassword);
       await audit(deps.audit, input.auditContext, {
         eventType: "m2.user.password_reset",
         resourceKind: "user",
@@ -354,13 +370,7 @@ export function createUserProvisioningService(deps: {
     },
 
     async resetPasswordGlobally(input) {
-      const version = await deps.lifecycle.requirePasswordChange(input.targetUserId, "admin_reset");
-      if (version === null) throw new ChartWardenError("NOT_FOUND", "user not found", 404);
-      try {
-        await deps.credentials.replacePassword(input.targetUserId, input.temporaryPassword);
-      } catch (error) {
-        throw asPasswordPolicyError(error) ?? error;
-      }
+      const version = await resetCredential(input.targetUserId, input.temporaryPassword);
       await audit(deps.audit, input.auditContext, {
         eventType: "m2.user.password_reset",
         resourceKind: "user",

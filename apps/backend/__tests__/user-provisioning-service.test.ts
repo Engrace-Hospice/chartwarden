@@ -37,7 +37,9 @@ function fixture(
   };
   const credentials = {
     provision: vi.fn(async () => ({ userId: USER })),
-    replacePassword: vi.fn(async () => undefined),
+    replacePassword: vi.fn(
+      async (_userId: string, _password: string, beforeWrite: () => Promise<void>) => beforeWrite(),
+    ),
     deleteProvisionedIdentity: vi.fn(async () => undefined),
     changeOwnPassword: vi.fn(async () => undefined),
   };
@@ -130,6 +132,58 @@ describe("direct user provisioning and credential lifecycle", () => {
       }),
     ).rejects.toMatchObject({ code: "SHARED_IDENTITY_RESET_RESTRICTED", statusCode: 403 });
     expect(f.credentials.replacePassword).not.toHaveBeenCalled();
+  });
+
+  describe.each(["resetPassword", "resetPasswordGlobally"] as const)("%s", (path) => {
+    const input = {
+      organizationId: ORG,
+      actorUserId: ACTOR,
+      targetUserId: USER,
+      temporaryPassword: "Temporary-Password-123!",
+      auditContext,
+    };
+
+    // The adapter refuses before `beforeWrite` (packages/auth credential-replace-order.test.ts).
+    it.each([
+      ["a rejected password", { code: "PASSWORD_COMPROMISED" }, "PASSWORD_COMPROMISED"],
+      ["an unreachable breach check", new Error("fetch failed"), undefined],
+    ])("leaves the credential state alone on %s", async (_name, error, code) => {
+      const f = fixture();
+      f.credentials.replacePassword.mockRejectedValueOnce(error);
+      const refused = f.service[path](input);
+      if (code) await expect(refused).rejects.toMatchObject({ code, statusCode: 422 });
+      else await expect(refused).rejects.toBe(error);
+      expect(f.lifecycle.requirePasswordChange).not.toHaveBeenCalled();
+      expect(f.auditRows).toHaveLength(0);
+    });
+
+    it("flags the user and audits the new credential version on success", async () => {
+      const f = fixture();
+      await expect(f.service[path](input)).resolves.toEqual({ sessionsRevoked: true });
+      expect(f.lifecycle.requirePasswordChange).toHaveBeenCalledWith(USER, "admin_reset");
+      expect(f.auditRows.at(-1)).toMatchObject({
+        eventType: "m2.user.password_reset",
+        after: { credentialVersion: 4 },
+      });
+    });
+
+    it("answers 404 for an unknown user id", async () => {
+      const f = fixture({ state: vi.fn(async () => null) });
+      f.credentials.replacePassword.mockRejectedValueOnce({ code: "CREDENTIAL_ACCOUNT_NOT_FOUND" });
+      await expect(f.service[path](input)).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        statusCode: 404,
+      });
+    });
+
+    it("answers 404 for a deactivated user before the password is written", async () => {
+      const f = fixture({ requirePasswordChange: vi.fn(async () => null) });
+      await expect(f.service[path](input)).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        statusCode: 404,
+      });
+      expect(f.auditRows).toHaveLength(0);
+    });
   });
 
   it("fails closed on a concurrent reset and revokes the limited session", async () => {
