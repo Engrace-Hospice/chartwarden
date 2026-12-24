@@ -1465,9 +1465,10 @@ leaks. The earlier full typecheck and all 57 architecture gates passed on this i
 candidate. These local results do not replace the missing final-head GitHub CI run or required
 human review. The full `bun run test` command was started but stopped after about nine minutes
 without a completion summary; the repository has 3,921 test/spec files, so this broad suite is
-recorded as incomplete, not passed. The working changes remain unpublished; the local source and
-evidence commit SHA is recorded after this review. Genuine vendor requests, healthcare requests,
-and genuine claim POSTs remain zero.
+recorded as incomplete, not passed. The current-source implementation and test changes are
+committed locally as `8e0d4af27`, based on integration candidate `14cf50ecaf7f9b31f73b1eb85b1c1e20c9ad8d44`.
+This evidence refresh is a separate documentation commit. Nothing has been pushed. Genuine vendor
+requests, healthcare requests, and genuine claim POSTs remain zero.
 
 GitHub state was refreshed on 2026-12-24. PR #1415 is open and Ready for Review at its older
 published head `cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, targets the intermediate UAT1E2 branch,
