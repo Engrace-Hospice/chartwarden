@@ -3567,12 +3567,13 @@ export function wireModuleErasers(
       : {},
   );
   registerEmarErasers(eraseDb ? { store: createDrizzleEmarEraseStore(eraseDb) } : {}); // M13 — `emar_record`
-  // M15-T06 — `discipline_plan_record` (per-PATIENT destruction-cert callback; scrubs the version
-  // `state_snapshot` + assessment `data` jsonb FIRST, deletes the discipline subtree, tombstones the plan
-  // roots for FK integrity; the workforce-scoped volunteer gate/ledger/hour rows survive, §8.5). The
-  // Drizzle store binds when a DB client is present; without one the slice's in-memory store stands.
+  // M15-T06 — `discipline_plan_record` (per-PATIENT destruction-cert callback; in one transaction scrubs the
+  // version `state_snapshot` + assessment `data` jsonb, deletes the discipline subtree and tombstones the plan
+  // roots for FK integrity; the workforce-scoped volunteer gate/ledger/hour rows survive, §8.5). Bound over
+  // `eraseDb` (migration 1632 grants the destruction role what it runs); without a DB client the slice's
+  // in-memory store stands.
   registerDisciplinePlanErasers(
-    deps.db ? { store: createDrizzleDisciplinePlanEraseStore(deps.db) } : {},
+    eraseDb ? { store: createDrizzleDisciplinePlanEraseStore(eraseDb) } : {},
   );
   // M16-T06 — `bereavement_record` (per-DECEDENT destruction-cert callback; shreds the contact channel
   // ciphers + the contact-log notes + the risk `risk_factors_jsonb` FIRST, deletes the survivor subtree,

@@ -1,7 +1,8 @@
 /**
- * M13 `emar_record` and M14 `idg_record` erasers — the Drizzle destruction path, logged in as the real
- * `chartwarden_destruction` role on real Postgres. The unit suite drives in-memory stores, which have no grants,
- * policies, triggers or CHECKs.
+ * M13 `emar_record`, M14 `idg_record` and M15 `discipline_plan_record` erasers — the Drizzle destruction path, logged
+ * in as the real `chartwarden_destruction` role on real Postgres. The unit suite drives in-memory stores, which have no
+ * grants, policies, triggers or CHECKs. Also the destruction role's row policies on `cahps_export_job` and
+ * `transfer_notice_record` (#1439), checked with direct statements under an organisation context.
  *
  * Each party (the target, another patient, the same patient id in another tenant) holds its own rows; what survives
  * is compared by primary key. Fixtures are inserted by the superuser with `session_replication_role = replica` (no
@@ -14,6 +15,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
+import { withOrgContext } from "@chartwarden/tenancy";
+import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -24,6 +27,10 @@ import {
   createDrizzleIdgEraseStore,
   eraseIdgRecord,
 } from "../src/modules/14-idg/erasers/idg-eraser";
+import {
+  createDrizzleDisciplinePlanEraseStore,
+  eraseDisciplinePlanRecord,
+} from "../src/modules/15-discipline-care-plans/erasers/discipline-plan-eraser";
 import {
   LIVE_APP_ROLE_PASSWORD,
   appRoleConnectionString,
@@ -50,7 +57,7 @@ type Row = Record<string, unknown>;
 /** table → ids of the rows seeded into it. */
 type Ids = Map<string, string[]>;
 
-describe.skipIf(!DB_URL)("M13 eMAR and M14 IDG erasers — LIVE Postgres, destruction role", () => {
+describe.skipIf(!DB_URL)("M13, M14 and M15 erasers — LIVE Postgres, destruction role", () => {
   let admin: Client;
   let destruction: ReturnType<typeof createDbClient>;
   let appPool: ReturnType<typeof createDbClient>;
@@ -379,6 +386,270 @@ describe.skipIf(!DB_URL)("M13 eMAR and M14 IDG erasers — LIVE Postgres, destru
       );
       expect(links).toEqual([{ acks: 0, decision: null, agenda: null }]);
       expect((await erase()).erased).toBe(0);
+    });
+  });
+
+  /** As the destruction login with `app.org_id` set to `org`: run one statement and return the ids it reports. */
+  const asDestruction = async (org: string, statement: ReturnType<typeof sql>): Promise<string[]> =>
+    withOrgContext(destruction.db, { organizationId: org, userId: "" }, async (tx) => {
+      const { rows } = await tx.execute<{ id: string }>(statement);
+      return rows.map((row) => row.id);
+    });
+  const idList = (ids: string[]) =>
+    sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+
+  describe("discipline_plan_record", () => {
+    const patient = randomUUID();
+    const otherPatient = randomUUID();
+    const SENTINEL = "[ERASED under M4 destruction certificate — 42 CFR retention satisfied]";
+    const PAYLOAD = JSON.stringify({ note: "synthetic" });
+
+    /** One plan root with one row in each of its eight child tables, including a signed version and an amendment. */
+    async function seedPlan(org: string, patientId: string) {
+      const base = { organization_id: org };
+      const plan = await insert("discipline_care_plan", {
+        ...base,
+        patient_id: patientId,
+        spiritual_care_declined: "synthetic decline",
+        spiritual_care_declined_at: OLD,
+      });
+      const child = { ...base, plan_id: plan, created_at: OLD };
+      const version = await insert("discipline_care_plan_version", {
+        ...child,
+        sequence: 1,
+        status: "signed",
+        state_snapshot: PAYLOAD,
+        required_signer_set: PAYLOAD,
+      });
+      const signed = {
+        ...child,
+        status: "signed",
+        data: PAYLOAD,
+        signed_at: OLD,
+        signed_by_membership_id: randomUUID(),
+      };
+      const original = await insert("discipline_assessment", signed);
+      const amendment = await insert("discipline_assessment", {
+        ...signed,
+        amends_assessment_id: original,
+        amendment_reason: "synthetic correction",
+      });
+      const ids: Ids = new Map([
+        ["discipline_care_plan_version", [version]],
+        [
+          "discipline_care_plan_signature",
+          [await insert("discipline_care_plan_signature", { ...base, version_id: version })],
+        ],
+        [
+          "discipline_plan_idg_decision_application",
+          [
+            await insert("discipline_plan_idg_decision_application", {
+              ...base,
+              patient_id: patientId,
+              plan_id: plan,
+              version_id: version,
+              status: "applied",
+              mutations_applied: 1,
+            }),
+          ],
+        ],
+        ["discipline_goal", [await insert("discipline_goal", child)]],
+        [
+          "discipline_intervention",
+          [await insert("discipline_intervention", { ...child, frequency_value: "1:visit:week" })],
+        ],
+        ["discipline_assessment", [original, amendment]],
+        [
+          "aide_supervisory_visit",
+          [
+            await insert("aide_supervisory_visit", {
+              ...child,
+              aide_performance_satisfactory: true,
+            }),
+          ],
+        ],
+        ["volunteer_assignment", [await insert("volunteer_assignment", child)]],
+      ]);
+      return { plan, original, amendment, ids };
+    }
+
+    type Plan = Awaited<ReturnType<typeof seedPlan>>;
+    const everything = (party: Plan): Ids =>
+      new Map([...party.ids, ["discipline_care_plan", [party.plan]]]);
+    /** Every column of every seeded row, as text: equal before and after means untouched. */
+    const contents = async (ids: Ids): Promise<Record<string, string[]>> => {
+      const out: Record<string, string[]> = {};
+      for (const [table, rowIds] of ids) {
+        const { rows } = await admin.query<{ row: string }>(
+          `SELECT to_jsonb(t)::text AS row FROM ${table} t WHERE id = ANY($1::uuid[]) ORDER BY id`,
+          [rowIds],
+        );
+        out[table] = rows.map((r) => r.row);
+      }
+      return out;
+    };
+
+    let target: Plan;
+    let others: Plan[];
+    let newVersion: string;
+    let newAmendment: string;
+    let workforce: Ids;
+
+    beforeAll(async () => {
+      await admin.query("SET session_replication_role = replica");
+      target = await seedPlan(ORG_A, patient);
+      // The same patient id under another tenant, and another patient of the same tenant.
+      others = [await seedPlan(ORG_A, otherPatient), await seedPlan(ORG_B, patient)];
+      // Newer than the boundary: kept by the delete, but their payloads are still scrubbed.
+      const later = { organization_id: ORG_A, plan_id: target.plan, created_at: NEW };
+      newVersion = await insert("discipline_care_plan_version", {
+        ...later,
+        sequence: 2,
+        status: "signed",
+        state_snapshot: PAYLOAD,
+        required_signer_set: PAYLOAD,
+      });
+      newAmendment = await insert("discipline_assessment", {
+        ...later,
+        status: "signed",
+        data: PAYLOAD,
+        signed_at: NEW,
+        signed_by_membership_id: randomUUID(),
+        amends_assessment_id: target.original,
+        amendment_reason: "synthetic correction",
+      });
+      const volunteer = { organization_id: ORG_A, volunteer_membership_id: randomUUID() };
+      const ledger = await insert("volunteer_hour_ledger", {
+        organization_id: ORG_A,
+        fiscal_year: 2026,
+      });
+      workforce = new Map([
+        ["volunteer_compliance_gate", [await insert("volunteer_compliance_gate", volunteer)]],
+        ["volunteer_hour_ledger", [ledger]],
+        [
+          "volunteer_hour_entry",
+          [await insert("volunteer_hour_entry", { ...volunteer, ledger_id: ledger })],
+        ],
+      ]);
+      await admin.query("SET session_replication_role = DEFAULT");
+    });
+
+    const erase = (db: ReturnType<typeof createDbClient>, org: string, patientId: string) =>
+      eraseDisciplinePlanRecord(org, patientId, createDrizzleDisciplinePlanEraseStore(db.db), {
+        retentionAsOf: BOUNDARY,
+      });
+
+    it("refuses on the app pool and leaves rows and payloads as they were", async () => {
+      const before = await contents(everything(target));
+      await expect(erase(appPool, ORG_A, patient)).rejects.toMatchObject({
+        cause: { message: expect.stringContaining("permission denied") },
+      });
+      expect(await contents(everything(target))).toEqual(before);
+    });
+
+    it("sees and deletes nothing under another organisation's context", async () => {
+      const before = await contents(everything(target));
+      expect((await erase(destruction, ORG_B, otherPatient)).erased).toBe(0);
+      for (const [table, rowIds] of everything(target)) {
+        const where = sql`FROM ${sql.identifier(table)} WHERE id IN (${idList(rowIds)})`;
+        expect(await asDestruction(ORG_A, sql`SELECT id ${where}`)).toHaveLength(rowIds.length);
+        expect(await asDestruction(ORG_B, sql`SELECT id ${where}`)).toEqual([]);
+        // The plan root is tombstoned, never deleted: the role holds no DELETE on it.
+        if (table !== "discipline_care_plan") {
+          expect(await asDestruction(ORG_B, sql`DELETE ${where} RETURNING id`)).toEqual([]);
+        }
+      }
+      expect(await contents(everything(target))).toEqual(before);
+    });
+
+    it("scrubs, destroys the subtree and tombstones the plan, leaving everyone else as they were", async () => {
+      const untouched = async () => ({
+        others: await Promise.all(others.map((party) => contents(everything(party)))),
+        workforce: await contents(workforce),
+      });
+      const before = await untouched();
+
+      const { scrubbed, counts } = await erase(destruction, ORG_A, patient);
+      expect(counts).toEqual({
+        goals: 1,
+        interventions: 1,
+        assessments: 2,
+        signatures: 1,
+        versions: 1,
+        supervisoryVisits: 1,
+        volunteerAssignments: 1,
+        plansTombstoned: 1,
+      });
+      expect(scrubbed).toBe(5);
+      expect(await surviving(target.ids)).toEqual(none(target.ids));
+      expect(await untouched()).toEqual(before);
+
+      const { rows } = await admin.query(
+        `SELECT p.spiritual_care_declined AS declined, p.spiritual_care_declined_at AS declined_at,
+                v.state_snapshot AS snapshot, v.required_signer_set AS signers,
+                a.data, a.amendment_reason AS reason
+           FROM discipline_care_plan p, discipline_care_plan_version v, discipline_assessment a
+          WHERE p.id = $1 AND v.id = $2 AND a.id = $3`,
+        [target.plan, newVersion, newAmendment],
+      );
+      expect(rows).toEqual([
+        {
+          declined: null,
+          declined_at: null,
+          snapshot: null,
+          signers: null,
+          data: {},
+          reason: SENTINEL,
+        },
+      ]);
+
+      const again = await erase(destruction, ORG_A, patient);
+      expect(again.erased).toBe(0);
+    });
+  });
+
+  describe("row policies for cahps_export_job and transfer_notice_record", () => {
+    async function seedPair(table: string, values: Row): Promise<[string, string]> {
+      await admin.query("SET session_replication_role = replica");
+      const own = await insert(table, { ...values, organization_id: ORG_A });
+      const foreign = await insert(table, { ...values, organization_id: ORG_B });
+      await admin.query("SET session_replication_role = DEFAULT");
+      return [own, foreign];
+    }
+
+    it("lets the destruction role read and delete its own organisation's CAHPS export job only", async () => {
+      const [own, foreign] = await seedPair("cahps_export_job", {});
+      const where = sql`FROM cahps_export_job WHERE id IN (${idList([own, foreign])})`;
+      expect(await asDestruction(ORG_A, sql`SELECT id ${where}`)).toEqual([own]);
+      expect(await asDestruction(ORG_A, sql`DELETE ${where} RETURNING id`)).toEqual([own]);
+      expect(await surviving(new Map([["cahps_export_job", [own, foreign]]]))).toEqual({
+        cahps_export_job: 1,
+      });
+      expect(await asDestruction(ORG_B, sql`SELECT id ${where}`)).toEqual([foreign]);
+    });
+
+    it("lets the destruction role read its own organisation's transfer notice only", async () => {
+      const [own, foreign] = await seedPair("transfer_notice_record", {
+        action: "original",
+        tob: "81C",
+      });
+      const where = sql`FROM transfer_notice_record WHERE id IN (${idList([own, foreign])})`;
+      expect(await asDestruction(ORG_A, sql`SELECT id ${where}`)).toEqual([own]);
+      expect(await asDestruction(ORG_B, sql`SELECT id ${where}`)).toEqual([foreign]);
+      const { rows } = await admin.query<{ roles: string; qual: string; check: string }>(
+        `SELECT roles::text, qual, with_check AS check FROM pg_policies
+          WHERE tablename = 'transfer_notice_record' AND policyname = 'transfer_notice_record_destruction'`,
+      );
+      expect(rows).toEqual([
+        {
+          roles: "{chartwarden_destruction}",
+          qual: expect.stringContaining("app.org_id"),
+          check: expect.stringContaining("app.org_id"),
+        },
+      ]);
     });
   });
 });
