@@ -15,11 +15,15 @@ Disable the platform flag `telehealth.vendor_media_platform_enabled`, or activat
 restart.
 
 - New rooms, participant tokens and recordings are refused on the next call.
-- Within about a minute, recordings are stopped, vendor rooms are deleted and open visits are recorded as
-  ended. A visit ended this way cannot resume on video after the switch is restored.
-- A failed read of the flag counts as off, for new calls and for open visits.
+- Ending open visits takes up to about a minute after the switch goes off: recordings are stopped, vendor
+  rooms are deleted and the visits are recorded as ended. A visit ended this way cannot resume on video
+  after the switch is restored.
+- An unreadable platform flag counts as off: new calls are refused and open visits are ended.
 - Participant tokens issued before the switch are not revoked and keep their one-hour lifetime; the room
-  they name is deleted.
+  they name is deleted. That deleting a room ejects its participants is taken from the vendor's
+  documentation and has not been tested against the vendor.
+- The admin halt-recording action stops the vendor recording first. If the vendor does not confirm, it
+  answers 503 and the visit stays marked as recording.
 - A room the vendor will not close is retried every minute; for a visit already recorded as ended, only
   for a day after it was opened or ended.
 - A recording stop the vendor does not confirm is not retried once the room is closed. The visit keeps its
