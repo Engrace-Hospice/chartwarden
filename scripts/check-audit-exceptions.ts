@@ -30,7 +30,15 @@ const ACCEPTED_ADVISORIES: ReadonlyArray<{
   readonly ghsaId: string;
   readonly reason: string;
   readonly until: string;
-}> = [];
+}> = [
+  {
+    ghsaId: "GHSA-r9w7-75q6-r884",
+    reason:
+      "Medium heap-exhaustion DoS in cron-parser <= 5.10.0. The vulnerable copy, cron-parser 4.9.0, is pinned by bullmq 5.81.6 and is reached only through job-scheduler registration. Every cron pattern passed to BullMQ is a constant in the repository; no environment, tenant or database value reaches it. Tenant-supplied cron expressions (scheduled reports) use the separate direct cron-parser 5.10.7, which is not affected. No bullmq 5.x release pins a fixed cron-parser. The upgrade needs the scheduler stage to boot in production first.",
+    until:
+      "Remove after the BullMQ 6 upgrade (issue #1269, stages 2-3); reassess no later than 2027-01-31.",
+  },
+];
 
 const result = spawnSync("bun", ["audit", "--json"], { encoding: "utf8" });
 // bun audit exits 1 when it finds ANY advisory — that is not itself a failure for this gate; only an
