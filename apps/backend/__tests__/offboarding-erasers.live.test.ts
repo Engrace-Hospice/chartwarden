@@ -234,7 +234,7 @@ describe.skipIf(!DB_URL)("M27 / M30 / M33 offboarding erasers — LIVE, destruct
 
     const first = await eraseTenantQuality(ORG_A, store);
 
-    const deleted = QUALITY_DELETED.filter((table) => table !== "cahps_export_job");
+    const deleted = QUALITY_DELETED;
     expect(first.tableCounts).toMatchObject(each(deleted, 1));
     expect(first.erased).toBe(deleted.length);
     expect(first.complianceClassRefused).toBe(QUALITY_KEPT.length);
@@ -244,9 +244,7 @@ describe.skipIf(!DB_URL)("M27 / M30 / M33 offboarding erasers — LIVE, destruct
     expect((await eraseTenantQuality(ORG_A, store)).erased).toBe(0);
   });
 
-  // KNOWN GAP: cahps_export_job (migration 0421) grants the destruction role DELETE but has no RLS policy for it, so
-  // the delete matches nothing and the sealed export files survive offboarding. Make this a plain `it` with the fix.
-  it.fails("quality: destroys the CAHPS export jobs too", async () => {
+  it("quality: destroys the CAHPS export jobs too", async () => {
     expect(await rows("cahps_export_job", ORG_A)).toEqual([]);
   });
 
