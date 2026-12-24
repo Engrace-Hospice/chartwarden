@@ -17,6 +17,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
+import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import {
   ResourceNotFoundError,
   SYSTEM_F2F_ACTOR,
@@ -206,8 +208,8 @@ describe.skipIf(!DB_URL)(
       );
       return { periodId: p.id, admissionId };
     }
-    const daysFromNow = (n: number) =>
-      new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    // Days from the ORG's today: the service refuses a future encounter by its local day, not UTC's.
+    const daysFromNow = (n: number) => addCalendarDays(orgToday(), n);
 
     it("F2F: schedule → complete (real date, in window) → attest (performer is the actor)", async () => {
       const { periodId, admissionId } = await pendingPeriodStartingSoon();
