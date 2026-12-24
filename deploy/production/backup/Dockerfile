@@ -32,7 +32,7 @@
 # back) or, for a Go stdlib CVE, the go-1.27 apk pin.
 ARG POSTGRES_IMAGE=ghcr.io/engrace-hospice/chartwarden-postgres:18-sha-2ea20d5c0bf340d3f93c1d6fcd715a3027354793@sha256:b325d5fd8f295ef1aaed77508f808fcbd573787ff0469de6126fdff4ae261636
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS pgbackrest-build
+FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS pgbackrest-build
 ARG PGBACKREST_REF=release/2.60.0
 ARG PGBACKREST_COMMIT=2e1c4f2ba727c45a0a23d4b326905088dc15b1a1
 ARG PG_VERSION=18.6-r7
@@ -44,14 +44,14 @@ RUN apk add --no-cache \
       python-3.13=3.13.18_git20261030-r0 py3.13-pyyaml=6.0.3-r8 \
       "postgresql-18-dev=${PG_VERSION}" "libpq-18=${PG_VERSION}" \
       openssl-4.0-dev=4.0.4-r0 lz4-dev=1.11.0-r0 zstd-dev=1.5.7-r13 bzip2-dev=1.0.8-r30 \
-      libxml2-dev=2.15.4-r2 zlib-dev=1.4-r0
+      libxml2-dev=2.15.4-r2 zlib-dev=1.4-r1
 RUN git clone -q --depth 1 --branch "$PGBACKREST_REF" https://github.com/pgbackrest/pgbackrest.git /src \
  && [ "$(git -C /src rev-parse HEAD)" = "$PGBACKREST_COMMIT" ] \
  && meson setup /build /src --buildtype=release \
  && ninja -C /build \
  && /build/src/pgbackrest version
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS mc-build
+FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS mc-build
 ARG MC_COMMIT=7394ce0dd2a80935aded936b09fa12cbb3cb8096
 ARG MC_RELEASE=RELEASE.2025-08-13T08-35-41Z
 # mc/go.mod and mc/go.sum replace upstream's: the whole module graph is committed and the build is -mod=readonly, so a
