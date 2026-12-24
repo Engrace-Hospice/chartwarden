@@ -39,6 +39,13 @@ const BOUNDARY = "2026-03-01T00:00:00.000Z";
 const OLD = "2026-01-15T12:00:00.000Z";
 const NEW = "2026-05-15T12:00:00.000Z";
 
+const SNAPSHOTS = [
+  "attendance_snapshot",
+  "decision_list_snapshot",
+  "action_item_list_snapshot",
+  "discipline_note_snapshot",
+];
+
 type Row = Record<string, unknown>;
 /** table → ids of the rows seeded into it. */
 type Ids = Map<string, string[]>;
@@ -297,17 +304,37 @@ describe.skipIf(!DB_URL)("M13 eMAR and M14 IDG erasers — LIVE Postgres, destru
     let targetNew: Ids;
     let others: Ids[];
     let minutes: string;
+    let otherTenantMinutes: string;
+    let ack: string;
+    let laterAction: string;
+    let laterDecision: string;
 
     beforeAll(async () => {
       await admin.query("SET session_replication_role = replica");
       targetOld = await seedIdg(ORG_A, patient, OLD);
       targetNew = await seedIdg(ORG_A, patient, NEW);
       others = [await seedIdg(ORG_A, randomUUID(), OLD), await seedIdg(ORG_B, patient, OLD)];
-      minutes = await insert("idg_minutes", {
+      const named = JSON.stringify([{ patientId: patient }]);
+      const snapshots = Object.fromEntries(SNAPSHOTS.map((column) => [column, named]));
+      const meetingOf = { idg_meeting_id: meeting, ...snapshots };
+      minutes = await insert("idg_minutes", { organization_id: ORG_A, ...meetingOf });
+      otherTenantMinutes = await insert("idg_minutes", { organization_id: ORG_B, ...meetingOf });
+      // Rows that survive the erase (newer than the boundary) but point at rows that do not.
+      const [oldDecision] = targetOld.get("idg_decision") ?? [];
+      const [oldAgenda] = targetOld.get("idg_agenda_item") ?? [];
+      const later = {
         organization_id: ORG_A,
         idg_meeting_id: meeting,
-        decision_list_snapshot: JSON.stringify([{ patientId: patient }]),
+        patient_id: patient,
+        created_at: NEW,
+      };
+      ack = await insert("idg_decision_application_ack", {
+        organization_id: ORG_A,
+        idg_decision_id: oldDecision,
+        target_module: "m15",
       });
+      laterAction = await insert("idg_action_item", { ...later, idg_decision_id: oldDecision });
+      laterDecision = await insert("idg_decision", { ...later, agenda_item_id: oldAgenda });
       await admin.query("SET session_replication_role = DEFAULT");
     });
 
@@ -330,12 +357,27 @@ describe.skipIf(!DB_URL)("M13 eMAR and M14 IDG erasers — LIVE Postgres, destru
       expect(await surviving(targetNew)).toEqual(seeded(targetNew));
       for (const other of others) expect(await surviving(other)).toEqual(seeded(other));
 
-      const { rows } = await admin.query<{ snapshot: string }>(
-        "SELECT decision_list_snapshot::text AS snapshot FROM idg_minutes WHERE id = $1",
-        [minutes],
+      const digest = createHash("sha256").update(patient).digest("hex");
+      const textOf = async (id: string): Promise<string[]> => {
+        const { rows } = await admin.query<Record<string, string>>(
+          `SELECT ${SNAPSHOTS.map((column) => `${column}::text AS ${column}`).join(",")} FROM idg_minutes WHERE id = $1`,
+          [id],
+        );
+        return SNAPSHOTS.map((column) => rows[0]?.[column] ?? "");
+      };
+      for (const snapshot of await textOf(minutes)) {
+        expect(snapshot).toContain(digest);
+        expect(snapshot).not.toContain(patient);
+      }
+      for (const snapshot of await textOf(otherTenantMinutes)) expect(snapshot).toContain(patient);
+
+      const { rows: links } = await admin.query(
+        `SELECT (SELECT count(*)::int FROM idg_decision_application_ack WHERE id = $1) AS acks,
+                (SELECT idg_decision_id FROM idg_action_item WHERE id = $2) AS decision,
+                (SELECT agenda_item_id FROM idg_decision WHERE id = $3) AS agenda`,
+        [ack, laterAction, laterDecision],
       );
-      expect(rows[0]?.snapshot).not.toContain(patient);
-      expect(rows[0]?.snapshot).toContain(createHash("sha256").update(patient).digest("hex"));
+      expect(links).toEqual([{ acks: 0, decision: null, agenda: null }]);
       expect((await erase()).erased).toBe(0);
     });
   });
