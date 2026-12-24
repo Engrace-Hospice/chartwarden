@@ -39,6 +39,12 @@ function env(doc: ComposeDoc, service: string): Readonly<Record<string, string>>
 
 /** compose's required-variable form, `${NAME:?set in .env.production}`. */
 const required = (name: string): string => `\${${name}:?set in .env.production}`;
+/** compose's optional-variable form, `${NAME:-fallback}`. */
+const defaulted = (name: string, fallback: string): string => `\${${name}:-${fallback}}`;
+const composeFallback = (value: string | undefined): string | undefined => {
+  if (value === undefined) return undefined;
+  return /^\$\{[A-Z0-9_]+:-(.*)\}$/.exec(value)?.[1] ?? value;
+};
 
 const APP_SERVICES = ["api", "worker", "tenant-buckets", "hl7-listener"] as const;
 const SEAWEEDFS_ENDPOINT = "http://seaweedfs:8333";
@@ -196,22 +202,51 @@ describe("deploy/production/compose.yml: canonical variables point to SeaweedFS"
 
 describe("local docker-compose.yml (RustFS) and CI use the OBJECT_STORE_* contract", () => {
   it.each(["migrate", "api", "worker"] as const)(
-    "%s reads RustFS through OBJECT_STORE_*",
+    "%s reads the configured RustFS identity through OBJECT_STORE_*",
     (service) => {
       const e = env(localCompose, service);
+      const isProvisioner = service === "migrate";
+      const credentialPrefix = isProvisioner ? "ROOT" : "APP";
       expect(e.OBJECT_STORE_ENDPOINT).toBe("http://rustfs:9000");
-      expect(e.OBJECT_STORE_ACCESS_KEY).toBe("chartwarden");
-      expect(e.OBJECT_STORE_SECRET_KEY).toBe("chartwarden-object-store-dev-secret");
+      expect(e.OBJECT_STORE_ACCESS_KEY).toBe(
+        defaulted(`CHARTWARDEN_OBJECT_STORE_${credentialPrefix}_ACCESS_KEY`, "chartwarden"),
+      );
+      expect(e.OBJECT_STORE_SECRET_KEY).toBe(
+        defaulted(
+          `CHARTWARDEN_OBJECT_STORE_${credentialPrefix}_SECRET_KEY`,
+          "chartwarden-object-store-dev-secret",
+        ),
+      );
       expect(e.OBJECT_STORE_REGION).toBe("us-east-1");
       // Built from this tree and the backend no longer reads MINIO_*: no alias is carried.
       expect(Object.keys(e).filter((k) => k.startsWith("MINIO_"))).toEqual([]);
     },
   );
 
-  it("the RustFS service credentials are the ones the app is given", () => {
+  it("RustFS uses root credentials while API and worker use app credentials", () => {
     const rustfs = env(localCompose, "rustfs");
-    expect(rustfs.RUSTFS_ACCESS_KEY).toBe(env(localCompose, "api").OBJECT_STORE_ACCESS_KEY);
-    expect(rustfs.RUSTFS_SECRET_KEY).toBe(env(localCompose, "api").OBJECT_STORE_SECRET_KEY);
+    const api = env(localCompose, "api");
+    const worker = env(localCompose, "worker");
+    expect(rustfs.RUSTFS_ACCESS_KEY).toBe(
+      defaulted("CHARTWARDEN_OBJECT_STORE_ROOT_ACCESS_KEY", "chartwarden"),
+    );
+    expect(rustfs.RUSTFS_SECRET_KEY).toBe(
+      defaulted("CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY", "chartwarden-object-store-dev-secret"),
+    );
+    expect(api.OBJECT_STORE_ACCESS_KEY).toBe(
+      defaulted("CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY", "chartwarden"),
+    );
+    expect(api.OBJECT_STORE_SECRET_KEY).toBe(
+      defaulted("CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY", "chartwarden-object-store-dev-secret"),
+    );
+    expect(worker.OBJECT_STORE_ACCESS_KEY).toBe(api.OBJECT_STORE_ACCESS_KEY);
+    expect(worker.OBJECT_STORE_SECRET_KEY).toBe(api.OBJECT_STORE_SECRET_KEY);
+    expect(composeFallback(rustfs.RUSTFS_ACCESS_KEY)).toBe(
+      composeFallback(api.OBJECT_STORE_ACCESS_KEY),
+    );
+    expect(composeFallback(rustfs.RUSTFS_SECRET_KEY)).toBe(
+      composeFallback(api.OBJECT_STORE_SECRET_KEY),
+    );
   });
 
   it("signs browser uploads with the host endpoint while internal consumers stay on Compose DNS", () => {
