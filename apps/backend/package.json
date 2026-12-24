@@ -22,7 +22,7 @@
     "@chartwarden/shared": "workspace:*",
     "@chartwarden/tenancy": "workspace:*",
     "@chartwarden/types": "workspace:*",
-    "bullmq": "^5.81.6",
+    "bullmq": "^6.8.0",
     "cron-parser": "^5.10.7",
     "fastify": "^5.12.8",
     "ioredis": "5.11.1",

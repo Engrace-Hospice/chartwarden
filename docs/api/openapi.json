@@ -351020,6 +351020,7 @@
                 "type": "object",
                 "properties": {
                   "cronExpression": {
+                    "maxLength": 128,
                     "pattern": "^[0-9*/,\\- ]+$",
                     "type": "string"
                   },

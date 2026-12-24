@@ -1,15 +1,10 @@
-// BullMQ recurring-job registration (#1269, stage 1 of the BullMQ 6 migration). BullMQ 6 removes the legacy
-// repeatable-job API (`queue.add(name, data, { repeat })`, `getRepeatableJobs`, `removeRepeatableByKey`); a Job
-// Scheduler (`upsertJobScheduler`) is its replacement and is already available on BullMQ 5. Every cron/interval
-// registration goes through `upsertRepeatingJob`, so the scheduler id, the idempotent upsert and the removal of the
-// legacy trigger an earlier deploy left in Redis are decided in one place.
+// BullMQ recurring-job registration. Job Schedulers (`upsertJobScheduler`) are the supported schedule model.
+// Legacy v5 repeatable metadata must be migrated and removed before any v6 process is deployed; see the BullMQ
+// migration runbook. This module intentionally has no v5-only Redis compatibility calls.
 import type { JobsOptions, Queue, RepeatOptions } from "bullmq";
 
 /** What the helper needs of a `Queue` (so a test can hand it a small fake). */
-export type SchedulerQueue = Pick<
-  Queue,
-  "name" | "upsertJobScheduler" | "getRepeatableJobs" | "removeRepeatableByKey"
->;
+export type SchedulerQueue = Pick<Queue, "name" | "upsertJobScheduler">;
 
 /** The options of the old `queue.add(name, data, { repeat, ...jobOptions })` call: `repeat` is the cadence, the rest
  * is the job template every tick copies. `delay` is refused by the type (a scheduler sets it). `jobId`, which the old
@@ -24,17 +19,14 @@ export const repeatingSchedulerId = (queueName: string, jobName: string): string
   `${queueName}.${jobName}`;
 
 /**
- * Register a recurring job: `upsertJobScheduler` under a fixed id, then drop any legacy repeatable under the same
- * job name.
+ * Register a recurring job with `upsertJobScheduler` under a fixed id.
  *
  * Why not `queue.add(..., { repeat })`: BullMQ keeps the first-registered delayed job and its options, so a changed
  * attempts/backoff on an already-registered key never takes effect, and removing the API in v6 would strand it. An
  * upsert under a fixed id is idempotent (a re-boot keeps the pending tick's time) and replaces the options on every boot.
  *
- * A legacy trigger beside the scheduler would run every tick twice, so each legacy trigger under the job name is
- * removed AFTER the upsert succeeded (a failed upsert leaves the legacy trigger, never zero schedules). During a
- * rolling deploy an old replica that still registers the legacy trigger can re-create it until a new replica next
- * boots: a transient double tick, which these idempotent sweeps absorb. A queue carries ONE schedule per job name.
+ * The one-time v5-to-v6 rollout must remove legacy repeatable metadata before v6 starts. Runtime registration here
+ * never reads or mutates that removed format. A queue carries one scheduler per stable scheduler id.
  *
  * Differences from the legacy `add` that are accepted, not hidden:
  *  - an upsert recomputes a cron's next slot from now, so a tick already overdue at boot (the backend was down across
@@ -52,20 +44,4 @@ export async function upsertRepeatingJob(
 ): Promise<void> {
   const schedulerId = jobId ?? repeatingSchedulerId(queue.name, name);
   await queue.upsertJobScheduler(schedulerId, repeat, { name, data, opts: template });
-  await removeLegacyRepeatables(queue, name, schedulerId);
-}
-
-// ponytail: the legacy-trigger cleanup is the only user of the APIs BullMQ 6 removes; delete it (and the two Pick keys
-// above) in the BullMQ 6 bump, once every environment has booted this release.
-async function removeLegacyRepeatables(
-  queue: SchedulerQueue,
-  name: string,
-  schedulerId: string,
-): Promise<void> {
-  // BullMQ lists schedulers beside legacy repeatables, so the scheduler's own key is excluded.
-  for (const entry of await queue.getRepeatableJobs()) {
-    if (entry.name === name && entry.key !== schedulerId) {
-      await queue.removeRepeatableByKey(entry.key);
-    }
-  }
 }
