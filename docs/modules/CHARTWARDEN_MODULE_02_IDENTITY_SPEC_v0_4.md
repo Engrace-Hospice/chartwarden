@@ -28,8 +28,8 @@
 >   `withTenantContext` spellings are removed).
 > - **M02-F10 (Phase-5, ADR-0020) — HIBP catalogued.** HaveIBeenPwned is now in the Integration
 >   Catalog (inventory row 32). It carries **no PHI** (k-anonymity SHA-1 prefixes), so **no BAA is
->   required**; it is wrapped in an adapter with a circuit breaker + `DegradedError` (on HIBP down,
->   accept the password and flag for async re-check).
+>   required**; Better Auth's `haveIBeenPwned` plugin (`packages/auth`) calls it and fails closed (on
+>   HIBP down, sign-up and password change are refused).
 
 ## Changelog
 
@@ -52,7 +52,7 @@
 | M02-F07 | MAJOR | **Organization status machine contracted now** (active/suspended/closed); session issuance + `select-organization` gated on org status; `m2.organization.activated/suspended/closed` events contracted (forward note → §8.1.1). |
 | M02-F08 | MAJOR | Mobile **offline ticket** specified: short-lived signed ticket cryptographically bound to the session, revocation behavior, sync-requires-online (SD-047). |
 | M02-F09 | MAJOR | STRIDE threat model (account takeover, session theft, invitation-token abuse, org-binding spoofing) added (SEC-007) — see §14. |
-| M02-F10 | MAJOR | HIBP added to the INT inventory (INT-002); wrapped in an adapter with circuit-breaker + `DegradedError`; degraded behavior defined (accept + async re-check). |
+| M02-F10 | MAJOR | HIBP added to the INT inventory (INT-002); called through Better Auth's `haveIBeenPwned` plugin; degraded behavior defined (fail closed: the credential write is refused). |
 | M02-F11 | MINOR | RLS variable normalized to **`app.org_id`**; `withTenantContext` → `withOrgContext` (global rename). |
 | M02-F12 | MINOR | Invented `security` retention class remapped to `compliance` (§24). |
 | M02-F13 | MINOR | Five BullMQ queues declare priority/retry/backoff/concurrency/DLQ + idempotent consumers (§15.1); `Idempotency-Key` semantics stated (§15.2); error envelope conformed (§15.3); `select-organization` route path reconciled with SD §1.3.1 — see §15. |
@@ -1203,7 +1203,6 @@ This lets the client UX preemptively trigger a step-up modal when the user click
 |---|---|---|
 | `auth.send_invitation` | invite created | **emit `m2.invitation.created` outbox event** with the rendered intent; the registered transactional sender delivers (M02-F02 — M2 imports no `postmark`) |
 | `auth.send_magic_link` | collaborator/auditor/funeral invite | **emit `m2.magic_link.requested` outbox event** (channel = email/sms); the registered sender delivers via the M36 adapter (M02-F02 — M2 imports no `postmark`/`twilio`) |
-| `auth.breach_check` | password set/change | async HIBP k-anonymity lookup via a **registered adapter** with circuit-breaker + `DegradedError`; on HIBP down, accept the password and flag for async re-check (M02-F10 — HIBP added to the INT inventory, INT-002) |
 | `session.reap_expired` | scheduled (cron) | purge expired sessions via M1's `SessionRepository` (DB + Valkey); idempotent consumer (DR-022) |
 | `auth.offboard_user` | user deactivated | revoke memberships, terminate sessions, disable credentials (via M1 repositories) |
 
@@ -1214,7 +1213,7 @@ This lets the client UX preemptively trigger a step-up modal when the user click
 > foundation transactional-sender** (M1-owned, registered in `VENDOR_ADAPTERS` so it may import the
 > SDK) delivers auth mail/SMS until M36 supersedes it — that adapter-registry addition is the one
 > architecture decision this entails (recorded for the cross-module pass). 2FA SMS codes (D2) flow
-> the same way. All five queues declare `attempts`/backoff/concurrency/DLQ + idempotent consumers
+> the same way. All four queues declare `attempts`/backoff/concurrency/DLQ + idempotent consumers
 > (M02-F13).
 
 ### 4.7 Cross-Module Contracts
@@ -1702,7 +1701,7 @@ M2 owns the authentication surface — the highest-value attack target in the pl
 | **Repudiation** | **Auth-event repudiation** — user denies a login, step-up, or membership action | All auth events emitted to M4's immutable audit log via M1's audit helper (§8.1); step-up events at `compliance` retention; payloads include `ipAddress`, `userAgent`, `factor`, `sessionId`, `membershipId` (D11); tokens and secrets never serialized | §8.1 event catalog: every action in the table has a matching integration test asserting the audit row |
 | **Information Disclosure** | **Cross-tenant data read** — a session in Org A reads Org B rows via a crafted query or missing RLS | RLS enforced on all M2-owned tables; `organization_invitation` and `tenant_step_up_policy_override` are org-scoped via `withOrgContext()` / `wardenx_enable_rls()`; `two_factor` and `passkey` are user-scoped (cross-org by design but user-isolated); the `listMembershipsForUser` path returns only `(orgId, name, status)` — no PHI (§3.8) | §9.3: full RLS isolation suite — Org A invitation invisible under Org B context; `listMembershipsForUser` returns no PHI columns |
 | **Information Disclosure** | **Account enumeration** — attacker probes whether an email is registered via login/forgot-password response timing or body differences | `POST /api/auth/forgot-password` always returns 200 regardless of whether the email exists (§4.1 note); login failure returns a generic message; lockout message is identical for locked vs. non-existent accounts | §9.2: forgot-password always 200 regardless of email existence; login failure messages are identical |
-| **Denial of Service** | **Brute-force / credential stuffing** — volumetric attack against `/sign-in/email` or `/forgot-password` exhausting Valkey counters or DB connections | Per-account + per-IP counters in Valkey with TTL; invisible Turnstile CAPTCHA after 3 failures; 15-min account lockout; rate-limiting via M1 middleware (SEC-033 / M02-F06); breached-password async check uses circuit-breaker + `DegradedError` (HIBP adapter) so HIBP unavailability does not block login | §9.2: lockout counter atomicity; §9.6: 1,000 concurrent session lookup within latency targets; HIBP circuit-breaker unit test |
+| **Denial of Service** | **Brute-force / credential stuffing** — volumetric attack against `/sign-in/email` or `/forgot-password` exhausting Valkey counters or DB connections | Per-account + per-IP counters in Valkey with TTL; invisible Turnstile CAPTCHA after 3 failures; 15-min account lockout; rate-limiting via M1 middleware (SEC-033 / M02-F06); breach check runs only on credential writes, never on sign-in, so HIBP unavailability does not block login | §9.2: lockout counter atomicity; §9.6: 1,000 concurrent session lookup within latency targets |
 | **Denial of Service** | **Magic-link / invitation token flooding** — attacker floods invitation-create endpoint to exhaust the `org_invitation_pending_unique` index | `member.invite` permission required (org_admin only, §6); `org_invitation_pending_unique` index limits one pending invite per `(org, email)`; M1 idempotency middleware deduplicates retries (`Idempotency-Key`) | §9.2: second invite to same email returns `409 PENDING_INVITE_EXISTS`; idempotency key deduplication integration test |
 | **Elevation of Privilege** | **Step-up freshness bypass** — attacker reuses a stale `lastStepUpAt` to pass `step_up_recent` without re-challenging | `step_up_recent` predicate is evaluated by Module 3 at the time of the privileged request using the live session row value; freshness window is `min(platformDefault, tenantOverride)` (§4.3.2); a session that has not stepped up within the window is denied regardless of `lastStepUpAt` | W-M2-09: stale session → 403 → step-up → retry succeeds; W-M2-10: tenant-tightened window honored |
 | **Elevation of Privilege** | **Auditor session privilege expansion** — auditor attempts writes or cross-patient reads beyond read-only scope | Auditor `session_class='auditor'` carries no `scope.patientId`; Module 3's write-permission predicates refuse the `auditor` class; `no concurrent sessions` constraint enforced at issuance; engagement window bounds checked (§2.2.4) | §9.5: auditor Playwright suite — read-only enforced, concurrent session blocked, post-window session rejected |
@@ -1727,13 +1726,12 @@ M2 owns the authentication surface — the highest-value attack target in the pl
 
 ### 15.1 BullMQ Queue Parameters
 
-All five M2 queues inherit the at-least-once / idempotent-consumer contract from the M1 outbox dispatcher (ARCH-263 / DR-022). The `attempts` column below counts total delivery tries (initial + retries). Every queue routes exhausted jobs to a dedicated DLQ rather than silently dropping them (SD-059 / OPS-035); **an operator must document findings before clearing any DLQ entry** (OPS-035 document-before-clear policy).
+All four M2 queues inherit the at-least-once / idempotent-consumer contract from the M1 outbox dispatcher (ARCH-263 / DR-022). The `attempts` column below counts total delivery tries (initial + retries). Every queue routes exhausted jobs to a dedicated DLQ rather than silently dropping them (SD-059 / OPS-035); **an operator must document findings before clearing any DLQ entry** (OPS-035 document-before-clear policy).
 
 | Queue | Priority | attempts | backoff | concurrency | DLQ / on-exhaustion | Idempotent consumer key |
 |---|---|---|---|---|---|---|
 | `auth.send_invitation` | normal (5) | 5 | exponential, base 10s, cap 5 min | 4 | → `auth.send_invitation.dlq`; emit `m2.invitation.delivery_failed` outbox event; alert ops | `(organizationInvitationId)` — skip if `status ≠ 'pending'` |
 | `auth.send_magic_link` | high (8) | 5 | exponential, base 10s, cap 5 min | 4 | → `auth.send_magic_link.dlq`; emit `m2.magic_link.delivery_failed` outbox event; alert ops | `(sessionToken hash)` — skip if token already consumed or expired |
-| `auth.breach_check` | low (2) | 3 | fixed 30s | 8 | → `auth.breach_check.dlq`; mark password for async re-check flag; circuit-breaker trip if HIBP unavailable (M02-F10 / INT-002 `DegradedError`) | `(accountId, passwordHash prefix)` — deduplicated; safe to re-run |
 | `session.reap_expired` | low (2) | 3 | fixed 60s | 1 | → `session.reap_expired.dlq`; next cron run covers missed windows (reentrant, no data loss) | no natural key needed — DELETE WHERE expires_at < now() is idempotent |
 | `auth.offboard_user` | high (8) | 5 | exponential, base 5s, cap 2 min | 2 | → `auth.offboard_user.dlq`; alert ops immediately — a stuck offboard is a security event; page on-call | `(userId, offboardEventId)` — skip if `user.status = 'deactivated'` already |
 
@@ -1859,9 +1857,9 @@ M2's hot path (session validation) reads from the DB. During a replica failover 
 
 #### 16.2.3 HIBP integration degraded (DR-010 / INT-002)
 
-Per M02-F10 and the Integration Catalog (INT-002), the HIBP adapter has a circuit breaker. When HIBP is unavailable:
-- The `auth.breach_check` BullMQ job catches the `DegradedError`, **accepts the password**, and flags the account for async re-check when HIBP recovers.
-- This is the explicit DR-010 application: HIBP unavailability must never block documentation (i.e., a clinician setting a new password must not be blocked).
+The breach check is Better Auth's `haveIBeenPwned` plugin (`packages/auth`), run inside the credential write. When HIBP cannot be reached or answers with an error, the check **fails closed**:
+- The write is refused until the check succeeds, on every covered path: `/sign-up/email`, `/change-password`, `/reset-password`, `/email-otp/reset-password`, `/phone-number/reset-password`, `/admin/create-user`, `/admin/set-user-password`, and the internal credential provisioning and password replacement writers.
+- Sign-in with an existing password and already-issued sessions make no breach lookup and are unaffected.
 
 ### 16.3 All-Locations Membership Flag (ARCH-013)
 
