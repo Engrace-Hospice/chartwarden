@@ -288,7 +288,7 @@ stateDiagram-v2
 | Rule | Type | Detail |
 |---|---|---|
 | Email format & normalization | sync | RFC-5322-lite; lowercased; trimmed; unique (M1 `user_email_idx`) |
-| Password policy | sync + async | ≥12 chars; not in top-10,000 common list (sync); not in breach corpus via HaveIBeenPwned k-anonymity (async) — Security Hardening §5.1.3 |
+| Password policy | sync | ≥12 chars; not in top-10,000 common list; not in breach corpus via HaveIBeenPwned k-anonymity (fails closed) — Security Hardening §5.1.3 |
 | No password expiration | policy | Per NIST 800-63B; rotation only on suspicion of compromise |
 | MFA required | policy | TOTP required for all clinical/admin roles; passkey required for `platform_ops`, `org_admin` (Security Hardening §5.1.2) — enforced at first sign-in setup |
 | One active membership per (user, org) | sync (DB) | M1 partial unique index |
@@ -1422,7 +1422,7 @@ Delivered in `apps/web` (admin + clinical web) and `apps/admin`; portal auth sur
 | Session token replay with altered `active_organization_id` | rejected — org binding is server-side only (Security Hardening §3 Layer 3) |
 | Concurrent invitation accept (double click) | atomic token consumption; second attempt → `LINK_ALREADY_USED` |
 | Password reset mid-session | all sessions terminated; re-login required |
-| Breached password submitted | rejected at set-time with guidance; existing breached password flagged for change at next login |
+| Breached password submitted | rejected at set-time with guidance |
 | Magic-link forwarded to a third party | still one-time + verification-gated; useless after first consumption; audited IP/device |
 | User deactivated while logged in elsewhere | sessions reaped within the revocation propagation window; `session.revoked` pushed |
 | 3 consecutive failed step-ups in 60s | session forcibly terminated (`m2.session.terminated_step_up_lockout`); 423 returned; user must re-login |
@@ -1587,7 +1587,7 @@ m2_session_step_up_age_seconds              histogram, labels: factor
 | # | Task | Size | Depends on |
 |---|---|---|---|
 | 1 | `packages/auth` Better Auth instance + org/2FA/passkey/magic-link/admin plugins wired | M | M1 auth skeleton |
-| 2 | Password policy module (length, common-list, HIBP k-anonymity worker) | M | 1 |
+| 2 | Password policy module (length, common-list, HIBP k-anonymity check) | M | 1 |
 | 3 | Schema: `two_factor`, `passkey`, `organization_invitation` + session additionalFields + migration `0002` | M | M1 db |
 | 4 | RLS policies for new tables + `listMembershipsForUser` purpose-scoped query | S | 3 |
 | 5 | Session subsystem: 4 classes, timeout constants, screen-lock, revoke, reap job | L | 1,3 |
@@ -1620,7 +1620,7 @@ All open questions decided. Decisions are wired to single constants/interfaces, 
 | D2 | **SMS 2FA is accessibility-only fallback**; TOTP/passkey preferred. SMS payloads carry only the code — never name or patient info — so the code is not PHI; Twilio BAA covers the conduit regardless. | Keeps an accessible factor for field staff without creating a PHI channel. | **Decided** |
 | D3 | **Membership→role assignment is Module 3.** M2 carries `proposedRoleKeys` (typed against M3's `RoleKey` union — compile-time, see SEAMS.md) and creates the membership; M3 attaches roles on accept. | Clean M2/M3 boundary; a bad role key on an invite is a compile error. | **Decided** |
 | D4 | **Auditor seam: M3 owns the engagement + invite endpoint; M2 exposes a boot-validated `AuditorSessionMinter`** (§4.7) that M3 calls. M2 still mints collaborator/funeral magic-links directly (no engagement entity). | M2 owns session mechanics; M3 owns scope/window. Boot validation means an engagement that can't mint fails at startup. | **Decided** (seam built — SEAMS.md) |
-| D5 | **Breached-password check via HIBP k-anonymity API** (only a SHA-1 prefix leaves the perimeter, never the password). Async at set/change; existing breached passwords flagged for change at next login. | Strong default with no full-password egress; self-host revisited only if rate/availability bites. | **Decided** |
+| D5 | **Breached-password check via HIBP k-anonymity API** (only a SHA-1 prefix leaves the perimeter, never the password). Checked at set/change; fails closed when HIBP cannot be reached. | Strong default with no full-password egress; self-host revisited only if rate/availability bites. | **Decided** |
 | D6 | **OIDC/SSO deferred** to first enterprise tenant. `account.provider_id` stays open; no provider implemented in v1. | Matches architecture §7; avoids speculative complexity. | **Decided** |
 | D7 | **Concurrent `staff` sessions: unlimited but listable + revocable** from security settings ("sign out everywhere"). | Matches clinician reality (multiple devices); Security Hardening §5.1.4; revisit only if abused. | **Decided** |
 | D8 | **`lastStepUpAt` is a `timestamptz NULL` column on the session table; `lastStepUpFactor` is a nullable enum `step_up_factor = 'webauthn' \| 'totp' \| 'sms'`. Both are NULL on session creation when no MFA was performed (rare — most session classes require MFA at login per the MFA matrix, but external_collaborator / funeral_home sessions may not). They are populated together (one-shot update) at the end of (a) a successful login with MFA, (b) a successful POST /api/v1/sessions/step-up. The fields are NEVER updated independently. The fields are NEVER manually editable — only the M2 service layer writes them. The fields are exposed read-only via `GET /api/v1/me/session` for client UIs to drive step-up modals (the client checks `now - lastStepUpAt` and proactively triggers step-up when the gated action is about to fire).** | The paired-write invariant prevents inconsistent state (e.g., factor=webauthn but timestamp=null). The null-on-creation-without-MFA case is intentional — external collaborators and funeral-home sessions don't pass MFA at issuance; they cannot perform privileged actions and so `step_up_recent` will always deny them. Exposing read-only via /me/session lets the client UX preempt the 403 → step-up → retry round-trip when latency matters. | **Decided** |
@@ -1692,7 +1692,7 @@ M2 owns the authentication surface — the highest-value attack target in the pl
 
 | STRIDE | Threat | M2 controls | Test assertions |
 |---|---|---|---|
-| **Spoofing** | **Account takeover** — attacker authenticates as a legitimate user by password brute-force, credential stuffing (leaked-credential replay), or phishing a password-reset link | Argon2id hash (Security Hardening §4); HIBP k-anonymity breach check at set/change (§2.3); invisible Turnstile CAPTCHA after 3 failures; account lockout after 5 failures / 10 min (§2.4); 15-min reset-link TTL + TOTP gate at click + out-of-band verification for `platform_ops`/`org_admin` (M02-F06 / M02-F18 / SEC-031 / SEC-033) | §9.1: lockout counter resets on success; §9.2: 5 failed logins → locked; HIBP adapter unit tests (circuit-breaker + `DegradedError`); reset-link TTL and TOTP-gate tests |
+| **Spoofing** | **Account takeover** — attacker authenticates as a legitimate user by password brute-force, credential stuffing (leaked-credential replay), or phishing a password-reset link | Argon2id hash (Security Hardening §4); HIBP k-anonymity breach check at set/change (§2.3); invisible Turnstile CAPTCHA after 3 failures; account lockout after 5 failures / 10 min (§2.4); 15-min reset-link TTL + TOTP gate at click + out-of-band verification for `platform_ops`/`org_admin` (M02-F06 / M02-F18 / SEC-031 / SEC-033) | §9.1: lockout counter resets on success; §9.2: 5 failed logins → locked; breach-check fail-closed test (sign-up refused when the request fails); reset-link TTL and TOTP-gate tests |
 | **Spoofing** | **Org-binding spoofing** — a client-supplied `active_organization_id` overrides the server-side binding to jump tenants within a session | `active_organization_id` is set **server-side only** (`POST /api/v1/auth/select-organization`); subsequent calls are **read-only** from the session row; a second bind attempt returns `409 ORG_ALREADY_BOUND` (§4.2); org-binding is scoped by RLS on every query via `withOrgContext()` (M02-F03 / ARCH-013 `all_locations` is a membership flag, not a client-settable claim) | §9.3: forged client-side `organizationId` in headers cannot override server session binding; §9.2: second `select-organization` call → 409 |
 | **Spoofing** | **MFA bypass** — attacker skips the 2FA challenge by replaying a post-MFA session cookie or forging `lastStepUpAt` | `lastStepUpAt`/`lastStepUpFactor` are server-side-only session fields (never client-writable); the paired-write CHECK constraint prevents an inconsistent state (D8); SMS is refused as a step-up factor at schema validation + route logic + Valkey challenge gate (§4.4 / D9 / W-M2-11); login MFA is enforced by Better Auth before session issuance | §9.1: paired-write CHECK unit test; W-M2-11 SMS-refused at all layers; §9.2: passkey + TOTP full-ceremony integration tests |
 | **Tampering** | **Session token tampering** — attacker modifies a session cookie to escalate `session_class` or forge `active_organization_id` | Session tokens are Better Auth-signed opaque references; session row fields are DB-authoritative and never derived from the token payload; `session_class` is set at issuance and immutable; `scope` CHECK constraint validates correct `patientId` presence per class (§3.9) | §9.3: session bound to Org A cannot read Org B rows; `session_scope_chk` DB constraint enforced at INSERT |
@@ -1860,6 +1860,8 @@ M2's hot path (session validation) reads from the DB. During a replica failover 
 The breach check is Better Auth's `haveIBeenPwned` plugin (`packages/auth`), run inside the credential write. When HIBP cannot be reached or answers with an error, the check **fails closed**:
 - The write is refused until the check succeeds, on every covered path: `/sign-up/email`, `/change-password`, `/reset-password`, `/email-otp/reset-password`, `/phone-number/reset-password`, `/admin/create-user`, `/admin/set-user-password`, and the internal credential provisioning and password replacement writers.
 - Sign-in with an existing password and already-issued sessions make no breach lookup and are unaffected.
+
+While the breach check cannot be completed, no operator or administrator path sets or resets a password either: the admin reset and the credential provisioning writers pass the same check, and there is no separate break-glass credential write.
 
 ### 16.3 All-Locations Membership Flag (ARCH-013)
 
