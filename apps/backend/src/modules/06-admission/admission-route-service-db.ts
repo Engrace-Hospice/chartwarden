@@ -873,7 +873,11 @@ export function createDbAdmissionRouteService(
           })
           .from(EP)
           .where(and(eq(EP.admissionId, ctx.admissionId), ne(EP.status, "completed")));
-        const endedAt = isoDay(now());
+        // Organization-local, like `effective_at` at activation: a period cannot end before it starts.
+        const endedAt = localDateInTimeZone(
+          now(),
+          await organizationTimezone(tx, ctx.organizationId),
+        );
         for (const row of openPeriods) {
           // GAP-025: the shared helper completes the period AND publishes `m6.election.period_ended`
           // (the transition's own `outbox` effect used to be discarded here, so M23's revalidate
