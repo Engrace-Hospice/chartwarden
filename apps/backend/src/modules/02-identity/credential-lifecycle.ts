@@ -26,6 +26,12 @@ export interface CredentialLifecycleStore {
     version: number;
   } | null>;
   requirePasswordChange(userId: string, reason: CredentialStateReason): Promise<number | null>;
+  /** Puts back what `requirePasswordChange` replaced, only while `flaggedVersion` is still current. */
+  restoreCredentialState(
+    userId: string,
+    previous: { state: CredentialState; reason: string | null; version: number },
+    flaggedVersion: number,
+  ): Promise<void>;
   completePasswordChange(userId: string, expectedVersion: number): Promise<boolean>;
   tenantResetEligibility(
     userId: string,
@@ -108,6 +114,18 @@ function asPasswordPolicyError(error: unknown): ChartWardenError | null {
 }
 
 /**
+ * True only for refusals raised before the new hash is stored. Any other failure (a dropped connection,
+ * session revocation after the write) may leave the new password in place, so the flag must stay.
+ */
+function refusedBeforeWrite(error: unknown): boolean {
+  if (asPasswordPolicyError(error)) return true;
+  if (credentialErrorCode(error) === "CREDENTIAL_ACCOUNT_NOT_FOUND") return true;
+  // Better Auth's breach check reports both an error response and an unreachable service this way.
+  const message = (error as { message?: unknown } | null)?.message;
+  return typeof message === "string" && message.startsWith("Failed to check password");
+}
+
+/**
  * `validateLocations` is M1's published site read, injected by the composition root: M2 does not read M1's
  * `location` / `provider_entity` tables (scripts/check-table-ownership.ts).
  */
@@ -153,6 +171,24 @@ export function createDbCredentialLifecycleStore(
         .where(and(eq(schema.users.id, userId), ne(schema.users.status, "deactivated")))
         .returning({ version: schema.users.credentialVersion });
       return rows[0]?.version ?? null;
+    },
+    async restoreCredentialState(userId, previous, flaggedVersion) {
+      await db
+        .update(schema.users)
+        .set({
+          credentialState: previous.state,
+          credentialStateReason: previous.reason,
+          credentialVersion: previous.version,
+          updatedAt: new Date(),
+        })
+        // Still flagged: a user who completed a change meanwhile must not be flagged again.
+        .where(
+          and(
+            eq(schema.users.id, userId),
+            eq(schema.users.credentialState, "password_change_required"),
+            eq(schema.users.credentialVersion, flaggedVersion),
+          ),
+        );
     },
     async completePasswordChange(userId, expectedVersion) {
       const rows = await db
@@ -316,6 +352,27 @@ export function createUserProvisioningService(deps: {
     }
   };
 
+  // The flag is set first, so a temporary password is never live without it, and put back when the
+  // password was refused.
+  const resetCredential = async (userId: string, temporaryPassword: string): Promise<number> => {
+    const previous = await deps.lifecycle.state(userId);
+    const version = await deps.lifecycle.requirePasswordChange(userId, "admin_reset");
+    if (version === null) throw new ChartWardenError("NOT_FOUND", "user not found", 404);
+    try {
+      await deps.credentials.replacePassword(userId, temporaryPassword);
+    } catch (error) {
+      // A version gap means another reset landed after the read; its flag is not ours to undo.
+      if (previous?.version === version - 1 && refusedBeforeWrite(error)) {
+        // If the restore itself fails the flag stays, and the refusal is still what gets reported.
+        await deps.lifecycle
+          .restoreCredentialState(userId, previous, version)
+          .catch(() => undefined);
+      }
+      throw asPasswordPolicyError(error) ?? error;
+    }
+    return version;
+  };
+
   return {
     provision: (input) => provision(input),
     provisionSyntheticClinician: (input) => provision(input, true),
@@ -335,13 +392,7 @@ export function createUserProvisioningService(deps: {
         );
       if (eligibility === "inactive")
         throw new ChartWardenError("USER_INACTIVE", "inactive users cannot be reset", 409);
-      const version = await deps.lifecycle.requirePasswordChange(input.targetUserId, "admin_reset");
-      if (version === null) throw new ChartWardenError("NOT_FOUND", "user not found", 404);
-      try {
-        await deps.credentials.replacePassword(input.targetUserId, input.temporaryPassword);
-      } catch (error) {
-        throw asPasswordPolicyError(error) ?? error;
-      }
+      const version = await resetCredential(input.targetUserId, input.temporaryPassword);
       await audit(deps.audit, input.auditContext, {
         eventType: "m2.user.password_reset",
         resourceKind: "user",
@@ -354,13 +405,7 @@ export function createUserProvisioningService(deps: {
     },
 
     async resetPasswordGlobally(input) {
-      const version = await deps.lifecycle.requirePasswordChange(input.targetUserId, "admin_reset");
-      if (version === null) throw new ChartWardenError("NOT_FOUND", "user not found", 404);
-      try {
-        await deps.credentials.replacePassword(input.targetUserId, input.temporaryPassword);
-      } catch (error) {
-        throw asPasswordPolicyError(error) ?? error;
-      }
+      const version = await resetCredential(input.targetUserId, input.temporaryPassword);
       await audit(deps.audit, input.auditContext, {
         eventType: "m2.user.password_reset",
         resourceKind: "user",
