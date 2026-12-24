@@ -261,6 +261,17 @@ describe.skipIf(!DB_URL)(
           );
           expect(await snapshot()).toEqual(before);
         }
+
+        // A change the user completed while the reset was in flight is not undone by the restore.
+        const store = createDbCredentialLifecycleStore(handle.db, async () => true);
+        const flagged = (await store.requirePasswordChange(userId, "admin_reset")) as number;
+        await store.completePasswordChange(userId, flagged);
+        await store.restoreCredentialState(
+          userId,
+          { state: "password_change_required", reason: "admin_provisioned", version: 1 },
+          flagged,
+        );
+        expect(await store.state(userId)).toMatchObject({ state: "active", version: flagged });
       } finally {
         vi.unstubAllGlobals();
         await handle.close();

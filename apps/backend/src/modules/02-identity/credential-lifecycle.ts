@@ -181,8 +181,13 @@ export function createDbCredentialLifecycleStore(
           credentialVersion: previous.version,
           updatedAt: new Date(),
         })
+        // Still flagged: a user who completed a change meanwhile must not be flagged again.
         .where(
-          and(eq(schema.users.id, userId), eq(schema.users.credentialVersion, flaggedVersion)),
+          and(
+            eq(schema.users.id, userId),
+            eq(schema.users.credentialState, "password_change_required"),
+            eq(schema.users.credentialVersion, flaggedVersion),
+          ),
         );
     },
     async completePasswordChange(userId, expectedVersion) {
