@@ -2026,7 +2026,6 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
         addenda: [],
       });
     },
-    120_000,
   );
 
   it("Nov 1 23:30 EST, the fall-back day: the addendum window runs from the local day too", async () => {
@@ -2045,7 +2044,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     expect(got.addenda).toEqual([
       { triggered_at: new Date("2026-11-01T00:00:00.000Z"), due_at: due, must_complete_by: due },
     ]);
-  }, 120_000);
+  });
 
   it("takes the zone from the organization's setting", async () => {
     await admin.query(
@@ -2066,7 +2065,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
         [ORG_B],
       );
     }
-  }, 120_000);
+  });
 
   it("an evening election can be recorded as filed outside the same evening", async () => {
     // Jan 15 22:00 EST, already Jan 16 in UTC: Jan 15 is both the election date and today in Eastern.
@@ -2096,5 +2095,5 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
       external_filing_status: "filed",
       filed_on: "2026-01-15",
     });
-  }, 120_000);
+  });
 });

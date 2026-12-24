@@ -401,7 +401,6 @@ describe.skipIf(!DB_URL)("F-062 — the election-period guards, LIVE Postgres", 
           await admin.query("UPDATE organization SET settings = '{}'::jsonb WHERE id=$1", [ORG_A]);
         }
       },
-      120_000,
     );
   });
 
