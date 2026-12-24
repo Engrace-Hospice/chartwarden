@@ -2833,6 +2833,54 @@ describe("M31 — ending a recording drops recording_requested with recording_en
     );
     await app.close();
   });
+
+  const haltRunningRecording = async (opts: Parameters<typeof makeServer>[0]) => {
+    const { app, backend } = makeServer(opts);
+    await backend.store.updateTelehealthLifecycle(ORG, "staff_user", VISIT_ROOM_MINTED, {
+      lifecycleState: "in_progress",
+      recordingEnabled: true,
+      recordingRequested: true,
+      vendorRecordingId: "rec-77",
+    });
+    const spy = vi.spyOn(backend.store, "updateTelehealthLifecycle");
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/telehealth/visits/${VISIT_ROOM_MINTED}/halt-recording`,
+      headers: { ...STAFF, ...IDEMP("k-halt-vendor") },
+      payload: {},
+    });
+    const room = await backend.store.telehealthRoomFacts(ORG, VISIT_ROOM_MINTED);
+    await app.close();
+    return { res, spy, room };
+  };
+
+  it("admin halt-recording stops the vendor recording", async () => {
+    const stopRecording = vi.fn(async () => ({ recordingUrl: "", durationSec: 0 }));
+    const { res, room } = await haltRunningRecording({ telehealthAdapter: { stopRecording } });
+    expect(res.statusCode).toBe(200);
+    expect(stopRecording).toHaveBeenCalledWith(`room-${VISIT_ROOM_MINTED}`, "rec-77");
+    expect(room?.vendorRecordingId).toBeNull();
+  });
+
+  it.each([
+    [
+      "the vendor does not confirm the stop",
+      {
+        telehealthAdapter: {
+          stopRecording: async () => {
+            throw new Error("vendor down");
+          },
+        },
+      },
+    ],
+    ["no vendor is bound", { telehealthUnbound: true }],
+  ])("admin halt-recording keeps the recording on the visit when %s", async (_why, opts) => {
+    const { res, spy, room } = await haltRunningRecording(opts);
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error?.code).toBe("TELEHEALTH_VENDOR_UNAVAILABLE");
+    expect(spy).not.toHaveBeenCalled();
+    expect(room?.vendorRecordingId).toBe("rec-77");
+  });
 });
 
 describe("M31 GAP-093 — auditor engagement view is engagement-scoped", () => {
