@@ -326,34 +326,38 @@ describe.skipIf(!DB_URL)("F-062 — the election-period guards, LIVE Postgres", 
   // #1429 — `actual_end_at` is dated like `effective_at`: the organization's local day. Only `Date` is faked.
   describe("the end date a discharge stamps", () => {
     it.each([
-      // when, organization zone, instant, local day
+      // when, organization zone, instant, local day, the next period's expected start (scheduled end + 1)
       [
         "Jan 15 22:00 EST, UTC already Jan 16",
         "America/New_York",
         "2026-01-16T03:00:00Z",
         "2026-01-15",
+        "2026-04-15",
       ],
       [
         "Jan 15 13:00 EST, both days agree",
         "America/New_York",
         "2026-01-15T18:00:00Z",
         "2026-01-15",
+        "2026-04-15",
       ],
       [
         "Mar 8 23:30 EDT, the spring-forward day",
         "America/New_York",
         "2026-03-09T03:30:00Z",
         "2026-03-08",
+        "2026-06-06",
       ],
       [
         "Jan 16 08:00 in Guam, UTC still Jan 15",
         "Pacific/Guam",
         "2026-01-15T22:00:00Z",
         "2026-01-16",
+        "2026-04-16",
       ],
     ])(
       "starts and ends on the organization's local day: %s",
-      async (_when, zone, instant, day) => {
+      async (_when, zone, instant, day, nextStart) => {
         await admin.query(
           "UPDATE organization SET settings = jsonb_build_object('org_timezone', $2::text) WHERE id=$1",
           [ORG_A, zone],
@@ -362,6 +366,13 @@ describe.skipIf(!DB_URL)("F-062 — the election-period guards, LIVE Postgres", 
         vi.setSystemTime(new Date(instant));
         try {
           const a = await activate();
+          const next = await svc.createElectionPeriod(ORG_A, a.admissionId);
+          const contiguity = await admin.query(
+            `SELECT n.expected_start::text AS "nextStart", (n.expected_start - p.scheduled_end_at) AS gap
+               FROM election_period n JOIN election_period p ON p.id=$2 WHERE n.id=$1`,
+            [next.id, a.periodId],
+          );
+          expect(contiguity.rows[0]).toEqual({ nextStart, gap: 1 });
           await svc.discharge(
             ORG_A,
             a.admissionId,

@@ -4434,7 +4434,7 @@ export function createDbAdmissionRouteService(
         // `transferIn`; it must not be re-run through `setActive` (illegal from `active`) nor re-dated.
         if (facts.periodId && !facts.inheritedPeriod) {
           // M6 D8 — the election is dated by the ORGANIZATION-LOCAL calendar day of activation. The UTC day
-          // is already tomorrow every US evening, which misdates the NOE and its filing window.
+          // is already tomorrow every US evening.
           const electionDay = localDateInTimeZone(
             activatedAt,
             await organizationTimezone(tx as DbClient, organizationId),

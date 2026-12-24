@@ -2067,4 +2067,34 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
       );
     }
   }, 120_000);
+
+  it("an evening election can be recorded as filed outside the same evening", async () => {
+    // Jan 15 22:00 EST, already Jan 16 in UTC: Jan 15 is both the election date and today in Eastern.
+    const instant = new Date("2026-01-16T03:00:00Z");
+    let admissionId: string;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(instant);
+    try {
+      admissionId = await activeAdmission(ORG_A, randomUUID());
+    } finally {
+      vi.useRealTimers();
+    }
+    for (let i = 0; i < 10 && (await noesFor(admissionId)).length === 0; i++) {
+      await dispatcher.tick();
+    }
+    const [noe] = await noesFor(admissionId);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(instant);
+    try {
+      await externalFilingService(true).service.recordNoeExternalFiling(actorOf(ORG_A), noe.id, {
+        filedOn: "2026-01-15",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await noeRow(noe.id)).toMatchObject({
+      external_filing_status: "filed",
+      filed_on: "2026-01-15",
+    });
+  }, 120_000);
 });
