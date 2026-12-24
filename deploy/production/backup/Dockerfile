@@ -27,7 +27,7 @@
 # `mc` is built here too (stage mc-build): minio/mc is archived and no longer publishes images, and Chainguard's
 # build (commit 7394ce0d) carries golang.org/x/net v0.60.0 (CVE-2026-78661, HIGH). The stage builds that same commit
 # with the dependency versions Chainguard ships (`go version -m` of /usr/bin/mc in cgr.dev/chainguard/minio-client@
-# sha256:10388d58..., 2026-11-08) plus x/net 0.62.0, recorded in mc/go.mod + go.sum. When the PR image
+# sha256:10388d58..., 2026-11-08) plus x/net 0.64.0, recorded in mc/go.mod + go.sum. When the PR image
 # gate flags mc: bump the module (`go get <mod>@<fixed> && go mod tidy` in a checkout of MC_COMMIT, copy go.mod/go.sum
 # back) or, for a Go stdlib CVE, the go-1.27 apk pin.
 ARG POSTGRES_IMAGE=ghcr.io/engrace-hospice/chartwarden-postgres:18-sha-2ea20d5c0bf340d3f93c1d6fcd715a3027354793@sha256:b325d5fd8f295ef1aaed77508f808fcbd573787ff0469de6126fdff4ae261636
@@ -57,7 +57,7 @@ ARG MC_RELEASE=RELEASE.2025-08-13T08-35-41Z
 # mc/go.mod and mc/go.sum replace upstream's: the whole module graph is committed and the build is -mod=readonly, so a
 # rebuild links exactly the versions the PR scan approved. GOTOOLCHAIN=local: never download a toolchain.
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
-RUN apk add --no-cache go-1.27=1.27.3-r0 git=2.56.0-r3
+RUN apk add --no-cache go-1.27=1.27.5-r0 git=2.56.0-r3
 COPY mc/go.mod mc/go.sum /tmp/mc-mod/
 RUN git init -q /mc && cd /mc && git remote add origin https://github.com/minio/mc.git \
  && git fetch -q --depth 1 origin "$MC_COMMIT" && git checkout -q FETCH_HEAD \
