@@ -121,7 +121,6 @@ export const credentialAdminPlugin = () =>
           if (!accounts.some((account) => account.providerId === "credential" && account.password))
             badInput("CREDENTIAL_ACCOUNT_NOT_FOUND");
           const passwordHash = await ctx.context.password.hash(password);
-          await (body as PasswordBody & { beforeWrite: () => Promise<void> }).beforeWrite();
           await ctx.context.internalAdapter.updatePassword(body.userId, passwordHash);
           await ctx.context.internalAdapter.deleteUserSessions(body.userId);
           return ctx.json({ changed: true });
@@ -150,15 +149,7 @@ export interface ProvisionIdentityCredentialInput {
 
 export interface IdentityCredentialAdmin {
   provision(input: ProvisionIdentityCredentialInput): Promise<{ userId: string }>;
-  /**
-   * `beforeWrite` runs after the password passed policy and the breach check and before it is stored: a
-   * refused password leaves nothing behind, and a failed or partial write leaves what `beforeWrite` did.
-   */
-  replacePassword(
-    userId: string,
-    password: string,
-    beforeWrite: () => Promise<void>,
-  ): Promise<void>;
+  replacePassword(userId: string, password: string): Promise<void>;
   deleteProvisionedIdentity(userId: string): Promise<void>;
   changeOwnPassword(input: {
     currentPassword: string;
@@ -199,11 +190,11 @@ export function createIdentityCredentialAdmin(
         throw new Error("credential provisioning returned no user id");
       return { userId: result.userId };
     },
-    async replacePassword(userId, password, beforeWrite) {
+    async replacePassword(userId, password) {
       const call = auth.api.replaceIdentityPassword as unknown as (args: {
         body: Record<string, unknown>;
       }) => Promise<unknown>;
-      await call({ body: { userId, password, beforeWrite } });
+      await call({ body: { userId, password } });
     },
     async deleteProvisionedIdentity(userId) {
       const call = auth.api.deleteProvisionedIdentity as unknown as (args: {

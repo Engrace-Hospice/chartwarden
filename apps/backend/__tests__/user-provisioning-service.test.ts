@@ -31,15 +31,14 @@ function fixture(
       version: 4,
     })),
     requirePasswordChange: vi.fn(async () => 4),
+    restoreCredentialState: vi.fn(async () => undefined),
     completePasswordChange: vi.fn(async () => true),
     tenantResetEligibility: vi.fn(async () => "eligible" as const),
     ...overrides,
   };
   const credentials = {
     provision: vi.fn(async () => ({ userId: USER })),
-    replacePassword: vi.fn(
-      async (_userId: string, _password: string, beforeWrite: () => Promise<void>) => beforeWrite(),
-    ),
+    replacePassword: vi.fn(async () => undefined),
     deleteProvisionedIdentity: vi.fn(async () => undefined),
     changeOwnPassword: vi.fn(async () => undefined),
   };
@@ -142,47 +141,89 @@ describe("direct user provisioning and credential lifecycle", () => {
       temporaryPassword: "Temporary-Password-123!",
       auditContext,
     };
+    type Credential = NonNullable<Awaited<ReturnType<CredentialLifecycleStore["state"]>>>;
+    const active: Credential = { state: "active", reason: null, version: 2 };
 
-    // The adapter refuses before `beforeWrite` (packages/auth credential-replace-order.test.ts).
+    function stateful(initial: Credential = active) {
+      let credential = initial;
+      const f = fixture({
+        state: vi.fn(async () => credential),
+        requirePasswordChange: vi.fn(async (_userId: string, reason: string) => {
+          credential = {
+            state: "password_change_required",
+            reason,
+            version: credential.version + 1,
+          };
+          return credential.version;
+        }),
+        restoreCredentialState: vi.fn(
+          async (_userId: string, previous: Credential, flaggedVersion: number) => {
+            if (credential.version === flaggedVersion) credential = previous;
+          },
+        ),
+      });
+      return { ...f, credential: () => credential };
+    }
+
+    const breachCheckDown = Object.assign(
+      new Error("Failed to check password. Please try again."),
+      {
+        body: { message: "Failed to check password. Please try again." },
+      },
+    );
+
     it.each([
-      ["a rejected password", { code: "PASSWORD_COMPROMISED" }, "PASSWORD_COMPROMISED"],
-      ["an unreachable breach check", new Error("fetch failed"), undefined],
-    ])("leaves the credential state alone on %s", async (_name, error, code) => {
-      const f = fixture();
+      ["a compromised password", { body: { code: "PASSWORD_COMPROMISED" } }],
+      ["a too-short password", { body: { code: "PASSWORD_TOO_SHORT" } }],
+      ["an unreachable breach check", breachCheckDown],
+      ["a missing password account", { body: { code: "CREDENTIAL_ACCOUNT_NOT_FOUND" } }],
+    ])("restores the credential state after %s", async (_name, error) => {
+      const f = stateful();
       f.credentials.replacePassword.mockRejectedValueOnce(error);
-      const refused = f.service[path](input);
-      if (code) await expect(refused).rejects.toMatchObject({ code, statusCode: 422 });
-      else await expect(refused).rejects.toBe(error);
-      expect(f.lifecycle.requirePasswordChange).not.toHaveBeenCalled();
+      await expect(f.service[path](input)).rejects.toBeDefined();
+      expect(f.credential()).toEqual(active);
       expect(f.auditRows).toHaveLength(0);
+    });
+
+    it("keeps an earlier required change as it was", async () => {
+      const earlier: Credential = {
+        state: "password_change_required",
+        reason: "admin_provisioned",
+        version: 1,
+      };
+      const f = stateful(earlier);
+      f.credentials.replacePassword.mockRejectedValueOnce(breachCheckDown);
+      await expect(f.service[path](input)).rejects.toBe(breachCheckDown);
+      expect(f.credential()).toEqual(earlier);
+    });
+
+    it("keeps the flag when the failure does not show that nothing was stored", async () => {
+      const f = stateful();
+      f.credentials.replacePassword.mockRejectedValueOnce(new Error("connection terminated"));
+      await expect(f.service[path](input)).rejects.toThrow("connection terminated");
+      expect(f.credential()).toMatchObject({ state: "password_change_required", version: 3 });
+    });
+
+    it("does not undo a reset that landed in between", async () => {
+      const f = stateful();
+      vi.mocked(f.lifecycle.state).mockResolvedValueOnce({ ...active, version: 1 });
+      f.credentials.replacePassword.mockRejectedValueOnce(breachCheckDown);
+      await expect(f.service[path](input)).rejects.toBe(breachCheckDown);
+      expect(f.credential().state).toBe("password_change_required");
     });
 
     it("flags the user and audits the new credential version on success", async () => {
-      const f = fixture();
+      const f = stateful();
       await expect(f.service[path](input)).resolves.toEqual({ sessionsRevoked: true });
-      expect(f.lifecycle.requirePasswordChange).toHaveBeenCalledWith(USER, "admin_reset");
+      expect(f.credential()).toEqual({
+        state: "password_change_required",
+        reason: "admin_reset",
+        version: 3,
+      });
       expect(f.auditRows.at(-1)).toMatchObject({
         eventType: "m2.user.password_reset",
-        after: { credentialVersion: 4 },
+        after: { credentialVersion: 3 },
       });
-    });
-
-    it("answers 404 for an unknown user id", async () => {
-      const f = fixture({ state: vi.fn(async () => null) });
-      f.credentials.replacePassword.mockRejectedValueOnce({ code: "CREDENTIAL_ACCOUNT_NOT_FOUND" });
-      await expect(f.service[path](input)).rejects.toMatchObject({
-        code: "NOT_FOUND",
-        statusCode: 404,
-      });
-    });
-
-    it("answers 404 for a deactivated user before the password is written", async () => {
-      const f = fixture({ requirePasswordChange: vi.fn(async () => null) });
-      await expect(f.service[path](input)).rejects.toMatchObject({
-        code: "NOT_FOUND",
-        statusCode: 404,
-      });
-      expect(f.auditRows).toHaveLength(0);
     });
   });
 

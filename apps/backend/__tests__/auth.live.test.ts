@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isSealed } from "@chartwarden/auth";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // apps/backend/__tests__/auth.live.test.ts — AUTH-T06 (ADR-0033) live-Postgres auth integration.
 // Proves the Better Auth ↔ M1 schema reconciliation (migration 0024): a real email+password sign-up
 // writes user/account/session rows against the migrated schema, and sign-in + the DB-backed session
@@ -168,7 +168,7 @@ describe.skipIf(!DB_URL)(
         ]),
       ).toMatchObject({ rowCount: 1 });
 
-      await credentials.replacePassword(provisioned.userId, replacementPassword, async () => {});
+      await credentials.replacePassword(provisioned.userId, replacementPassword);
       await expect(
         auth.api.signInUsername({ body: { username, password: temporaryPassword } }),
       ).rejects.toThrow();
@@ -193,6 +193,78 @@ describe.skipIf(!DB_URL)(
         ),
       );
       expect(hidden.status).toBe(404);
+    });
+
+    it("an admin reset refused before the password is stored leaves password, credential state and sessions as they were", async () => {
+      const { createDbClient: mkDb } = await import("@chartwarden/db");
+      const { createIdentityCredentialAdmin } = await import("@chartwarden/auth");
+      const { createDbCredentialLifecycleStore, createUserProvisioningService } = await import(
+        "../src/modules/02-identity/credential-lifecycle"
+      );
+      const handle = mkDb({ connectionString: DB_URL as string });
+      const credentials = createIdentityCredentialAdmin(auth);
+      const service = createUserProvisioningService({
+        credentials,
+        lifecycle: {
+          ...createDbCredentialLifecycleStore(handle.db, async () => true),
+          tenantResetEligibility: async () => "eligible",
+        },
+        audit: { insert: () => ({ values: async () => undefined }) },
+      } as never);
+      // The breach service is stubbed: an empty range list means "not breached".
+      const breachService = (answer: () => Promise<Response>) => vi.stubGlobal("fetch", answer);
+      const down = async (): Promise<Response> => {
+        throw new TypeError("fetch failed");
+      };
+      try {
+        breachService(async () => new Response(""));
+        const username = `reset.${Date.now()}`;
+        const password = `Wx9$${crypto.randomUUID()}Qz!`;
+        const { userId } = await credentials.provision({
+          name: "Reset Target",
+          username,
+          email: null,
+          password,
+        });
+        await admin.query(
+          `UPDATE "user" SET credential_state='active', credential_state_reason=NULL WHERE id=$1`,
+          [userId],
+        );
+        await auth.api.signInUsername({ body: { username, password } });
+        const snapshot = async () =>
+          (
+            await admin.query(
+              `SELECT u.credential_state, u.credential_state_reason, u.credential_version,
+                      a.password_hash,
+                      (SELECT count(*) FROM session s WHERE s.user_id = u.id)::int AS sessions
+                 FROM "user" u JOIN account a ON a.user_id = u.id WHERE u.id = $1`,
+              [userId],
+            )
+          ).rows[0];
+        const before = await snapshot();
+
+        for (const path of ["resetPassword", "resetPasswordGlobally"] as const) {
+          const reset = (temporaryPassword: string) =>
+            service[path]({
+              organizationId: crypto.randomUUID(),
+              actorUserId: crypto.randomUUID(),
+              targetUserId: userId,
+              temporaryPassword,
+              auditContext: { organizationId: null, userId, correlationId: "reset" },
+            });
+          breachService(async () => new Response(""));
+          await expect(reset("short")).rejects.toMatchObject({ code: "PASSWORD_TOO_SHORT" });
+          expect(await snapshot()).toEqual(before);
+          breachService(down);
+          await expect(reset(`Vr7#${crypto.randomUUID()}Lp!`)).rejects.toThrow(
+            "Failed to check password",
+          );
+          expect(await snapshot()).toEqual(before);
+        }
+      } finally {
+        vi.unstubAllGlobals();
+        await handle.close();
+      }
     });
 
     it("password reset issues a token, sets a new password, and rotates the credential (AUTH polish)", async () => {
