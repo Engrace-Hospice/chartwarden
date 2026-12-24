@@ -84,10 +84,19 @@ export function registerM31VendorSwitchOffWorker(
   deps: VendorSwitchOffSweepDeps & { readonly connection: ConnectionOptions },
 ): Worker {
   const sweep = createVendorSwitchOffSweep(deps);
-  return new Worker(M31_CRON_QUEUES.vendorSwitchOff, sweep, {
-    connection: deps.connection,
-    concurrency: M31_QUEUE_PARAMS.vendorSwitchOff.concurrency,
-  });
+  return new Worker(
+    M31_CRON_QUEUES.vendorSwitchOff,
+    async () => {
+      const result = await sweep();
+      // Fail the job after every organization has had its turn, so anything left open raises the alert.
+      if (result.failed > 0) throw new Error(`video switch-off: ${result.failed} not closed`);
+      return result;
+    },
+    {
+      connection: deps.connection,
+      concurrency: M31_QUEUE_PARAMS.vendorSwitchOff.concurrency,
+    },
+  );
 }
 
 /** Register the switch-off sweep's repeatable schedule; returns the Queue for the root to `close()`. */

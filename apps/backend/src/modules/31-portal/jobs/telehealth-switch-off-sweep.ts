@@ -176,6 +176,7 @@ export function createVendorSwitchOffSweep(
           const context = { organizationId, telehealthVisitId: room.id };
           if (!vendor) {
             if (!isTelehealthEnded(room.lifecycleState)) {
+              failed += 1;
               deps.warn?.("m31.telehealth-switch-off: no vendor bound to close the room", context);
             }
             continue;
@@ -192,6 +193,7 @@ export function createVendorSwitchOffSweep(
           }
         }
       } catch (error) {
+        failed += 1;
         deps.warn?.("m31.telehealth-switch-off: org pass failed", {
           organizationId,
           error: error instanceof Error ? error.name : "unknown",

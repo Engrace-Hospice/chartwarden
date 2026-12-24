@@ -401,7 +401,10 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
 
     // No bound vendor, then a vendor outage: nothing is recorded as closed.
     switchState = "off";
-    await createVendorSwitchOffSweep({ ...deps, vendor: undefined })();
+    expect(await createVendorSwitchOffSweep({ ...deps, vendor: undefined })()).toEqual({
+      ended: 0,
+      failed: 3,
+    });
     vendorDown = true;
     expect(await sweep()).toEqual({ ended: 0, failed: 5 });
     expect((await row(live)).lifecycle_state).toBe("in_progress");
