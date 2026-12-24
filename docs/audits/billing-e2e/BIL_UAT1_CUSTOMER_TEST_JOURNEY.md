@@ -1584,12 +1584,29 @@ renumbered after 1639 before the stacks are combined; no applied migration is to
 This is a future Stedi integration prerequisite, not a blocker to the independently reviewed
 Claim.MD-first candidate.
 
-CI run `51338297312` failed on older source `e73d04899680b5b0fd2bcb467366158813a690f4`, not this
-candidate. It reported failures in architecture fitness, Chromium/accessibility, SECURITY DEFINER
-search-path RLS, foreign-key index coverage, lifecycle G009, G026 and G091. The failed-job log
-endpoint returned no job output, so no root cause is inferred from those names. Local typecheck,
-full Vitest and all architecture gates passed on this closeout source. Current-head GitHub checks
-remain pending until the published PR head runs them.
+CI run `51338297312` completed with failures on older source
+`e73d04899680b5b0fd2bcb467366158813a690f4`. Newly available logs showed:
+
+- Architecture fitness failed; the current source now passes all 57 local gates, though that does
+  not replace current remote CI.
+- The older browser job failed with `task-owned Billing UAT domain identity is unavailable`. The
+  current CI sets `CHARTWARDEN_E2E_BILLING_UAT=0` so generic CI does not require the private UAT
+  fixture. The current manual run still failed earlier at Chromium launch, before exercising that
+  correction.
+- The SECURITY DEFINER suite asserted that migration 1486's function path did not meet its
+  expected safe search-path order. The FK-index suite found one uncovered foreign key; the
+  assertion output did not identify the table. Current CI has not completed those live gates.
+- G009 failed an assertion expecting one fulfilled operation but observed two.
+- G026 failed with `CLAIMMD_EVIDENCE_PAYLOAD_DIGEST_CONFLICT`. Commit `435e3cf` updated the
+  response-inbox live fixture to bind the actual outbound artifact bytes to their SHA-256 digest;
+  current live CI remains pending.
+- G091 expected the older generic `M23_NOTICE_DISPATCH_NOT_AUTHORIZED` error but received a
+  transaction-specific clearinghouse refusal. Commit `606d31e` updated these stale test
+  expectations and its focused M23 notice suite passed 46/46.
+
+No additional root cause is inferred from those job-level assertions. Current remote CI run
+`51581911162` has a separately observed Chromium-launch failure before its application tests and
+remains incomplete. See the publication refresh below.
 
 ### PR and issue lifecycle
 
@@ -1627,3 +1644,41 @@ qualification scenario and was not changed in this closeout.
 The independent compliance review found no material issue in the M23 audit evidence or CW-AC-17
 wording. It confirmed that the control remains explicitly partial and that synthetic route and
 acknowledgment observations are not described as genuine vendor evidence.
+
+### Publication refresh
+
+The candidate was pushed normally to existing branch `feat/billing-test-journey-20261221` at
+`7318612c1d80c0a3a8dcd62cbdf320f414bb716d`; no force-push or merge occurred. Existing PR #1409
+was updated with this evidence and reviewer `fabwebdev` was requested. It remains Draft while
+current-head verification is incomplete. Its PR-gate Secret and PHI scan, Compliance gates, and
+Repo-wide lint passed on this head (run `51581505026`). The PR image/deploy-path run
+`51581505036` completed 5/5 jobs successfully, including deploy dry-run, Docling pytest, and
+ClamAV, Postgres, and Docling image scans.
+
+The full manual `ci.yml` run `51581911162` was started on the published code candidate. At the
+2026-12-24 12:16 UTC status refresh it had 28 of 162 jobs completed, 4 running, 130 queued, and
+one failed job. `Critical-workflow E2E + accessibility` failed at step `Verify Chromium can
+launch`. GitHub does not expose that job's logs until the entire workflow completes, so the cause
+is not inferred; the fresh local browser journey passed, but that does not explain the runner
+failure. This is incomplete and failed CI, not a pass. The run targets application/test source at
+`7318612c1d80c0a3a8dcd62cbdf320f414bb716d`; later report changes are documentation-only.
+
+The standalone queue security candidate was pushed as
+`task/sec-q1-queue-security-20261223` at `3b35dffad33184b367f5e6496aa8958c52b860c6` and opened as
+PR #1433 against `main`. Its Secret and PHI scan, Compliance gates, and Repo-wide lint passed in
+run `51581844708`; reviewer `fabwebdev` was requested. The same security commits are shared by
+ancestry with #1409; no duplicate implementation patch was created.
+
+PR #1415 was closed as superseded after verifying its head
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a` is an ancestor of #1409. Its source remains in the
+open main-targeting candidate. #1406 and #1407 remain open for their pending owner reviews; no
+approval or merge is claimed. #1419 remains separately open for review, #1418 remains open pending
+integration, #820 remains open for acknowledgment replay and `fetchClaimStatus`, and the Stedi PRs
+remain separate. Issues #727 (Stedi written answers/test), #1075 (EOCCO billing), #1238 (outbound
+keep-alive duplicate-send wire coverage), #1143 (CW-AC-17 agreement validity), #1145 (clearinghouse
+least privilege), and #1146 (genuine webhook evidence) remain open; this offline journey does not
+satisfy their independent acceptance criteria.
+
+The push also reported one existing open Moderate Dependabot alert (#34) for Pillow in
+`services/docling-worker/uv.lock`; it is unchanged by these Billing/queue branches. The local
+lockfile audit found no high-or-above advisory, and the current Docling image scan passed.

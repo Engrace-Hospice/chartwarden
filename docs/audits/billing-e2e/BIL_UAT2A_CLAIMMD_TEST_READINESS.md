@@ -311,3 +311,19 @@ it scans all provider-active admission pages to preserve global alphabetical ord
 No existing M5/M6 owner reader offers the needed composed search cursor; a simple cap could hide
 matches. This is a Billing follow-up, not a Claim.MD account or transport blocker. The audit review
 found no material compliance issue in patient-read attribution or the CW-AC-17 partial wording.
+
+The candidate is published at `7318612c1d80c0a3a8dcd62cbdf320f414bb716d` on PR #1409, which remains
+Draft pending current-source CI. Its three PR-gate checks and all five image/deploy-path checks
+are green. Manual full-CI run `51581911162` remains incomplete: 28/162 jobs complete, 4 running,
+130 queued, and one failed as of 12:16 UTC. The `Critical-workflow E2E + accessibility` job failed
+at `Verify Chromium can launch`; the run is still active and GitHub withholds the job log until it
+completes, so no cause is inferred. Queue security is separately reviewable in PR #1433 at
+`3b35dffad33184b367f5e6496aa8958c52b860c6` with three PR-gate checks green and owner review
+requested. PR #1415 was closed as superseded by #1409 after verifying its source is preserved in
+the consolidated candidate. Neither PR has been merged. No vendor, healthcare, or genuine claim
+request was made.
+
+Issues #820, #727, #1075, #1238, #1143, #1145, and #1146 remain open because their independent
+replay/status, Stedi, EOCCO, duplicate-send, vendor-agreement, access-scope, or genuine-webhook
+criteria are not satisfied by this offline Billing qualification. #1418 remains open pending
+integration of its separate WardenLens correction.
