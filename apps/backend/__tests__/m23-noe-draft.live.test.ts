@@ -1951,8 +1951,9 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     }
     const [noe] = await noesFor(admissionId);
     const { rows: periods } = await admin.query(
-      `SELECT effective_at::text AS effective, scheduled_end_at::text AS ends
-         FROM election_period WHERE admission_id=$1 ORDER BY sequence_number`,
+      `SELECT p.effective_at::text AS effective, p.scheduled_end_at::text AS ends, s.signed_at::text AS signed
+         FROM election_period p JOIN election_statement s ON s.election_period_id=p.id
+        WHERE p.admission_id=$1 ORDER BY p.sequence_number`,
       [admissionId],
     );
     const { rows: addenda } = await admin.query(
@@ -1963,6 +1964,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
       [admissionId],
     );
     return {
+      signed: periods[0].signed as string,
       effective: periods[0].effective as string,
       ends: periods[0].ends as string,
       noeDate: noe.election_effective_date as string,
@@ -2014,6 +2016,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     "dates the election by the organization's local day: %s",
     async (_when, instant, day, ends, target) => {
       expect(await electionDatedAt(instant)).toEqual({
+        signed: day,
         effective: day,
         ends,
         noeDate: day,
@@ -2029,6 +2032,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
   it("Nov 1 23:30 EST, the fall-back day: the addendum window runs from the local day too", async () => {
     const got = await electionDatedAt("2026-11-02T04:30:00Z");
     expect(got).toMatchObject({
+      signed: "2026-11-01",
       effective: "2026-11-01",
       ends: "2027-01-29",
       noeDate: "2026-11-01",
@@ -2052,6 +2056,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     try {
       // Jan 15 22:30 in Los Angeles; already Jan 16 in New York and in UTC.
       expect(await electionDatedAt("2026-01-16T06:30:00Z", ORG_B)).toMatchObject({
+        signed: "2026-01-15",
         effective: "2026-01-15",
         noeDate: "2026-01-15",
       });

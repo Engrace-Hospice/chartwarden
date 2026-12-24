@@ -4701,7 +4701,12 @@ export function createDbAdmissionRouteService(
             })
             .where(and(eq(EP.id, cur.electionPeriodId), ne(EP.status, transition.to)));
 
-        const signedAt = new Date().toISOString().slice(0, 10);
+        // Organization-local, like the period's effective date at activation: an election cannot read as
+        // effective before it was signed (42 CFR 418.24).
+        const signedAt = localDateInTimeZone(
+          now(),
+          await organizationTimezone(tx as DbClient, organizationId),
+        );
         const [r] = await tx
           .update(ES)
           .set({
