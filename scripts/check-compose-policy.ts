@@ -731,8 +731,6 @@ export function checkBackendEnvContract(
 export const APP_ENV_NOT_DELIVERED: Readonly<Record<string, string>> = {
   TELEHEALTH_SYNTHETIC_ONLY:
     "declares a development or test run that holds no PHI; production must never receive it",
-  TELEHEALTH_PRODUCTION_PHI_ENABLED:
-    "not delivered yet: delivering it is part of the owner's video vendor authorization",
   DEV: "Vite import.meta.env flag in shared UI code, not a process variable",
   MODE: "Vite import.meta.env flag in shared UI code, not a process variable",
   NODE_ENV:

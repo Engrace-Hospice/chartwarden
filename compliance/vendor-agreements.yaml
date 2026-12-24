@@ -171,7 +171,9 @@ vendors:
       - docs/adr/ADR-0041-telehealth-vendor-daily-co.md
       - packages/telehealth-client
     agreement: { kind: baa, status: pending }
-    note: The BAA must read executed before any production PHI video.
+    note: >-
+      The BAA must read executed before any production PHI video. The backend reads this row at run
+      time; it must be signed and in force before any room, token or recording.
 
   # ---- Hosting and infrastructure (not in the section 2 inventory, so `evidence` is the trail) ------------
   - id: ovhcloud
