@@ -36,9 +36,11 @@ import {
   deriveTenantBucket,
 } from "../../apps/backend/src/modules/22-documents";
 import { type CoordinatedDrillRecord, renderDrillMarkdown } from "../lib/backup/drill-report";
+import { destructionRecordCheck } from "../lib/backup/object-refs";
 import {
   type SnapshotMarker,
   auditIntegrity,
+  destructionRecordKeys,
   objectReconciliation,
   readManifestGz,
   verifyRestore,
@@ -582,6 +584,8 @@ async function main(): Promise<number> {
     const messagesAtSnap1 = (await tableCounts(srcAdmin)).message ?? 0;
     await world.seedAfterBackup(); // in the restored snapshot only through WAL replay (no base backup after it)
     await world.store.destroyAllVersions({ ...stray, organizationId: ORG_A as never });
+    await world.eraseDocumentPerOrg(); // destruction records the restored snapshot must carry intact
+    const recordsAtSnap2 = await withClient(srcAdmin, destructionRecordKeys);
     // Seal the (still open) current month the way the M4 seal job computes it (createDbAuditChainReader digest, linked
     // to the previous seal), so the restored copy has real seals for the verifier to recompute. Inserted with triggers
     // off: the job's own insert is audited, which is harmless for the CLOSED months production seals but would add an
@@ -828,6 +832,10 @@ async function main(): Promise<number> {
         detail: `restored ${marker.snapshotId}, expected ${snap2.snapshotId}`,
       },
       ...result.checks,
+      destructionRecordCheck(
+        recordsAtSnap2,
+        await withClient(target.adminUrl, destructionRecordKeys),
+      ),
       diffCounts(
         "every table's row count equals the source at the snapshot (whole schema)",
         countsAtSnap2,
