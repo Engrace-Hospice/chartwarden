@@ -114,6 +114,12 @@ export function makeSandbox(bin: string): Sandbox {
       npm_config_offline: "true",
       npm_config_update_notifier: "false",
       BUN_CONFIG_REGISTRY: LOOPBACK,
+      // Keep Corepack offline while allowing a Corepack shim to use the package-manager version
+      // already installed for this user. The temporary HOME alone hides that cache and makes
+      // `pnpm --version` try to fetch Corepack's default latest version during the probe.
+      COREPACK_HOME: process.env.COREPACK_HOME ?? join(homedir(), ".cache", "node", "corepack"),
+      COREPACK_ENABLE_NETWORK: "0",
+      COREPACK_DEFAULT_TO_LATEST: "0",
       HTTP_PROXY: LOOPBACK,
       HTTPS_PROXY: LOOPBACK,
       NO_COLOR: "1",
