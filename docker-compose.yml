@@ -36,11 +36,11 @@ services:
     build: ./deploy/production/postgres
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${CHARTWARDEN_POSTGRES_ADMIN_PASSWORD:-postgres}
       POSTGRES_DB: ${CHARTWARDEN_DB_NAME:-chartwarden}
     # Every host port in this file is published on loopback only: the dev stack is for this machine, not its network.
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${CHARTWARDEN_POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - chartwarden-compose-pgdata:/var/lib/postgresql
     healthcheck:
@@ -52,7 +52,7 @@ services:
   redis:
     image: valkey/valkey:8-alpine
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${CHARTWARDEN_REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
@@ -67,15 +67,15 @@ services:
   rustfs:
     image: rustfs/rustfs:1.0.4
     environment:
-      RUSTFS_ACCESS_KEY: chartwarden
-      RUSTFS_SECRET_KEY: chartwarden-object-store-dev-secret
+      RUSTFS_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_ACCESS_KEY:-chartwarden}
+      RUSTFS_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY:-chartwarden-object-store-dev-secret}
       RUSTFS_VOLUMES: /data
       RUSTFS_CONSOLE_ENABLE: "true"
       # The browser PUTs uploads straight to a presigned URL; unlike MinIO, RustFS sends no CORS headers unless told.
       RUSTFS_CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:5174,http://localhost:5175
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:${CHARTWARDEN_OBJECT_STORE_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${CHARTWARDEN_OBJECT_STORE_CONSOLE_HOST_PORT:-9001}:9001"
     volumes:
       - chartwarden-compose-rustfs:/data
     healthcheck:
@@ -130,14 +130,14 @@ services:
         "bun run scripts/db/migrate.ts && bun run scripts/db/provision-runtime-roles.ts && (bun run scripts/backfill-tenant-buckets.ts || echo 'tenant bucket backfill skipped (will be created on first use)')",
       ]
     environment:
-      DATABASE_ADMIN_URL: postgres://postgres:postgres@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      PROVISION_DATABASE_URL: postgres://postgres:postgres@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      CHARTWARDEN_APP_PASSWORD: chartwarden-app-dev-password
-      CHARTWARDEN_PLATFORM_PASSWORD: chartwarden-platform-dev-password
-      CHARTWARDEN_DESTRUCTION_PASSWORD: chartwarden-destruction-dev-password
+      DATABASE_ADMIN_URL: postgres://postgres:${CHARTWARDEN_POSTGRES_ADMIN_PASSWORD:-postgres}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      PROVISION_DATABASE_URL: postgres://postgres:${CHARTWARDEN_POSTGRES_ADMIN_PASSWORD:-postgres}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      CHARTWARDEN_APP_PASSWORD: ${CHARTWARDEN_APP_PASSWORD:-chartwarden-app-dev-password}
+      CHARTWARDEN_PLATFORM_PASSWORD: ${CHARTWARDEN_PLATFORM_PASSWORD:-chartwarden-platform-dev-password}
+      CHARTWARDEN_DESTRUCTION_PASSWORD: ${CHARTWARDEN_DESTRUCTION_PASSWORD:-chartwarden-destruction-dev-password}
       OBJECT_STORE_ENDPOINT: http://rustfs:9000
-      OBJECT_STORE_ACCESS_KEY: chartwarden
-      OBJECT_STORE_SECRET_KEY: chartwarden-object-store-dev-secret
+      OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_ACCESS_KEY:-chartwarden}
+      OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_ROOT_SECRET_KEY:-chartwarden-object-store-dev-secret}
       OBJECT_STORE_REGION: us-east-1
     depends_on:
       postgres:
@@ -175,16 +175,16 @@ services:
       CHARTWARDEN_SOFTWARE_VENDOR_EMAIL: ${CHARTWARDEN_SOFTWARE_VENDOR_EMAIL:-}
       PORT: "3000"
       LOG_LEVEL: info
-      DATABASE_URL: postgres://chartwarden_app:chartwarden-app-dev-password@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      DATABASE_PLATFORM_URL: postgres://chartwarden_platform_login:chartwarden-platform-dev-password@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      DATABASE_DESTRUCTION_URL: postgres://chartwarden_destruction_login:chartwarden-destruction-dev-password@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      DATABASE_URL: postgres://chartwarden_app:${CHARTWARDEN_APP_PASSWORD:-chartwarden-app-dev-password}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      DATABASE_PLATFORM_URL: postgres://chartwarden_platform_login:${CHARTWARDEN_PLATFORM_PASSWORD:-chartwarden-platform-dev-password}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      DATABASE_DESTRUCTION_URL: postgres://chartwarden_destruction_login:${CHARTWARDEN_DESTRUCTION_PASSWORD:-chartwarden-destruction-dev-password}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       REDIS_URL: redis://redis:6379
       OBJECT_STORE_ENDPOINT: http://rustfs:9000
       # Browser uploads PUT directly to a presigned URL, so the API must sign with the host-reachable endpoint.
       # Keep the worker on the internal endpoint below: Docling consumes its presigned URLs inside Compose.
       OBJECT_STORE_PUBLIC_ENDPOINT: http://localhost:9000
-      OBJECT_STORE_ACCESS_KEY: chartwarden
-      OBJECT_STORE_SECRET_KEY: chartwarden-object-store-dev-secret
+      OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:-chartwarden}
+      OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:-chartwarden-object-store-dev-secret}
       OBJECT_STORE_REGION: us-east-1
       # M36 attachment scanner: the ClamAV sidecar. The builtin scanner (EICAR + type check, NOT an antivirus) is
       # opt-in only: MESSAGING_ATTACHMENT_SCANNER=builtin ALLOW_BUILTIN_ATTACHMENT_SCANNER=1 in your .env.
@@ -235,7 +235,7 @@ services:
       APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
       APNS_ENVIRONMENT: ${APNS_ENVIRONMENT:-}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${CHARTWARDEN_API_HOST_PORT:-3000}:3000"
     # M36: clamd is reachable only over the dedicated `scan` network (joined by clamav, api and worker alone), so a
     # compromised sidecar (postgres, rustfs, docling, ...) cannot reach it and clamd cannot reach them.
     networks: [default, scan]
@@ -267,13 +267,13 @@ services:
       MESSAGING_ENCRYPTION_KEY: ${MESSAGING_ENCRYPTION_KEY:-}
       WORKER_PORT: "3001"
       LOG_LEVEL: info
-      DATABASE_URL: postgres://chartwarden_app:chartwarden-app-dev-password@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      DATABASE_PLATFORM_URL: postgres://chartwarden_platform_login:chartwarden-platform-dev-password@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
-      DATABASE_DESTRUCTION_URL: postgres://chartwarden_destruction_login:chartwarden-destruction-dev-password@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      DATABASE_URL: postgres://chartwarden_app:${CHARTWARDEN_APP_PASSWORD:-chartwarden-app-dev-password}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      DATABASE_PLATFORM_URL: postgres://chartwarden_platform_login:${CHARTWARDEN_PLATFORM_PASSWORD:-chartwarden-platform-dev-password}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
+      DATABASE_DESTRUCTION_URL: postgres://chartwarden_destruction_login:${CHARTWARDEN_DESTRUCTION_PASSWORD:-chartwarden-destruction-dev-password}@postgres:5432/${CHARTWARDEN_DB_NAME:-chartwarden}
       REDIS_URL: redis://redis:6379
       OBJECT_STORE_ENDPOINT: http://rustfs:9000
-      OBJECT_STORE_ACCESS_KEY: chartwarden
-      OBJECT_STORE_SECRET_KEY: chartwarden-object-store-dev-secret
+      OBJECT_STORE_ACCESS_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_ACCESS_KEY:-chartwarden}
+      OBJECT_STORE_SECRET_KEY: ${CHARTWARDEN_OBJECT_STORE_APP_SECRET_KEY:-chartwarden-object-store-dev-secret}
       OBJECT_STORE_REGION: us-east-1
       # M36 attachment scanner: the ClamAV sidecar. The builtin scanner (EICAR + type check, NOT an antivirus) is
       # opt-in only: MESSAGING_ATTACHMENT_SCANNER=builtin ALLOW_BUILTIN_ATTACHMENT_SCANNER=1 in your .env.
@@ -289,7 +289,7 @@ services:
       DOCLING_WORKER_URL: http://docling-worker:8000
       DOCLING_WORKER_TOKEN: chartwarden-local-docling-dev-token-not-for-production
     ports:
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:${CHARTWARDEN_WORKER_HOST_PORT:-3001}:3001"
     # M36: clamd is reachable only over the dedicated `scan` network (joined by clamav, api and worker alone), so a
     # compromised sidecar (postgres, rustfs, docling, ...) cannot reach it and clamd cannot reach them.
     networks: [default, scan]

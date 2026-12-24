@@ -84,25 +84,27 @@ export function classifyPayerCoverage(
 
 /** Fetch the patient's coverages when the patient changes; a late response for a previous patient is ignored. */
 export function usePayerPreflight(
+  providerEntityId: string,
   patientId: string,
   serviceFrom: string,
   serviceTo: string,
 ): { status: PayerPreflightStatus; retry: () => void } {
   const client = useApiClient();
+  const providerId = UUID_RE.test(providerEntityId.trim()) ? providerEntityId.trim() : "";
   const trimmed = patientId.trim();
   // The route is an audited PHI read: only ever call it for a well-formed patient id (the lookup field emits the
   // selected option id or "", but a restored draft or a typed value must never reach the API as partial text).
   const id = UUID_RE.test(trimmed) ? trimmed : "";
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  const key = `${id}#${attempt}`;
+  const key = `${providerId}#${id}#${attempt}`;
   // rows === null means the request failed.
   const [loaded, setLoaded] = useState<{ key: string; rows: PayerCoverageRow[] | null } | null>(
     null,
   );
 
   useEffect(() => {
-    if (id === "") return;
+    if (id === "" || providerId === "") return;
     let stale = false;
     const controller = new AbortController();
     // A request that never settles must not lock the form: after the timeout it degrades to "error" (non-blocking,
@@ -113,13 +115,13 @@ export function usePayerPreflight(
       setLoaded({ key, rows: null });
     }, PAYER_CHECK_TIMEOUT_MS);
     client
-      .GET("/api/v1/patients/{id}/payers", {
-        params: { path: { id } },
+      .GET("/api/v1/billing/claims/assembly-patients/{patientId}/coverage", {
+        params: { path: { patientId: id }, query: { providerEntityId: providerId } },
         signal: controller.signal,
       })
       .then(({ data, error }) => {
         if (stale) return;
-        setLoaded({ key, rows: error || !Array.isArray(data?.payers) ? null : data.payers });
+        setLoaded({ key, rows: error || !Array.isArray(data) ? null : data });
       })
       .catch(() => {
         if (!stale) setLoaded({ key, rows: null });
@@ -131,10 +133,16 @@ export function usePayerPreflight(
       // Re-selecting the same patient later must show "loading", not this earlier result.
       setLoaded(null);
     };
-  }, [client, id, key]);
+  }, [client, id, key, providerId]);
 
   // Dates decide coverage; wait for a valid range before judging.
-  if (id === "" || serviceFrom === "" || serviceTo === "" || serviceFrom > serviceTo) {
+  if (
+    providerId === "" ||
+    id === "" ||
+    serviceFrom === "" ||
+    serviceTo === "" ||
+    serviceFrom > serviceTo
+  ) {
     return { status: "idle", retry };
   }
   if (loaded?.key !== key) return { status: "loading", retry };

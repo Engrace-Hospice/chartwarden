@@ -1230,6 +1230,35 @@ export function createDrizzleAdmissionReaderStore(db: DbClient): AdmissionReader
         },
       );
     },
+    async activeAdmissionPatientPage(scope, input) {
+      const limit = Math.max(1, Math.min(input.limit, 101));
+      return withOrgContext(
+        db,
+        {
+          organizationId: scope.orgId,
+          ...ADMISSION_SYSTEM_ACTOR,
+        },
+        async (tx) =>
+          tx
+            .select({ admissionId: ADM.id, patientId: ADM.patientId })
+            .from(ADM)
+            .where(
+              and(
+                eq(ADM.organizationId, scope.orgId),
+                eq(ADM.status, "active"),
+                scope.providerEntityId === undefined
+                  ? undefined
+                  : eq(ADM.providerEntityId, scope.providerEntityId),
+                input.patientId === undefined ? undefined : eq(ADM.patientId, input.patientId),
+                input.afterAdmissionId === undefined
+                  ? undefined
+                  : gt(ADM.id, input.afterAdmissionId),
+              ),
+            )
+            .orderBy(asc(ADM.id))
+            .limit(limit),
+      );
+    },
   };
 }
 

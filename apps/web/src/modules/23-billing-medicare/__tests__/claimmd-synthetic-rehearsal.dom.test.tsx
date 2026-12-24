@@ -38,6 +38,18 @@ describe("M23-CM5-T1 Claim.MD status projection", () => {
               submittedAt: null,
               createdAt: "2026-11-17T15:01:00.000Z",
             },
+            {
+              submissionId: "synthetic-route-changed",
+              kind: "claim_837i",
+              claimControlNumber: "SYNTHETIC-3",
+              attemptIndex: 2,
+              outcome: "failed_portal",
+              dispatchState: "finished",
+              outcomeReason: "CLEARINGHOUSE_AUTHORITY_CHANGED",
+              generatedFileUri: null,
+              submittedAt: null,
+              createdAt: "2026-11-17T15:04:00.000Z",
+            },
           ]}
         />
         <AcknowledgmentsTable
@@ -45,22 +57,38 @@ describe("M23-CM5-T1 Claim.MD status projection", () => {
             {
               acknowledgmentId: "synthetic-ack",
               submissionId: "synthetic-submitted",
-              kind: "277ca",
+              kind: "ack_277ca",
               macJurisdiction: "ngs_j6",
               ackReceivedAt: "2026-11-17T15:02:00.000Z",
               parsedAt: "2026-11-17T15:02:00.000Z",
               outcomeStatus: "rejected",
               parsedPayload: { reasonCodes: ["A7:21"] },
             },
+            {
+              acknowledgmentId: "synthetic-ack-accepted",
+              submissionId: "synthetic-submitted",
+              kind: "ack_277ca",
+              macJurisdiction: "ngs_j6",
+              ackReceivedAt: "2026-11-17T15:03:00.000Z",
+              parsedAt: "2026-11-17T15:03:00.000Z",
+              outcomeStatus: "accepted",
+              parsedPayload: { reasonCodes: [] },
+            },
           ]}
         />
       </>,
     );
 
-    expect(screen.getAllByText("Submitted")).toHaveLength(2);
+    expect(screen.getByText("Submitted to clearinghouse")).toBeTruthy();
     expect(screen.getByText(/Transport outcome uncertain/)).toBeTruthy();
-    expect(screen.getByText("277CA · Claim ack")).toBeTruthy();
+    expect(screen.getByText("Configuration changed — not sent")).toBeTruthy();
+    expect(
+      screen.getByText(/configured Test account or payer route changed before upload/i),
+    ).toBeTruthy();
+    expect(screen.getAllByText("277CA · Claim ack")).toHaveLength(2);
     expect(screen.getByText("Rejected")).toBeTruthy();
-    expect(screen.queryByText(/paid/i)).toBeNull();
+    expect(screen.getByText("Technically accepted")).toBeTruthy();
+    expect(screen.getByText(/not a Medicare adjudication or payment decision/i)).toBeTruthy();
+    expect(screen.queryByText(/paid by Medicare/i)).toBeNull();
   });
 });

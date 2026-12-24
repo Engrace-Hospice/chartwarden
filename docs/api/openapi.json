@@ -87071,6 +87071,181 @@
         }
       }
     },
+    "/api/v1/billing/claims/assembly-patients": {
+      "get": {
+        "operationId": "getApiV1BillingClaimsAssemblypatients",
+        "tags": [
+          "23-billing-medicare"
+        ],
+        "summary": "List active Medicare hospice patients eligible for provider-scoped claim assembly",
+        "parameters": [
+          {
+            "name": "providerEntityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "patientId",
+                          "firstName",
+                          "lastName",
+                          "mrn"
+                        ],
+                        "properties": {
+                          "patientId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "firstName": {
+                            "type": "string"
+                          },
+                          "lastName": {
+                            "type": "string"
+                          },
+                          "mrn": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/claims/assembly-patients/{patientId}/coverage": {
+      "get": {
+        "operationId": "getApiV1BillingClaimsAssemblypatientsByPatientIdCoverage",
+        "tags": [
+          "23-billing-medicare"
+        ],
+        "summary": "Read safe payer coverage facts for a provider-scoped billing assembly patient",
+        "parameters": [
+          {
+            "name": "patientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "providerEntityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "coverageKind",
+                      "rank",
+                      "effectiveFrom",
+                      "effectiveTo"
+                    ],
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "coverageKind": {
+                        "type": "string"
+                      },
+                      "rank": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "effectiveFrom": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "effectiveTo": {
+                        "anyOf": [
+                          {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/billing/claims/in-doubt-submissions": {
       "get": {
         "operationId": "getApiV1BillingClaimsIndoubtsubmissions",
@@ -206002,6 +206177,71 @@
         }
       }
     },
+    "/api/v1/mdm/license/evidence/{id}/revoke": {
+      "post": {
+        "operationId": "postApiV1MdmLicenseEvidenceByIdRevoke",
+        "tags": [
+          "40-mdm"
+        ],
+        "summary": "Append a revocation revision to genuine physician-license evidence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sourceReference"
+                ],
+                "properties": {
+                  "sourceReference": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mdm/license/manual": {
       "post": {
         "operationId": "postApiV1MdmLicenseManual",
@@ -206093,6 +206333,100 @@
                   },
                   "expiresOn": {
                     "format": "date",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mdm/license/verification": {
+      "post": {
+        "operationId": "postApiV1MdmLicenseVerification",
+        "tags": [
+          "40-mdm"
+        ],
+        "summary": "Record human-reviewed, date-bounded genuine physician-license evidence",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "canonicalPhysicianId",
+                  "jurisdiction",
+                  "validFrom",
+                  "validThrough",
+                  "evidenceSourceType",
+                  "sourceReference"
+                ],
+                "properties": {
+                  "canonicalPhysicianId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "jurisdiction": {
+                    "pattern": "^[A-Za-z]{2}$",
+                    "type": "string"
+                  },
+                  "licenseIdentifier": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "validFrom": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "validThrough": {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "evidenceSourceType": {
+                    "anyOf": [
+                      {
+                        "const": "manual_state_board_review",
+                        "type": "string"
+                      },
+                      {
+                        "const": "documented_license_copy",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sourceReference": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$",
                     "type": "string"
                   }
                 }
@@ -351020,6 +351354,7 @@
                 "type": "object",
                 "properties": {
                   "cronExpression": {
+                    "maxLength": 128,
                     "pattern": "^[0-9*/,\\- ]+$",
                     "type": "string"
                   },

@@ -174,11 +174,17 @@ const detail = (over: Record<string, unknown> = {}) => ({
 describe("ClaimEditor — type of bill", () => {
   afterEach(() => window.history.pushState({}, "", "/"));
 
-  function editor(claim: unknown, POST = vi.fn(async () => ok({ validationRunId: RUN }, 202))) {
+  function editor(
+    claim: unknown,
+    POST = vi.fn(async () => ok({ validationRunId: RUN }, 202)),
+    preparation: unknown = null,
+  ) {
     window.history.pushState({}, "", `/billing/claims/${CLAIM}`);
-    const GET = vi.fn(async (path: string) =>
-      path === "/api/v1/billing/claims/{id}" ? ok(claim) : ok([]),
-    );
+    const GET = vi.fn(async (path: string) => {
+      if (path === "/api/v1/billing/claims/{id}") return ok(claim);
+      if (path === "/api/v1/billing/claims/{id}/preparation" && preparation) return ok(preparation);
+      return ok([]);
+    });
     mount(`/billing/claims/${CLAIM}`, <ClaimEditor />, "/billing/claims/:claimId", { GET, POST });
     return { GET, POST };
   }
@@ -203,6 +209,32 @@ describe("ClaimEditor — type of bill", () => {
     expect(first?.[1].headers["Idempotency-Key"]).toBeTruthy();
     expect(second?.[1].headers["Idempotency-Key"]).toBeTruthy();
     expect(second?.[1].headers["Idempotency-Key"]).not.toBe(first?.[1].headers["Idempotency-Key"]);
+  });
+
+  it("shows the server-resolved Test clearinghouse while route or preview readiness is blocked", async () => {
+    editor(detail(), undefined, {
+      route: {
+        status: "not_configured",
+        reasonCode: "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE",
+        configuredClearinghouse: { vendor: "claimmd", mode: "test" },
+      },
+      previewVersion: 3,
+      previewExpiresAt: null,
+      previewConfirmationToken: null,
+      submissionEligible: false,
+      rendererStatus: "blocked",
+      rendererGaps: [{ field: "payerRoute", reason: "missing" }],
+    });
+
+    expect(await screen.findByText("Claim.MD")).toBeTruthy();
+    expect(screen.getByText("Test mode")).toBeTruthy();
+    expect(
+      screen.getByText(/payer route is not verified for this provider and service date/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Configured route: Medicare MAC/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Submit" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 
   it("asks for a replacement on a paid claim and opens the TOB-817 ceremony", async () => {
@@ -276,6 +308,101 @@ describe("ClaimEditor — type of bill", () => {
       `/admissions/${ADM}/discharge-details?claimId=${CLAIM}`,
     );
   });
+
+  it("reviews the exact Claim.MD Test route and requires explicit confirmation before submission", async () => {
+    const POST = vi.fn(async () => ok({ submissionId: "synthetic-submission" }, 202));
+    editor(
+      detail({
+        latestValidation: {
+          validationRunId: RUN,
+          outcome: "ready_for_submission",
+          rulesExecuted: 12,
+          rulesPassed: 12,
+          rulesFailed: 0,
+          rulesWarn: 0,
+          rulesInfo: 0,
+          completedAt: "2026-11-17T15:00:00.000Z",
+        },
+      }),
+      POST,
+      {
+        route: { status: "verified" },
+        previewVersion: 3,
+        previewGeneratedAt: "2026-11-17T15:00:00.000Z",
+        previewExpiresAt: "2099-11-17T15:10:00.000Z",
+        previewConfirmationToken: "synthetic-preview-token",
+        payloadDigest: null,
+        payloadDigestStatus: "not_available_from_read_projection",
+        submissionEligible: true,
+        rendererStatus: "rendered",
+        clearinghouse: { vendor: "claimmd", mode: "test" },
+        billingPreview: {
+          billingProviderName: "Synthetic Hospice Provider",
+          payerName: "Synthetic Medicare Test Payer",
+          tob: "812",
+          serviceFrom: "2026-03-01",
+          serviceTo: "2026-03-31",
+          admissionDate: "2026-01-01",
+          lines: [],
+          diagnosisCodes: [],
+          totalChargeCents: 100,
+          nonCoveredChargeCents: 0,
+        },
+      },
+    );
+
+    expect(await screen.findByText("Claim.MD")).toBeTruthy();
+    expect(screen.getByText("Test mode")).toBeTruthy();
+    expect(screen.getByText("Ready for Test submission")).toBeTruthy();
+    expect(screen.getByText("Synthetic Hospice Provider")).toBeTruthy();
+    expect(screen.getByText("Synthetic Medicare Test Payer")).toBeTruthy();
+    expect(screen.getByText(/not a Medicare adjudication or payment decision/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByRole("heading", { name: "Submit Claim.MD Test claim" })).toBeTruthy();
+    expect(screen.queryByText(/ready for transmission to the MAC/i)).toBeNull();
+    const confirm = screen.getByRole("button", { name: "Submit to Claim.MD Test" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByLabelText(/I reviewed this claim and confirm it should be sent/));
+    fireEvent.click(screen.getByRole("button", { name: "Submit to Claim.MD Test" }));
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(1));
+    const [, request] = POST.mock.calls[0] as unknown as [
+      string,
+      { body: unknown; params: unknown },
+    ];
+    expect(request).toMatchObject({
+      body: {
+        ifVersion: 3,
+        acknowledgeAllOverrides: false,
+        previewConfirmationToken: "synthetic-preview-token",
+      },
+      params: { path: { id: CLAIM }, header: { "If-Match": "3" } },
+    });
+  });
+
+  it("does not label an unknown blocked route as a legacy MAC route", async () => {
+    editor(detail(), vi.fn(), {
+      route: { status: "not_applicable" },
+      previewVersion: 3,
+      previewGeneratedAt: "2026-11-17T15:00:00.000Z",
+      previewExpiresAt: null,
+      previewConfirmationToken: null,
+      payloadDigest: null,
+      payloadDigestStatus: "not_available_from_read_projection",
+      submissionEligible: false,
+      rendererStatus: "blocked",
+      rendererGaps: [{ field: "payer", reason: "missing" }],
+    });
+
+    expect(
+      await screen.findByText(
+        "Configured route details are unavailable because the 837I preview is blocked.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("837I rendering is blocked; route verification could not complete."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Legacy MAC route applies/)).toBeNull();
+  });
 });
 
 describe("ClaimWorkbench — needs-attention filter", () => {
@@ -306,5 +433,16 @@ describe("ClaimWorkbench — needs-attention filter", () => {
         params: { query: { limit: 50, attention: "tob_changed" } },
       }),
     );
+  });
+
+  it("routes a READY claim through the reviewed submission ceremony instead of submitting directly", async () => {
+    const POST = vi.fn();
+    const GET = vi.fn(async () => ok({ items: [detail()], nextCursor: null, hasMore: false }));
+    mount("/billing/claims", <ClaimWorkbench />, "/billing/claims", { GET, POST });
+    await screen.findByRole("link", { name: "CCN-1" });
+    fireEvent.click(screen.getAllByRole("row")[1]!);
+    const reviewLink = await screen.findByRole("link", { name: "Review & submit" });
+    expect(reviewLink.getAttribute("href")).toBe(`/billing/claims/${CLAIM}?ceremony=submit`);
+    expect(POST).not.toHaveBeenCalled();
   });
 });

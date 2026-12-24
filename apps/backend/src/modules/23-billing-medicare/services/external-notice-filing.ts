@@ -185,7 +185,7 @@ export async function closeNoticeAttempt(
   attempt: NoticeAttempt,
   reason: string,
 ): Promise<void> {
-  if (!attempt || attempt.outcome !== "queued") return;
+  if (attempt?.outcome !== "queued") return;
   await submissions.terminalize(attempt.id, {
     outcome: "failed_worker",
     outcomeReason: reason,
@@ -193,6 +193,34 @@ export async function closeNoticeAttempt(
     submittedAt: null,
     workerCorrelationId: null,
   });
+}
+
+/**
+ * Settle a render/source refusal before any dispatch reservation exists. This is narrower than
+ * `closeNoticeAttempt`: only a queued attempt with a still-pending dispatch fence may be closed
+ * here. Otherwise a completed BullMQ job could leave an apparently live queued attempt that a
+ * later API retry would collapse onto, even though no job can transmit it.
+ */
+export async function failNoticeAttemptBeforeDispatch(
+  submissions: Pick<Submissions, "terminalize">,
+  attempt: Pick<NonNullable<NoticeAttempt>, "id" | "outcome" | "dispatchState">,
+  reason: string,
+): Promise<boolean> {
+  if (attempt.outcome !== "queued") return false;
+  if (attempt.dispatchState !== "pending") {
+    throw new Error("notice attempt cannot be failed before dispatch after dispatch has started");
+  }
+  if (!/^[A-Za-z0-9_.:-]{1,96}$/.test(reason)) {
+    throw new Error("notice pre-dispatch failure reason is not a safe code");
+  }
+  await submissions.terminalize(attempt.id, {
+    outcome: "failed_worker",
+    outcomeReason: reason,
+    generatedFileUri: null,
+    submittedAt: null,
+    workerCorrelationId: null,
+  });
+  return true;
 }
 
 /**

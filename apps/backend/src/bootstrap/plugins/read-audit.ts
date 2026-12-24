@@ -316,9 +316,13 @@ export function applyReadAuditCoverage(
             }
             const attributed = disclosed.length > 0 ? disclosed : [patientId];
             for (const attributedPatientId of attributed) {
+              const attributedResourceId =
+                resourceId ||
+                (cfg.resourceKind === "patient" ? attributedPatientId : undefined) ||
+                "";
               await auditPhiRead(tx, auditCtx, {
                 resourceKind: cfg.resourceKind,
-                resourceId,
+                resourceId: attributedResourceId,
                 patientId: attributedPatientId,
                 fields: cfg.fields,
                 severity: cfg.severity,

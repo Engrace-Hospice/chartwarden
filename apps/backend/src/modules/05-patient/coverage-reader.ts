@@ -12,8 +12,12 @@
 // alone (M24 stores only the masked tail; D12 / §3.6).
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import type { PatientCoverage, PatientCoverageReader } from "@chartwarden/types";
-import { and, eq } from "drizzle-orm";
+import type {
+  PatientBillingAssemblySelection,
+  PatientCoverage,
+  PatientCoverageReader,
+} from "@chartwarden/types";
+import { and, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { coverageForRange, inForceOn } from "./coverage-intervals";
 
 const day = (d: Date | string | null): string | null => {
@@ -60,6 +64,43 @@ export function buildPatientCoverageReader(db: DbClient): PatientCoverageReader 
     );
 
   return {
+    async activeMedicareFfsPatientsForOrg({ organizationId, patientIds, asOf }) {
+      const uniqueIds = [...new Set(patientIds)];
+      if (uniqueIds.length === 0) return [];
+      const rows = await withOrgContext(db, { organizationId, userId: "system" }, (tx) =>
+        tx
+          .select({
+            patientId: PATIENT.id,
+            firstName: PATIENT.legalFirstName,
+            lastName: PATIENT.legalLastName,
+            mrn: PATIENT.mrn,
+          })
+          .from(PATIENT)
+          .innerJoin(
+            PAYER,
+            and(
+              eq(PAYER.patientId, PATIENT.id),
+              eq(PAYER.organizationId, PATIENT.organizationId),
+              eq(PAYER.rank, 1),
+              eq(PAYER.coverageKind, "medicare_ffs"),
+              lte(PAYER.effectiveFrom, asOf),
+              or(isNull(PAYER.effectiveTo), gte(PAYER.effectiveTo, asOf)),
+            ),
+          )
+          .where(
+            and(
+              eq(PATIENT.organizationId, organizationId),
+              inArray(PATIENT.id, uniqueIds),
+              eq(PATIENT.status, "active"),
+            ),
+          )
+          .orderBy(PATIENT.legalLastName, PATIENT.legalFirstName, PATIENT.id),
+      );
+      const unique = new Map<string, PatientBillingAssemblySelection>();
+      for (const row of rows) unique.set(row.patientId, row);
+      return [...unique.values()];
+    },
+
     async coveragesForPatient({ organizationId, patientId }) {
       const rows = await load(organizationId, patientId);
       return [...rows].sort((a, b) => a.rank - b.rank);

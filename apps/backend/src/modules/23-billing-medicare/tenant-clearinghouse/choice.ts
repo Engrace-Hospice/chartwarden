@@ -31,6 +31,7 @@ import {
 } from "@chartwarden/x12-837-client";
 import { eq } from "drizzle-orm";
 import { CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS_ENV, isOrgIdList } from "../../../bootstrap/env";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import { baaEnded } from "./baa";
 import type { ConfigRow } from "./config-store";
 import type { PlatformFallback } from "./service";
@@ -128,6 +129,15 @@ export function decideClaimsBilling(choice: TenantClearinghouseChoice): ClaimsBi
   // An ended BAA first: the config may still read `active`, and an active row would otherwise be entitled.
   if (choice.baaExpired === true && choice.baaRevoked !== true)
     return { entitled: false, reason: "clearinghouse_baa_expired" };
+  if (
+    choice.offlineExecution === "synthetic_uat" &&
+    choice.vendor === "claimmd" &&
+    choice.mode === "test" &&
+    choice.status === "draft" &&
+    choice.baaRevoked !== true
+  ) {
+    return { entitled: true };
+  }
   if (transmitsThroughChartWarden(choice)) return { entitled: true };
   if (choice.vendor === null) return { entitled: false, reason: "clearinghouse_not_chosen" };
   if (choice.vendor === "outside") return { entitled: false, reason: "clearinghouse_outside" };
@@ -140,6 +150,8 @@ export function createTenantClearinghouseReader(deps: {
   readonly platformFallback: (organizationId: string) => PlatformFallback | null;
   /** The clock a BAA end date is judged against (the Eastern day of this instant); tests drive it. Default: the wall clock. */
   readonly now?: (() => Date) | undefined;
+  /** Trusted offline-only capability; never derived from a tenant choice or request. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
 }): TenantClearinghouseReader {
   const C = schema.tenantClearinghouseConfig;
   return {
@@ -152,11 +164,19 @@ export function createTenantClearinghouseReader(deps: {
           .limit(1);
         return found ?? null;
       });
-      return choiceOf(
+      const choice = choiceOf(
         row,
         deps.platformFallback(organizationId),
         medicareReceiptDay((deps.now ?? (() => new Date()))()),
       );
+      if (
+        row &&
+        deps.offlineExecution &&
+        (await deps.offlineExecution.authorizeConfiguration(organizationId, row))
+      ) {
+        return { ...choice, offlineExecution: "synthetic_uat" };
+      }
+      return choice;
     },
   };
 }

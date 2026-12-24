@@ -29,12 +29,11 @@ import type { CSSProperties, JSX, ReactNode } from "react";
 // route's query schema is not emitted into openapi.json), so the cursor/filter query is passed through a
 // narrow cast — the server stays the authoritative parser of the query envelope.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { BillingTabs } from "../../shell/billing-tabs";
 import { PatientLookupField, ProviderEntityLookupField } from "../../shell/entity-lookups";
 import { claimStateTone, dollars, statusLabel, tobLabel } from "./billing-status";
 import type { ClaimAttention } from "./discharge-attention";
-import { authFailureRedirect } from "./write-workflow";
 
 interface ClaimSummary {
   claimId: string;
@@ -335,7 +334,7 @@ export function ClaimWorkbench(): JSX.Element {
       detail={
         selected ? (
           <RightDetailPanel title="Claim Preview" onClose={() => setSelected(null)} hideScrollbar>
-            <ClaimPreview claim={selected} onChanged={() => void load(null, false)} />
+            <ClaimPreview claim={selected} />
           </RightDetailPanel>
         ) : null
       }
@@ -434,64 +433,17 @@ function ClaimTable({
   );
 }
 
-// ── right-panel claim preview: a one-click Submit + links into the full editor for Replace/Void ────────
+// ── right-panel claim preview: consequential submission actions continue through the full editor review ──
 // TASK-021/FLOW-008 — Replace/Void used to write directly from this compact panel with a fabricated
 // `reason: ""` (always 422, since the server requires >=20 real chars + `ifVersion`). Rather than duplicate
 // the reason-capture ceremony a second time here, those two actions now deep-link to the claim editor, which
 // already builds the correct payload — a consequential, irreversible act like voiding a submitted Medicare
 // claim also deserves the editor's full context, not a compact preview.
-function ClaimPreview({
-  claim,
-  onChanged,
-}: {
-  claim: ClaimSummary;
-  onChanged: () => void;
-}): JSX.Element {
-  const client = useApiClient();
-  const navigate = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+function ClaimPreview({ claim }: { claim: ClaimSummary }): JSX.Element {
   // ADR-0110 — submitting a claim is new claims-billing work: paused without the add-on (when enforced). A void
   // (TOB 818) is not: the server lets it through, so the button stays live for one.
   const claimsBilling = useClaimsBilling();
   const submitPaused = claimsBilling.blocked && claim.tob !== "818";
-
-  // Submit carries no reason, so it stays a direct one-click action here. It sends If-Match (the claim
-  // version) for §2.5 optimistic concurrency; a 409 means the row moved under us (reopen to retry), a 422
-  // carries the validation envelope, a 503 means the write seam is unbound, and a step-up denial routes to
-  // the real /step-up screen (returning here) rather than a dead-end inline message.
-  const submit = useCallback(async () => {
-    setBusy(true);
-    setActionError(null);
-    const { error: err, response } = (await client.POST("/api/v1/billing/claims/{id}/submit", {
-      params: { path: { id: claim.claimId }, header: { "If-Match": String(claim.version) } },
-      body: {},
-    } as never)) as { error?: { error?: { code?: string } }; response?: Response };
-    if (err) {
-      const redirect = authFailureRedirect(
-        response?.status,
-        err?.error?.code,
-        window.location.pathname,
-      );
-      if (redirect) {
-        navigate(redirect);
-        return;
-      }
-      setBusy(false);
-      if (response?.status === 409)
-        setActionError("This claim changed since you opened it — reopen to retry.");
-      else if (response?.status === 422)
-        setActionError("Validation failed — resolve the claim's open findings first.");
-      else if (response?.status === 503)
-        setActionError("Billing write seam unavailable — try again shortly.");
-      else if (response?.status === 403)
-        setActionError("You do not have permission for this action.");
-      else setActionError("The action could not be completed.");
-      return;
-    }
-    setBusy(false);
-    onChanged();
-  }, [client, claim.claimId, claim.version, navigate, onChanged]);
 
   const canSubmit = claim.state === "ready";
   const canReplaceVoid = claim.state === "paid" || claim.state === "ack_accepted";
@@ -516,14 +468,16 @@ function ClaimPreview({
         <Link to="/billing/claims/new" style={ghostButtonStyle}>
           Assemble new
         </Link>
-        <button
-          type="button"
-          disabled={!canSubmit || busy || submitPaused}
-          onClick={() => void submit()}
+        <Link
+          to={`/billing/claims/${claim.claimId}?ceremony=submit`}
+          aria-disabled={!canSubmit || submitPaused}
           style={canSubmit && !submitPaused ? primaryButtonStyle : disabledButtonStyle}
+          onClick={(event) => {
+            if (!canSubmit || submitPaused) event.preventDefault();
+          }}
         >
-          {busy ? "Submitting…" : "Submit"}
-        </button>
+          Review &amp; submit
+        </Link>
         <Link
           to={`/billing/claims/${claim.claimId}?ceremony=replace`}
           aria-disabled={!canReplaceVoid}
@@ -546,11 +500,6 @@ function ClaimPreview({
         </Link>
       </div>
 
-      {actionError ? (
-        <p role="alert" style={{ margin: 0, fontSize: "0.8rem", color: "var(--color-error)" }}>
-          {actionError}
-        </p>
-      ) : null}
       <Link
         to={`/billing/claims/${claim.claimId}`}
         style={{ fontSize: "0.8rem", color: "var(--color-primary)" }}

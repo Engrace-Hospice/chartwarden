@@ -72,4 +72,39 @@ describe("Claim.MD submission evidence cipher", () => {
       }),
     ).rejects.toThrow();
   });
+
+  it("round-trips exact outbound X12 with a separate tenant-DEK purpose and row binding", async () => {
+    const cipher = createClaimMdEvidenceCipher({
+      dekForOrg: async () => ({ version: "synthetic-v1", key }),
+      dekForOrgVersion: async () => ({ version: "synthetic-v1", key }),
+    });
+    const x12 =
+      "ISA*00*          *00*          *ZZ*SYNTHUAT1      *ZZ*CLAIMMD        *261001*1200*^*00501*000000001*0*P*:~GS*HC*SYNTHUAT1*CLAIMMD*20261001*1200*1*X*005010X223A2~ST*837*0001~SE*2*0001~GE*1*1~IEA*1*000000001~";
+    const sealed = await cipher.sealPayload({
+      evidenceId: evidence,
+      organizationId: org,
+      providerEntityId: provider,
+      attemptKey: "claim-attempt-synthetic",
+      payload: x12,
+    });
+    expect(sealed).not.toContain(x12);
+    await expect(
+      cipher.openPayload({
+        evidenceId: evidence,
+        organizationId: org,
+        providerEntityId: provider,
+        attemptKey: "claim-attempt-synthetic",
+        sealed,
+      }),
+    ).resolves.toBe(x12);
+    await expect(
+      cipher.openPayload({
+        evidenceId: evidence,
+        organizationId: org,
+        providerEntityId: provider,
+        attemptKey: "different-attempt",
+        sealed,
+      }),
+    ).rejects.toThrow();
+  });
 });

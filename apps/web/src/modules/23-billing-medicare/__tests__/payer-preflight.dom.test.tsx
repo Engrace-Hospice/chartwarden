@@ -26,6 +26,33 @@ vi.mock("../../../shell/entity-lookups", () => {
   return { ProviderEntityLookupField: field(), PatientLookupField: field() };
 });
 
+// This suite isolates the payer preflight behavior. The authenticated browser journey covers the
+// provider-scoped autocomplete; here the field stub represents an already selected patient.
+vi.mock("@chartwarden/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@chartwarden/ui")>();
+  return {
+    ...actual,
+    EntityLookupField: ({
+      label,
+      value,
+      onChange,
+      disabled,
+    }: {
+      label: string;
+      value: string;
+      onChange: (value: string, option: null) => void;
+      disabled?: boolean;
+    }) => (
+      <input
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value, null)}
+      />
+    ),
+  };
+});
+
 import { ClaimAssemblyWizard } from "../claim-assembly-wizard";
 
 afterEach(() => {
@@ -34,6 +61,7 @@ afterEach(() => {
 });
 
 const PT1 = "11111111-1111-4111-8111-111111111111";
+const PROVIDER1 = "44444444-4444-4444-8444-444444444444";
 const OLD = "22222222-2222-4222-8222-222222222222";
 const NEW = "33333333-3333-4333-8333-333333333333";
 
@@ -56,9 +84,11 @@ function mount(get: ReturnType<typeof vi.fn>, post: ReturnType<typeof vi.fn> = v
     </ApiClientProvider>,
   );
 }
-const payers = (...rows: PayerCoverageRow[]) => vi.fn(async () => ({ data: { payers: rows } }));
+const payers = (...rows: PayerCoverageRow[]) => vi.fn(async () => ({ data: rows }));
 function fill(patient = PT1) {
-  fireEvent.change(screen.getByLabelText("Provider entity"), { target: { value: "pe1" } });
+  fireEvent.change(screen.getByLabelText("Provider entity"), {
+    target: { value: PROVIDER1 },
+  });
   fireEvent.change(screen.getByLabelText("Patient"), { target: { value: patient } });
   fireEvent.change(screen.getByLabelText("Service from"), { target: { value: "2026-10-01" } });
   fireEvent.change(screen.getByLabelText("Service to"), { target: { value: "2026-10-31" } });
@@ -112,6 +142,9 @@ describe("ClaimAssemblyWizard payer preflight", () => {
     const get = payers();
     mount(get);
     expect(liveRegion().textContent).toBe("");
+    fireEvent.change(screen.getByLabelText("Provider entity"), {
+      target: { value: PROVIDER1 },
+    });
     fireEvent.change(screen.getByLabelText("Patient"), { target: { value: PT1 } });
     await act(async () => {});
     expect(liveRegion().textContent).toBe("");
@@ -161,7 +194,7 @@ describe("ClaimAssemblyWizard payer preflight", () => {
     const get = vi
       .fn()
       .mockRejectedValueOnce(new Error("net"))
-      .mockResolvedValue({ data: { payers: [row()] } });
+      .mockResolvedValue({ data: [row()] });
     mount(get);
     fill();
     await screen.findByText(/could not be checked/i);
@@ -213,10 +246,10 @@ describe("ClaimAssemblyWizard payer preflight", () => {
     const resolvers: Record<string, (v: unknown) => void> = {};
     const signals: Record<string, AbortSignal> = {};
     const get = vi.fn(
-      (_path: string, opts: { params: { path: { id: string } }; signal: AbortSignal }) =>
+      (_path: string, opts: { params: { path: { patientId: string } }; signal: AbortSignal }) =>
         new Promise((resolve) => {
-          resolvers[opts.params.path.id] = resolve;
-          signals[opts.params.path.id] = opts.signal;
+          resolvers[opts.params.path.patientId] = resolve;
+          signals[opts.params.path.patientId] = opts.signal;
         }),
     );
     mount(get);
@@ -225,7 +258,7 @@ describe("ClaimAssemblyWizard payer preflight", () => {
     expect(assemble().disabled).toBe(true); // still checking the new patient
     expect(signals[OLD]?.aborted).toBe(true);
     expect(signals[NEW]?.aborted).toBe(false);
-    resolvers[NEW]?.({ data: { payers: [row()] } });
+    resolvers[NEW]?.({ data: [row()] });
     await waitFor(() => expect(liveRegion().textContent).toMatch(/primary payer/i));
     resolvers[OLD]?.({ data: { payers: [] } }); // late, for the previous patient
     await act(async () => {});

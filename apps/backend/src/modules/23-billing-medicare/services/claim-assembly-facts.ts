@@ -46,7 +46,10 @@ export interface AssemblyFactsInput {
   readonly patientId: string;
   readonly serviceFrom: string;
   readonly serviceTo: string;
-  /** Present only for request assembly; background validation has no eligible synthetic fixture identity. */
+  /**
+   * The requesting actor for ordinary assembly or the worker actor for revalidation. The isolated Billing UAT
+   * worker is represented by an empty user ID and may use only the exact task-local synthetic wage-index lane.
+   */
   readonly actorUserId?: string;
 }
 

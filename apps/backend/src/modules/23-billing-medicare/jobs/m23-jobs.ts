@@ -9,6 +9,7 @@ import {
   deriveControlNumber,
   generateExternalPatientControlNumber,
   medicareReceiptDay,
+  noeMachine,
   parseControlNumber,
   reduce as reduceClaim,
   repositories,
@@ -59,7 +60,7 @@ import {
   scopeKey,
 } from "@chartwarden/x12-837-client";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
-import { and, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   type HoldableJob,
   holdUnlessClaimsBillingEntitled,
@@ -73,10 +74,14 @@ import { buildClaim837iPersistencePort, loadAndRender837i } from "../services/cl
 import { type Claim837iSubmitDeps, renderClaimForTransport } from "../services/claim-837i-submit";
 import { reviewedClaimSourceIsStale } from "../services/claim-preview-integrity";
 import type { DdeWatchdogPort } from "../services/dde-watchdog";
+import { failNoticeAttemptBeforeDispatch } from "../services/external-notice-filing";
 import type { MedicareNoticeDispatchStateMachine } from "../services/medicare-notice-dispatch";
 import type { MedicareNoticeIssueObservation } from "../services/medicare-notice-operational-issues";
 import { noticeDeadlineIssueObservation } from "../services/medicare-notice-operational-issues";
-import type { MedicareNoticeRenderer } from "../services/medicare-notice-renderer";
+import {
+  MedicareNoticeRenderHold,
+  type MedicareNoticeRenderer,
+} from "../services/medicare-notice-renderer";
 import {
   type SyntheticClaimRenderer,
   invokeSyntheticClaimMdFakeUpload,
@@ -93,9 +98,11 @@ import { CLAIMMD_M23_PAYER_ROUTES_ENV, CLEARINGHOUSE_PAYER_ID_ENV } from "./clea
 import {
   ClearinghouseTransportError,
   type M23TransportDeps,
+  OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE,
   type TransportAck,
   activeTransport,
   assertOrgBound,
+  authorizeOfflineClearinghouseTransaction,
   failureLabel,
   hasPerOrgTransport,
   priorClaimAttempt,
@@ -112,7 +119,12 @@ import {
   isCredentialUnreadable,
   reportClearinghouseUnresolved,
 } from "./clearinghouse-unbound-hold";
-import { type AckPayerDates, applyNoticeAck, sanitizeAckReasonCodes } from "./notice-ack-jobs";
+import {
+  type AckPayerDates,
+  type OfflineSyntheticClearinghouseAckProvenance,
+  applyNoticeAck,
+  sanitizeAckReasonCodes,
+} from "./notice-ack-jobs";
 import {
   M23_NOTICE_PARK_QUEUES,
   assertNoticeMayTransmit,
@@ -341,6 +353,8 @@ export interface MacPortalPort {
     readonly locationId?: string | null;
     readonly noticeId?: string;
     readonly expectedRouteFingerprint?: string;
+    /** Immutable validation source fingerprint captured by the prepared submission. */
+    readonly reviewedSourceFingerprint?: string;
     readonly submittedLines?: readonly {
       readonly internalClaimLineId: string | null;
       readonly revenueCode: string;
@@ -2235,6 +2249,7 @@ export async function runClaimSubmit(
     uploaded = await macPortalOf(deps, orgTransport).upload({
       organizationId: job.organizationId,
       providerEntityId: prepared.claim.providerEntityId,
+      effectiveDate: prepared.claim.serviceFrom,
       kind: "claim_837i",
       x12: prepared.generated.x12,
       stediJson: prepared.generated.stediJson,
@@ -2245,6 +2260,7 @@ export async function runClaimSubmit(
       submissionId: job.submissionId,
       attemptIndex: job.attemptIndex,
       expectedRouteFingerprint: job.expectedRouteFingerprint,
+      reviewedSourceFingerprint: job.reviewedSourceFingerprint,
     });
   } catch (error) {
     if (error instanceof ClearinghouseTransportError && !error.ambiguous) {
@@ -2257,7 +2273,10 @@ export async function runClaimSubmit(
           "sending",
           {
             outcome: "failed_portal",
-            outcomeReason: error.code,
+            outcomeReason:
+              error.code === OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE
+                ? "CLEARINGHOUSE_AUTHORITY_CHANGED"
+                : error.code,
             generatedFileUri: null,
             submittedAt: null,
             workerCorrelationId: prepared.generated.correlationId,
@@ -2399,14 +2418,20 @@ export async function claimSubmissionBindingMatches(
   const [current] = await tx
     .select({
       id: schema.tenantClearinghouseConfig.id,
+      organizationId: schema.tenantClearinghouseConfig.organizationId,
       vendor: schema.tenantClearinghouseConfig.vendor,
       mode: schema.tenantClearinghouseConfig.mode,
-      status: schema.tenantClearinghouseConfig.status,
       version: schema.tenantClearinghouseConfig.version,
       credentialFingerprint: schema.tenantClearinghouseConfig.credentialFingerprint,
-      organizationId: schema.tenantClearinghouseConfig.organizationId,
-      baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+      credentialFingerprintKeyId: schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+      status: schema.tenantClearinghouseConfig.status,
       baaExpiresOn: schema.tenantClearinghouseConfig.baaExpiresOn,
+      baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+      baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+      baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+      baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+      baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+      hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
     })
     .from(schema.tenantClearinghouseConfig)
     .where(eq(schema.tenantClearinghouseConfig.organizationId, submission.organizationId))
@@ -2420,20 +2445,65 @@ export async function claimSubmissionBindingMatches(
       submission.clearinghouseCredentialFingerprint === null
     );
   }
-  return Boolean(
+  const immutableBindingMatches = Boolean(
     current &&
       current.id === submission.clearinghouseConfigId &&
       current.organizationId === submission.organizationId &&
-      current.status === "active" &&
-      current.baaRevokedAt === null &&
-      // An expiry never moves the status off `active` (a revoke does), so the end date is re-judged here: a job that resolved
-      // its transport before Eastern midnight does not dispatch after it (CW-AC-17).
-      !baaEnded(current.baaExpiresOn, medicareReceiptDay(new Date())) &&
       current.vendor === expectedVendor &&
       current.mode === submission.clearinghouseMode &&
       current.version === submission.clearinghouseConfigVersion &&
       current.credentialFingerprint === submission.clearinghouseCredentialFingerprint,
   );
+  if (!immutableBindingMatches || !current) return false;
+
+  const ordinaryConfigurationReady =
+    current.status === "active" &&
+    current.baaRevokedAt === null &&
+    // Rejudge BAA expiry at worker execution, not when the preview was made.
+    !baaEnded(current.baaExpiresOn, medicareReceiptDay(new Date()));
+  const offlineConfigurationReady = Boolean(
+    transport.offlineExecution &&
+      expectedVendor === "claimmd" &&
+      submission.clearinghouseMode === "test" &&
+      (await transport.offlineExecution.authorizeConfiguration(submission.organizationId, current)),
+  );
+  if (!ordinaryConfigurationReady && !offlineConfigurationReady) return false;
+
+  if (offlineConfigurationReady) {
+    // Offline account authorization does not waive the live route check. Resolve the current
+    // persisted institutional route under the same tenant context and require the fingerprint
+    // captured by preparation to remain exact before the worker proceeds.
+    try {
+      const [claim] = await tx
+        .select({
+          id: schema.claim.id,
+          providerEntityId: schema.claim.providerEntityId,
+          serviceFrom: schema.claim.serviceFrom,
+        })
+        .from(schema.claim)
+        .where(
+          and(
+            eq(schema.claim.id, submission.claimId as string),
+            eq(schema.claim.organizationId, submission.organizationId),
+          ),
+        )
+        .limit(1);
+      if (!claim || claim.providerEntityId !== submission.providerEntityId) return false;
+      const context = await transport.contexts.contextFor(
+        submission.organizationId,
+        claim.providerEntityId,
+        { effectiveDate: claim.serviceFrom, claimId: claim.id },
+      );
+      if (
+        context.usage !== "test" ||
+        context.claimMdRouteFingerprint !== submission.expectedRouteFingerprint
+      )
+        return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Resolve a retry from the row that actually won the idempotent append race. */
@@ -2615,9 +2685,6 @@ export async function runNoeSubmit(
   job: NoeSubmitJob,
 ): Promise<void> {
   const noes = new NoeRepository(tx);
-
-  // Owner decision D4: never generate or upload for an org whose clearinghouse is not live (the worker pre-flight parks or holds).
-  await assertNoticeMayTransmit(deps, job.organizationId, "noe");
   // Locked to the end of this transaction (past the upload): a concurrent record / park waits and loses its version check.
   const noe = await noes.findByIdForUpdate(job.noeId);
   if (!noe) throw new Error(`noe_record ${job.noeId} not found`);
@@ -2630,12 +2697,159 @@ export async function runNoeSubmit(
     controlNumber: noe.noeControlNumber,
     externalFilingStatus: noe.externalFilingStatus,
   });
-  if (!settled.proceed) return;
+  if (!settled.proceed) {
+    // Recover the narrow crash window after the one-use dispatch outcome committed but before the
+    // NOE READY→SUBMITTED state transition committed. The linked durable attempt proves ownership.
+    const existing = await new ClaimSubmissionRepository(tx).findById(job.submissionId);
+    if (
+      existing?.organizationId === job.organizationId &&
+      existing.kind === "noe" &&
+      existing.noeId === noe.id &&
+      existing.outcome === "submitted" &&
+      noe.state === "ready"
+    ) {
+      await markNoeSubmitted(
+        tx,
+        deps,
+        noes,
+        noe,
+        job.submissionId,
+        existing.submittedAt ?? new Date(),
+      );
+    }
+    return;
+  }
 
-  // Rendering is never dispatch authorization. The preflight owns artifact preparation and holds
-  // the job until a verified transport can consume the immutable artifact under its original
-  // account/attempt identity. This defensive branch must not call a gateway or terminalize the row.
-  throw new Error("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
+  // Close filed or already-settled attempts before consulting transport availability. A missing or
+  // revoked route must not strand a notice that has already been filed outside ChartWarden. For a
+  // still-queued attempt, the same fresh account/route/transaction policy used by holdBeforeRun is
+  // checked before rendering or upload; the worker never treats its queue payload as authorization.
+  await assertNoticeMayTransmit(deps, job.organizationId, "noe", {
+    providerEntityId: noe.providerEntityId,
+    effectiveDate: noe.electionEffectiveDate,
+  });
+
+  if (!deps.noticeRenderer || !deps.noticeDispatch || !deps.transport) {
+    throw new Error("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
+  }
+  let rendered: Awaited<ReturnType<MedicareNoticeRenderer["renderNoe"]>>;
+  try {
+    rendered = await deps.noticeRenderer.renderNoe({
+      organizationId: job.organizationId,
+      noticeId: noe.id,
+      submissionId: job.submissionId,
+    });
+    if (rendered.kind !== "noe") throw new Error("M23_NOTICE_RENDER_IDENTITY_INVALID");
+  } catch (error) {
+    // Rendering is before reservation and before the HTTP boundary. Record a known non-send so a
+    // later authorized API submit can create a fresh attempt after the source is corrected. Never
+    // persist arbitrary renderer messages: upstream exceptions can contain protected values.
+    // The renderer's typed codes are intentionally PHI-safe (they contain only a prerequisite code
+    // and optional schema path). Preserve those codes in the durable attempt so the operator can
+    // correct the owning source instead of seeing an opaque generic failure.
+    const reason =
+      error instanceof MedicareNoticeRenderHold
+        ? `${error.code}${
+            error.field && /^[A-Za-z0-9_.-]{1,64}$/.test(error.field) ? `:${error.field}` : ""
+          }`
+        : error instanceof Error && /^M23_NOTICE_RENDER_[A-Z_]+$/.test(error.message)
+          ? error.message
+          : "NOTICE_RENDER_FAILED";
+    await failNoticeAttemptBeforeDispatch(
+      new ClaimSubmissionRepository(tx),
+      settled.attempt,
+      reason,
+    );
+    return;
+  }
+  // Recheck after rendering so a route/account revocation or drift cannot be hidden by artifact work.
+  await assertNoticeMayTransmit(deps, job.organizationId, "noe", {
+    providerEntityId: noe.providerEntityId,
+    effectiveDate: noe.electionEffectiveDate,
+  });
+  const reservation = await deps.noticeDispatch.reserve(
+    rendered,
+    (deps.now ?? (() => new Date()))(),
+  );
+  if (reservation.kind === "already_started") return;
+
+  let uploadInvoked = false;
+  try {
+    // Last fresh authorization check immediately before the adapter call.
+    await assertNoticeMayTransmit(deps, job.organizationId, "noe", {
+      providerEntityId: noe.providerEntityId,
+      effectiveDate: noe.electionEffectiveDate,
+    });
+    uploadInvoked = true;
+    const receipt = await transportUploadPerOrg({ transport: deps.transport })({
+      organizationId: job.organizationId,
+      providerEntityId: noe.providerEntityId,
+      effectiveDate: noe.electionEffectiveDate,
+      kind: "noe",
+      x12: rendered.x12,
+      controlNumber: noe.noeControlNumber,
+      idempotencyKey: submissionKeyFor("noe", noe.noeControlNumber),
+      submissionId: job.submissionId,
+      attemptIndex: settled.attempt.attemptIndex,
+      noticeId: noe.id,
+    });
+    if (!receipt.accepted) throw new Error("M23_NOTICE_UPLOAD_NOT_ACCEPTED");
+    const submittedAt = (deps.now ?? (() => new Date()))();
+    await deps.noticeDispatch.finishTransportReceipt({
+      organizationId: job.organizationId,
+      submissionId: job.submissionId,
+      dispatchToken: reservation.identity.dispatchToken,
+      receiptReference: receipt.generatedFileUri,
+      correlationId: job.submissionId,
+      receivedAt: submittedAt,
+    });
+    await markNoeSubmitted(tx, deps, noes, noe, job.submissionId, submittedAt);
+  } catch (error) {
+    const code = failureLabel(error)
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, "_")
+      .slice(0, 64);
+    if (uploadInvoked && (!(error instanceof ClearinghouseTransportError) || error.ambiguous)) {
+      await deps.noticeDispatch.markInDoubt({
+        organizationId: job.organizationId,
+        submissionId: job.submissionId,
+        dispatchToken: reservation.identity.dispatchToken,
+        reasonCode: code || "NOTICE_UPLOAD_UNCERTAIN",
+      });
+      return;
+    }
+    await deps.noticeDispatch.finishKnownNotSent({
+      organizationId: job.organizationId,
+      submissionId: job.submissionId,
+      dispatchToken: reservation.identity.dispatchToken,
+      reasonCode: code || "NOTICE_UPLOAD_REFUSED",
+    });
+  }
+}
+
+async function markNoeSubmitted(
+  tx: BillingDb,
+  deps: M23WorkerDeps,
+  noes: InstanceType<typeof NoeRepository>,
+  noe: repositories.NoeRecord,
+  submissionId: string,
+  submittedAt: Date,
+): Promise<void> {
+  if (noe.state === "submitted") return;
+  if (noe.state !== "ready") throw new Error("M23_NOE_SUBMIT_STATE_CHANGED");
+  const stepped = noeMachine.reduce(noe.state, "submit");
+  if (stepped.error) throw new Error(`M23_NOE_SUBMIT_${stepped.error}`);
+  const result = await noes.transitionToState(noe.id, noe.version, stepped.state, {
+    latestSubmissionId: submissionId,
+  });
+  if (!result.ok) throw new Error("M23_NOE_SUBMIT_VERSION_CONFLICT");
+  await outboxOf(deps).publish(tx, {
+    eventName: "m23.noe.submitted",
+    organizationId: noe.organizationId,
+    aggregateKind: "noe_record",
+    aggregateId: noe.id,
+    payload: { noeId: noe.id, submissionId, submittedAt: submittedAt.toISOString() },
+  });
 }
 
 /** `notr.submit`: fail closed like {@link runNoeSubmit} until authoritative notice facts are wired. */
@@ -2646,7 +2860,6 @@ export async function runNotrSubmit(
 ): Promise<void> {
   const notrs = new NotrRepository(tx);
 
-  await assertNoticeMayTransmit(deps, job.organizationId, "notr");
   const notr = await notrs.findByIdForUpdate(job.notrId);
   if (!notr) throw new Error(`notr_record ${job.notrId} not found`);
   const settled = await settleNoticeJobAttempt(tx, {
@@ -2659,6 +2872,11 @@ export async function runNotrSubmit(
     externalFilingStatus: notr.externalFilingStatus,
   });
   if (!settled.proceed) return;
+
+  await assertNoticeMayTransmit(deps, job.organizationId, "notr", {
+    providerEntityId: notr.providerEntityId,
+    effectiveDate: notr.effectiveEndDate,
+  });
 
   throw new Error("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
 }
@@ -2847,6 +3065,7 @@ interface RoutedAck {
   readonly receivedAt: Date;
   /** The payer-stamped dates the gateway parsed (a notice's `payer_status_date`). */
   readonly payerDates?: AckPayerDates;
+  readonly syntheticProvenance?: OfflineSyntheticClearinghouseAckProvenance;
 }
 
 /**
@@ -2997,7 +3216,7 @@ async function followUpNoticeAck(
           : await new NotrRepository(sp).findById(notice.noticeId);
       // The stage is read off the notice, not the ack being processed: a late 999 acceptance can catch up an earlier
       // stored 277CA rejection in the same call. Only a payer-stage (277CA) rejection reached the MAC.
-      if (!row || row.rejectionStage !== "277ca") return;
+      if (row?.rejectionStage !== "277ca") return;
       await watchdog.ensureNoticeItem(sp, {
         organizationId: notice.organizationId,
         itemType: notice.kind,
@@ -3065,10 +3284,12 @@ async function applyClaimAck(
     macJurisdiction: ack.macJurisdiction as NewClaimAck["macJurisdiction"],
     ackFileUri: ack.ackFileUri,
     ackReceivedAt: ack.receivedAt,
-    parsedPayload:
-      ack.kind === "ack_999"
+    parsedPayload: {
+      ...(ack.kind === "ack_999"
         ? { accepted: ack.outcome === "accepted", reasonCodes }
-        : { outcome: ack.outcome, payerClaimControlNumber: ack.payerControlNumber, reasonCodes },
+        : { outcome: ack.outcome, payerClaimControlNumber: ack.payerControlNumber, reasonCodes }),
+      ...(ack.syntheticProvenance ? { syntheticProvenance: ack.syntheticProvenance } : {}),
+    },
     outcomeStatus: ack.outcome,
   });
   const claims = new ClaimRepository(tx);
@@ -3251,6 +3472,90 @@ export async function runTransportAckPull(
           );
           continue;
         }
+        let syntheticProvenance: OfflineSyntheticClearinghouseAckProvenance | undefined;
+        if (orgTransport.offlineExecution && submission.kind === "noe" && submission.noeId) {
+          const notice = await withOrgContext(deps.db, { organizationId, userId: "" }, (tx) =>
+            new NoeRepository(tx as BillingDb).findById(submission.noeId!),
+          );
+          const authorized = notice
+            ? await authorizeOfflineClearinghouseTransaction(orgTransport, {
+                organizationId,
+                providerEntityId: submission.providerEntityId,
+                effectiveDate: notice.electionEffectiveDate,
+                transaction: "noe",
+              })
+            : null;
+          // A local response must never be promoted to an ordinary payer acknowledgment when
+          // its exact offline capability or account/route binding has disappeared.
+          if (!authorized) throw new Error("M23_OFFLINE_NOE_ACKNOWLEDGMENT_AUTHORIZATION_REVOKED");
+          syntheticProvenance = {
+            source: "offline_uat_contract",
+            runtimeProject: orgTransport.offlineExecution.runtimeProject,
+            accountReference: orgTransport.offlineExecution.accountReference,
+            routeFingerprint: authorized.claimMdRouteFingerprint!,
+          };
+        }
+        if (
+          orgTransport.offlineExecution &&
+          submission.kind === "claim_837i" &&
+          submission.claimId
+        ) {
+          const offlineClaimEvidence = await withOrgContext(
+            deps.db,
+            { organizationId, userId: "" },
+            async (tx) => {
+              const [evidence] = await tx
+                .select()
+                .from(schema.claimmdSubmissionEvidence)
+                .where(
+                  and(
+                    eq(schema.claimmdSubmissionEvidence.organizationId, organizationId),
+                    eq(schema.claimmdSubmissionEvidence.billingModule, "M23"),
+                    eq(schema.claimmdSubmissionEvidence.submissionId, submission.id),
+                    eq(schema.claimmdSubmissionEvidence.claimId, submission.claimId as string),
+                  ),
+                )
+                .limit(1);
+              return evidence ?? null;
+            },
+          );
+          if (
+            !offlineClaimEvidence ||
+            submission.clearinghouseVendor !== "claimmd" ||
+            submission.clearinghouseMode !== "test" ||
+            submission.clearinghouseAccountReference !==
+              orgTransport.offlineExecution.accountReference ||
+            offlineClaimEvidence.accountReference !==
+              orgTransport.offlineExecution.accountReference ||
+            offlineClaimEvidence.usage !== "test"
+          ) {
+            throw new Error("M23_OFFLINE_837I_ACKNOWLEDGMENT_BINDING_INVALID");
+          }
+          const currentContext = await orgTransport.contexts.contextFor(
+            organizationId,
+            submission.providerEntityId,
+            {
+              // `claimmd_submission_evidence.service_from` is the renderer's X12 YYYYMMDD value,
+              // not the domain's ISO date. Let the context resolver read the current claim's
+              // authoritative service date, while the immutable artifact remains bound above by
+              // the submission, account, and evidence identity.
+              claimId: submission.claimId,
+            },
+          );
+          if (
+            currentContext.usage !== "test" ||
+            !currentContext.claimMdRouteFingerprint ||
+            currentContext.claimMdRouteFingerprint !== submission.expectedRouteFingerprint
+          ) {
+            throw new Error("M23_OFFLINE_837I_ACKNOWLEDGMENT_ROUTE_CHANGED");
+          }
+          syntheticProvenance = {
+            source: "offline_uat_contract",
+            runtimeProject: orgTransport.offlineExecution.runtimeProject,
+            accountReference: orgTransport.offlineExecution.accountReference,
+            routeFingerprint: currentContext.claimMdRouteFingerprint,
+          };
+        }
         acks.push({
           submissionId: submission.id,
           ack: {
@@ -3263,6 +3568,7 @@ export async function runTransportAckPull(
             macJurisdiction: t.macJurisdiction,
             ackFileUri: t.ackFileUri,
             receivedAt: now(),
+            ...(syntheticProvenance ? { syntheticProvenance } : {}),
             payerDates:
               t.kind === "ack_999"
                 ? { functionalGroupDate: t.day, interchangeDate: null }
@@ -3984,10 +4290,38 @@ export async function holdBeforeRun(
           severity,
         });
       }
-      // Claim.MD and Stedi document institutional claim submission, but that is not evidence that
-      // their payer networks accept these distinct hospice notice transactions. Keep the durable
-      // BullMQ request delayed and alert the tenant until transaction-specific conformance is verified.
-      if (vendor !== null && vendor !== "direct_mac") {
+      // A Claim.MD NOE can pass only through the exact task-owned offline capability, the current
+      // tenant account, and its current persisted payer route. The queue payload supplies only the
+      // NOE id; every authority fact is re-read under the application's organization context.
+      let offlineNoeAllowed = false;
+      if (
+        vendor === "claimmd" &&
+        noticeKind === "noe" &&
+        orgTransport?.offlineExecution &&
+        typeof data.noeId === "string"
+      ) {
+        try {
+          const notice = await withOrgContext(
+            deps.db,
+            { organizationId: data.organizationId, userId: "" },
+            (tx) => new NoeRepository(tx as BillingDb).findById(data.noeId as string),
+          );
+          if (notice && notice.organizationId === data.organizationId) {
+            offlineNoeAllowed =
+              (await authorizeOfflineClearinghouseTransaction(orgTransport, {
+                organizationId: data.organizationId,
+                providerEntityId: notice.providerEntityId,
+                effectiveDate: notice.electionEffectiveDate,
+                transaction: "noe",
+              })) !== null;
+          }
+        } catch {
+          offlineNoeAllowed = false;
+        }
+      }
+      // Genuine Claim.MD/Stedi notice support remains unverified. Only an exact offline NOE
+      // contract may pass this pre-run gate; NOTR and transfer notices stay held.
+      if (vendor !== null && vendor !== "direct_mac" && !offlineNoeAllowed) {
         return holdJobWhileUnbound({
           deps,
           job,

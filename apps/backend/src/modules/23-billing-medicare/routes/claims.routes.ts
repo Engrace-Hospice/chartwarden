@@ -50,6 +50,7 @@ import { ChartWardenError, NotFoundError } from "@chartwarden/types";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { ORG_WIDE_BILLING_SCOPE_ROLES } from "../abac-predicates";
+import type { ClaimPayerRouteStatus } from "../jobs/clearinghouse-context";
 import type { Synthetic837iPreviewInspection } from "../services/claim-837i-synthetic-preview";
 import type { ClaimAssemblyService } from "../services/claim-assembly";
 import {
@@ -60,6 +61,11 @@ import {
 import type { SensitiveValue } from "../services/sensitive-value";
 import { type M23WriteActor, writeActorOf } from "./actor";
 import {
+  ClaimAssemblyPatientCoverageQuerySchema,
+  ClaimAssemblyPatientCoverageResponseSchema,
+  ClaimAssemblyPatientListResponseSchema,
+  ClaimAssemblyPatientParamsSchema,
+  ClaimAssemblyPatientQuerySchema,
   ClaimIdParamsSchema,
   ClaimListQuerySchema,
   ClaimPatchDraftBodySchema,
@@ -73,6 +79,7 @@ import {
   STEP_UP,
   targetClaimId,
   targetProviderFromBody,
+  targetProviderFromQuery,
 } from "./guards";
 import type { ClaimLineView, M23ReadRouteService } from "./read-service";
 import type {
@@ -80,6 +87,11 @@ import type {
   ClaimSubmissionRoutingBinding,
   M23WriteRouteService,
 } from "./write-service";
+
+export const CLAIM_ASSEMBLY_PATIENT_READ_AUDIT = {
+  resourceKind: "patient",
+  patientIdsPayload: { path: "items", key: "patientId" },
+} as const;
 
 export interface ClaimsRouteDeps {
   readonly readService: M23ReadRouteService;
@@ -90,11 +102,7 @@ export interface ClaimsRouteDeps {
     providerEntityId: string,
     effectiveDate?: string,
     claimId?: string,
-  ) => Promise<
-    | { readonly status: "verified"; readonly routeFingerprint: string }
-    | { readonly status: "not_configured"; readonly reasonCode?: string }
-    | { readonly status: "not_applicable" }
-  >;
+  ) => Promise<ClaimPayerRouteStatus>;
   /** Same authoritative 837I renderer, used only to validate and project a protected preview. */
   readonly renderPreview?: (input: {
     readonly organizationId: string;
@@ -108,6 +116,8 @@ export interface ClaimsRouteDeps {
         readonly status: "rendered";
         readonly document: ClaimDocument837iDetail;
         readonly sourceFingerprint: string | null;
+        readonly billingProviderName: string;
+        readonly payerName: string;
         readonly accountReference: string;
         readonly usage: "test" | "production";
         readonly clearinghouseVendor?: "claimmd" | "stedi";
@@ -242,6 +252,7 @@ export function resolveClaimProviderScope(request: FastifyRequest): readonly str
 
 const ASSEMBLE = P("billing.claim.assemble");
 const ASSEMBLE_ABAC = PROVIDER_SCOPE("billing.claim.assemble", targetProviderFromBody);
+const ASSEMBLE_LOOKUP_ABAC = PROVIDER_SCOPE("billing.claim.assemble", targetProviderFromQuery);
 const UPDATE = P("billing.claim.update_draft");
 const UPDATE_ABAC = CLAIM_CASELOAD("billing.claim.update_draft");
 const DELETE = P("billing.claim.delete_draft");
@@ -354,6 +365,57 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         q.cursor,
         q.limit,
       );
+    },
+  );
+
+  // Billing assembly has its own provider-scoped patient lookup. M5's ordinary patient census is
+  // intentionally care-team scoped and must not be widened for billing users.
+  app.get(
+    "/api/v1/billing/claims/assembly-patients",
+    {
+      preHandler: [ASSEMBLE, ASSEMBLE_LOOKUP_ABAC],
+      schema: {
+        querystring: ClaimAssemblyPatientQuerySchema,
+        response: { 200: ClaimAssemblyPatientListResponseSchema },
+      },
+      config: { auditRead: CLAIM_ASSEMBLY_PATIENT_READ_AUDIT },
+    },
+    async (request) => {
+      const actor = actorOf(request);
+      const query = parse(ClaimAssemblyPatientQuerySchema, request.query);
+      return {
+        items: await readService.listAssemblyPatients(
+          actor,
+          query.providerEntityId,
+          query.q,
+          query.limit,
+        ),
+      };
+    },
+  );
+
+  app.get(
+    "/api/v1/billing/claims/assembly-patients/:patientId/coverage",
+    {
+      preHandler: [ASSEMBLE, ASSEMBLE_LOOKUP_ABAC],
+      schema: {
+        params: ClaimAssemblyPatientParamsSchema,
+        querystring: ClaimAssemblyPatientCoverageQuerySchema,
+        response: { 200: ClaimAssemblyPatientCoverageResponseSchema },
+      },
+      config: {
+        auditRead: {
+          resourceKind: "patient_payer",
+          patientIdParam: "patientId",
+          list: true,
+        },
+      },
+    },
+    async (request) => {
+      const actor = actorOf(request);
+      const params = parse(ClaimAssemblyPatientParamsSchema, request.params);
+      const query = parse(ClaimAssemblyPatientCoverageQuerySchema, request.query);
+      return readService.listAssemblyPatientPayers(actor, query.providerEntityId, params.patientId);
     },
   );
 
@@ -508,6 +570,9 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
           ...(route.status === "not_configured" && route.reasonCode
             ? { reasonCode: route.reasonCode }
             : {}),
+          ...(route.configuredClearinghouse
+            ? { configuredClearinghouse: route.configuredClearinghouse }
+            : {}),
         },
         previewVersion: claim.version,
         previewGeneratedAt: new Date().toISOString(),
@@ -518,7 +583,17 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
         rendererStatus: rendered.status,
         ...(rendered.status === "rendered"
           ? {
+              ...(rendered.clearinghouseVendor
+                ? {
+                    clearinghouse: {
+                      vendor: rendered.clearinghouseVendor,
+                      mode: rendered.usage,
+                    },
+                  }
+                : {}),
               billingPreview: {
+                billingProviderName: rendered.billingProviderName,
+                payerName: rendered.payerName,
                 tob: rendered.document.tob,
                 serviceFrom: rendered.document.serviceFrom,
                 serviceTo: rendered.document.serviceTo,
@@ -576,7 +651,7 @@ export function registerClaimsRoutes(app: FastifyInstance, deps: ClaimsRouteDeps
           claimId: id,
           providerEntityId: claim.providerEntityId,
         });
-        if (!result || result.status !== "rendered") {
+        if (result?.status !== "rendered") {
           const gaps = result?.gaps ?? [];
           throw new ChartWardenError(
             "SYNTHETIC_837I_PREVIEW_BLOCKED",

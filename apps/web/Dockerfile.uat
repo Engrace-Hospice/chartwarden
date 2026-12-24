@@ -1,0 +1,9 @@
+FROM oven/bun:1.3.5-slim
+
+WORKDIR /app
+COPY . .
+
+# Compose mounts the checkout's already-installed, frozen workspace dependencies read-only. This
+# keeps Vite inside the task's internal network without downloading a second dependency tree.
+
+EXPOSE 5173

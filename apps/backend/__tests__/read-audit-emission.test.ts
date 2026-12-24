@@ -7,10 +7,23 @@
  * best-effort. Routes that opt into fail-closed auditing withhold the response when the audit write
  * fails. Here a fake transactional DB captures the audit rows the hook inserts.
  */
+
+import {
+  createInMemoryEffectivePermissionStore,
+  registerAbacRegistry,
+  registerEffectivePermissionResolver,
+  resetAuthorizationContract,
+  resetRbacEngine,
+} from "@chartwarden/auth";
 import type { DbClient } from "@chartwarden/db";
 import type { FastifyRequest } from "fastify";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
+import { registerM23AbacPredicates } from "../src/modules/23-billing-medicare/abac-predicates";
+import { registerClaimsRoutes } from "../src/modules/23-billing-medicare/routes/claims.routes";
+import type { M23ReadRouteService } from "../src/modules/23-billing-medicare/routes/read-service";
+import type { M23WriteRouteService } from "../src/modules/23-billing-medicare/routes/write-service";
+import type { ClaimAssemblyService } from "../src/modules/23-billing-medicare/services/claim-assembly";
 
 interface CapturedRow {
   organizationId?: string;
@@ -43,17 +56,65 @@ function auth(request: FastifyRequest): void {
   request.context.organizationId = "org_a";
 }
 
-function makeApp(db: DbClient = fakeDb) {
+function makeApp(db: DbClient = fakeDb, readAuditPrefixes = ["/api/v1/patients"]) {
   return buildServer({
     db,
     authenticate: auth,
-    readAuditPrefixes: ["/api/v1/patients"],
+    readAuditPrefixes,
     security: { rateLimitEnabled: false },
   });
 }
 
+const ASSEMBLY_PROVIDER = "33333333-3333-4333-8333-333333333333";
+
+function makeM23AssemblyApp(db: DbClient, patients: readonly Record<string, string>[]) {
+  const permissions = createInMemoryEffectivePermissionStore([
+    {
+      orgId: "org_a",
+      userId: "u_1",
+      grants: [
+        {
+          roleKey: "biller",
+          enabled: true,
+          expiresAt: null,
+          permissionKeys: ["billing.claim.assemble"],
+        },
+      ],
+    },
+  ]);
+  registerEffectivePermissionResolver(permissions.store);
+  registerAbacRegistry();
+  registerM23AbacPredicates();
+
+  const app = buildServer({
+    db,
+    authenticate: (request) => {
+      auth(request);
+      request.context.roles = ["biller"];
+      request.context.providerEntityIds = [ASSEMBLY_PROVIDER];
+    },
+    readAuditPrefixes: ["/api/v1/billing"],
+    security: { rateLimitEnabled: false },
+  });
+  const readService = {
+    listAssemblyPatients: async () => patients,
+  } as unknown as M23ReadRouteService;
+  registerClaimsRoutes(app, {
+    readService,
+    writeService: {} as M23WriteRouteService,
+    assemblyService: {} as ClaimAssemblyService,
+    payerRouteStatus: async () => ({
+      status: "not_configured",
+      reasonCode: "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE",
+    }),
+  });
+  return app;
+}
+
 beforeEach(() => {
   captured = [];
+  resetAuthorizationContract();
+  resetRbacEngine();
 });
 
 describe("read-audit emission (preSerialization)", () => {
@@ -263,6 +324,39 @@ describe("read-audit emission (preSerialization)", () => {
     expect(captured[0].context?.count).toBe(3);
   });
 
+  it("accounts the M23 assembly patient route against each returned patient", async () => {
+    const patientA = "11111111-1111-4111-8111-111111111111";
+    const patientB = "22222222-2222-4222-8222-222222222222";
+    const app = makeM23AssemblyApp(fakeDb, [
+      { patientId: patientA, firstName: "A", lastName: "Synthetic", mrn: "UAT-A" },
+      { patientId: patientB, firstName: "B", lastName: "Synthetic", mrn: "UAT-B" },
+    ]);
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/billing/claims/assembly-patients?providerEntityId=${ASSEMBLY_PROVIDER}`,
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(captured).toHaveLength(2);
+    expect(captured).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          eventType: "patient.viewed",
+          resourceKind: "patient",
+          resourceId: patientA,
+          context: { patientId: patientA },
+        }),
+        expect.objectContaining({
+          eventType: "patient.viewed",
+          resourceKind: "patient",
+          resourceId: patientB,
+          context: { patientId: patientB },
+        }),
+      ]),
+    );
+  });
+
   it("emits nothing for a justified waiver route", async () => {
     const app = makeApp();
     app.get(
@@ -304,6 +398,33 @@ describe("read-audit emission (preSerialization)", () => {
  * than patient id (M39's `/consents/:consentId`) names its patient in the response instead.
  */
 describe("read-audit emission — patient attribution (GAP-079)", () => {
+  it("attributes the billing assembly coverage list to its patient path parameter", async () => {
+    const app = makeApp(fakeDb, ["/api/v1/billing/claims"]);
+    app.get(
+      "/api/v1/billing/claims/assembly-patients/:patientId/coverage",
+      {
+        config: {
+          auditRead: {
+            resourceKind: "patient_payer",
+            patientIdParam: "patientId",
+            list: true,
+          },
+        },
+      },
+      async () => ({ items: [] }),
+    );
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/v1/billing/claims/assembly-patients/patient-assembly-test/coverage",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({
+      eventType: "patient_payer.list_viewed",
+      context: { patientId: "patient-assembly-test" },
+    });
+  });
+
   it("attributes a read-only POST preview to the patient id in its request body", async () => {
     const app = makeApp();
     app.post(

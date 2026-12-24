@@ -82,8 +82,9 @@ export async function resolveWageIndexForOrg(
   ccn: string,
   fiscalYearStarting: number,
   allowSyntheticLocalOnly = false,
+  now: () => Date = () => new Date(),
 ): Promise<ResolvedWageIndex | null> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = now().toISOString().slice(0, 10);
   const mayUseSyntheticLocalValue =
     allowSyntheticLocalOnly &&
     ccn === SYNTHETIC_LOCAL_WAGE_INDEX_CCN &&

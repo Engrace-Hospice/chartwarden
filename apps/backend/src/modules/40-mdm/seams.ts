@@ -41,6 +41,8 @@ export interface MdmSeamDeps {
   store?: MdmStore;
   /** The data port the focused `BaaStatusProvider` composes over (Drizzle/Valkey-backed, T07). */
   baaStore?: BaaStore;
+  /** Compile-time only for the exact task-owned offline Billing UAT runtime. */
+  physicianLicenseAssessmentContext?: "isolated_test";
 }
 
 /**
@@ -51,7 +53,14 @@ export interface MdmSeamDeps {
  */
 export function registerMdmSeams(deps: MdmSeamDeps = {}): void {
   const store = deps.store ?? createInMemoryMdmStore().store;
-  registerSeam("MdmEntityProvider", createMdmEntityProvider(store));
+  registerSeam(
+    "MdmEntityProvider",
+    createMdmEntityProvider(store, {
+      ...(deps.physicianLicenseAssessmentContext
+        ? { physicianLicenseAssessmentContext: deps.physicianLicenseAssessmentContext }
+        : {}),
+    }),
+  );
 
   const baaStore = deps.baaStore ?? createInMemoryBaaStore().store;
   registerSeam("BaaStatusProvider", createBaaStatusProvider(baaStore));

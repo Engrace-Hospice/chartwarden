@@ -47,7 +47,11 @@ afterEach(() => {
 function mount(post: ReturnType<typeof vi.fn>, syntheticBillingPreparation = false) {
   const client = {
     POST: post,
-    GET: vi.fn(async () => ({ data: { items: [] } })),
+    GET: vi.fn(async () => ({
+      data: {
+        items: [{ patientId: "pt1", firstName: "Fictional", lastName: "Patient", mrn: "UAT-PT-1" }],
+      },
+    })),
   } as unknown as ApiClient;
   render(
     <ApiClientProvider client={client}>
@@ -69,9 +73,12 @@ function mount(post: ReturnType<typeof vi.fn>, syntheticBillingPreparation = fal
   );
 }
 
-function fill(over: { from?: string; to?: string } = {}) {
+async function fill(over: { from?: string; to?: string } = {}) {
   fireEvent.change(screen.getByLabelText("Provider entity"), { target: { value: "pe1" } });
-  fireEvent.change(screen.getByLabelText("Patient"), { target: { value: "pt1" } });
+  const patient = screen.getByRole("combobox", { name: /Patient/ });
+  fireEvent.focus(patient);
+  fireEvent.change(patient, { target: { value: "Fictional" } });
+  fireEvent.click(await screen.findByRole("option", { name: /Patient, Fictional/ }));
   fireEvent.change(screen.getByLabelText("Service from"), {
     target: { value: over.from ?? "2026-10-01" },
   });
@@ -82,32 +89,32 @@ function fill(over: { from?: string; to?: string } = {}) {
 const button = () => screen.getByRole("button", { name: /assemble claim|assembling/i });
 
 describe("ClaimAssemblyWizard", () => {
-  it("cannot assemble until provider, patient and both dates are given, or when the dates run backwards", () => {
+  it("cannot assemble until provider, patient and both dates are given, or when the dates run backwards", async () => {
     mount(vi.fn());
     expect((button() as HTMLButtonElement).disabled).toBe(true);
-    fill({ from: "2026-11-01", to: "2026-10-01" });
+    await fill({ from: "2026-11-01", to: "2026-10-01" });
     expect(screen.getByRole("alert").textContent).toMatch(/on or before/);
     expect((button() as HTMLButtonElement).disabled).toBe(true);
-    fill();
+    await fill();
     expect((button() as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("allows only the server-marked synthetic preparation UI past the add-on warning", () => {
+  it("allows only the server-marked synthetic preparation UI past the add-on warning", async () => {
     noteClaimsBillingRefusal({
       error: { code: "CLAIMS_BILLING_ADDON_REQUIRED", details: [{ code: "never_purchased" }] },
     });
     mount(vi.fn(), true);
-    fill();
+    await fill();
     expect((button() as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByText(/draft assembly and validation only/i)).toBeTruthy();
   });
 
-  it("keeps assembly disabled for a normal tenant without the add-on", () => {
+  it("keeps assembly disabled for a normal tenant without the add-on", async () => {
     noteClaimsBillingRefusal({
       error: { code: "CLAIMS_BILLING_ADDON_REQUIRED", details: [{ code: "never_purchased" }] },
     });
     mount(vi.fn());
-    fill();
+    await fill();
     expect((button() as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -117,7 +124,7 @@ describe("ClaimAssemblyWizard", () => {
       response: new Response(null, { status: 201 }),
     }));
     mount(post);
-    fill();
+    await fill();
     fireEvent.click(screen.getByLabelText(/813/));
     fireEvent.click(button());
     expect(await screen.findByText("editor opened")).toBeTruthy();
@@ -139,7 +146,7 @@ describe("ClaimAssemblyWizard", () => {
       response: new Response(null, { status: 409 }),
     }));
     mount(post);
-    fill();
+    await fill();
     fireEvent.click(button());
     await waitFor(() =>
       expect(
@@ -152,18 +159,20 @@ describe("ClaimAssemblyWizard", () => {
 
   it("recovers from a thrown request: says so inline and lets the user try again", async () => {
     mount(vi.fn(async () => Promise.reject(new Error("network"))));
-    fill();
+    await fill();
     fireEvent.click(button());
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect((button() as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("restores the in-progress form after leaving and coming back", () => {
+  it("restores the in-progress form after leaving and coming back", async () => {
     mount(vi.fn());
-    fill();
+    await fill();
     cleanup();
     mount(vi.fn());
-    expect((screen.getByLabelText("Patient") as HTMLInputElement).value).toBe("pt1");
+    expect((screen.getByRole("combobox", { name: /Patient/ }) as HTMLInputElement).value).toBe(
+      "pt1",
+    );
     expect((screen.getByLabelText("Service to") as HTMLInputElement).value).toBe("2026-10-31");
   });
 });

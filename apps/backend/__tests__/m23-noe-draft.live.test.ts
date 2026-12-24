@@ -543,9 +543,9 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
 
   /**
    * The database effects the `noe.submit` worker had when it transmitted: the notice row locked, its attempt closed as sent, the
-   * notice SUBMITTED, `m23.noe.submitted` announced. The real processor now stops short of transmitting (it throws
-   * M23_NOTICE_DISPATCH_NOT_AUTHORIZED until CM-4A wires an authoritative source), so a fixture that needs a transmitted notice
-   * stages it through the same repository calls, as chartwarden_app. `holdLock` runs after the read and before the commit, so a
+   * notice SUBMITTED, `m23.noe.submitted` announced. The real processor now stops short of transmitting because this fixture
+   * has no composed clearinghouse transport, so a fixture that needs a transmitted notice stages it through the same repository
+   * calls, as chartwarden_app. `holdLock` runs after the read and before the commit, so a
    * test can keep the row lock open.
    */
   async function stageNoeTransmission(
@@ -1766,7 +1766,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
       { attempt_index: 1, outcome: "queued", id: second.submissionId },
     ]);
 
-    // the worker holds THAT attempt: dispatch is not authorized (CM-4A), so nothing is transmitted and nothing is recorded as sent
+    // no transport is composed for this fixture, so nothing is transmitted or recorded as sent
     await expect(
       withOrgContext(handle.db as never, { organizationId: ORG_A, userId: "" }, (tx) =>
         runNoeSubmit(tx as never, workerDeps, {
@@ -1775,7 +1775,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
           submissionId: second.submissionId as string,
         }),
       ),
-    ).rejects.toThrow("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
+    ).rejects.toThrow("NOE submit refused: clearinghouse is unavailable");
     expect(await attemptsOf(id)).toMatchObject([
       { attempt_index: 0, outcome: "failed_worker", outcome_reason: "PARKED_FOR_EXTERNAL_FILING" },
       { attempt_index: 1, outcome: "queued", id: second.submissionId, sent: false },

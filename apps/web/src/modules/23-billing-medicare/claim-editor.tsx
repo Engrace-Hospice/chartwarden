@@ -127,14 +127,26 @@ interface ClaimLine {
 interface PayerRoutePreview {
   readonly status: "verified" | "not_configured" | "not_applicable";
   readonly reasonCode?: string;
+  readonly configuredClearinghouse?: {
+    readonly vendor: "claimmd" | "stedi";
+    readonly mode?: "test" | "production";
+    readonly offlineExecution?: "synthetic_uat";
+  };
   readonly previewVersion: number;
   readonly previewExpiresAt: string | null;
   readonly previewConfirmationToken: string | null;
   readonly submissionEligible: boolean;
   readonly stale: boolean;
   readonly rendererStatus: "rendered" | "blocked";
+  readonly clearinghouse?: {
+    readonly vendor: "claimmd" | "stedi";
+    readonly mode: "test" | "production";
+    readonly offlineExecution?: "synthetic_uat";
+  };
   readonly rendererGaps: readonly { readonly field: string; readonly reason: string }[];
   readonly billingPreview?: {
+    readonly billingProviderName: string;
+    readonly payerName: string;
     readonly tob: string;
     readonly serviceFrom: string;
     readonly serviceTo: string;
@@ -159,6 +171,11 @@ interface ClaimPreparationResponse {
   readonly route: {
     readonly status: "verified" | "not_configured" | "not_applicable";
     readonly reasonCode?: string;
+    readonly configuredClearinghouse?: {
+      readonly vendor: "claimmd" | "stedi";
+      readonly mode?: "test" | "production";
+      readonly offlineExecution?: "synthetic_uat";
+    };
   };
   readonly previewVersion: number;
   readonly previewGeneratedAt: string;
@@ -168,6 +185,7 @@ interface ClaimPreparationResponse {
   readonly payloadDigestStatus: "not_available_from_read_projection";
   readonly submissionEligible: boolean;
   readonly rendererStatus: "rendered" | "blocked";
+  readonly clearinghouse?: PayerRoutePreview["clearinghouse"];
   readonly rendererGaps?: readonly { readonly field: string; readonly reason: string }[];
   readonly billingPreview?: PayerRoutePreview["billingPreview"];
 }
@@ -271,6 +289,9 @@ export function ClaimEditor(): JSX.Element {
                 ? preparation.route.status
                 : "not_configured",
             ...(preparation.route.reasonCode ? { reasonCode: preparation.route.reasonCode } : {}),
+            ...(preparation.route.configuredClearinghouse
+              ? { configuredClearinghouse: preparation.route.configuredClearinghouse }
+              : {}),
             previewVersion: preparation.previewVersion,
             previewExpiresAt: preparation.previewExpiresAt,
             previewConfirmationToken: preparation.previewConfirmationToken,
@@ -278,6 +299,7 @@ export function ClaimEditor(): JSX.Element {
               preparation.submissionEligible === true && preparation.rendererStatus === "rendered",
             stale: preparation.previewVersion !== currentClaim.version,
             rendererStatus: preparation.rendererStatus,
+            ...(preparation.clearinghouse ? { clearinghouse: preparation.clearinghouse } : {}),
             rendererGaps: preparation.rendererGaps ?? [],
             ...(preparation.billingPreview ? { billingPreview: preparation.billingPreview } : {}),
           }
@@ -396,9 +418,30 @@ export function ClaimEditor(): JSX.Element {
     !!routePreview.previewConfirmationToken &&
     !!routePreview.previewExpiresAt &&
     Date.parse(routePreview.previewExpiresAt) > clockNow;
+  const v = claim.latestValidation;
+  const configuredClearinghouse =
+    routePreview?.configuredClearinghouse ?? routePreview?.clearinghouse;
+  const clearinghouseName =
+    configuredClearinghouse?.vendor === "claimmd"
+      ? "Claim.MD"
+      : configuredClearinghouse?.vendor === "stedi"
+        ? "Stedi"
+        : null;
+  const isTestRoute = configuredClearinghouse?.mode === "test";
+  const isOfflineSimulation = configuredClearinghouse?.offlineExecution === "synthetic_uat";
+  const validationReady = v?.outcome === "all_pass" || v?.outcome === "ready_for_submission";
+  const submissionReadiness =
+    claim.state === "ready" && canSubmit && isTestRoute
+      ? "Ready for Test submission"
+      : claim.state === "validating"
+        ? "Validation in progress"
+        : claim.state === "draft" || !validationReady
+          ? "Validation needed"
+          : claim.state === "ready"
+            ? "READY — review submission route"
+            : `Claim ${statusLabel(claim.state)} — submission unavailable`;
   // The server's REPLACEABLE_STATES (write-service-drizzle.ts): accepted, partially accepted, paid.
   const canReplaceVoid = REPLACEABLE.has(claim.state);
-  const v = claim.latestValidation;
 
   return (
     <DetailPageLayout
@@ -496,17 +539,78 @@ export function ClaimEditor(): JSX.Element {
               submitting.
             </p>
           ) : routePreview.status === "not_configured" ? (
-            <p role="alert" aria-live="polite">
-              Claim.MD payer route is not verified for this provider and environment. The claim is
-              held until the route is configured.
-              {routePreview.reasonCode ? ` (${routePreview.reasonCode})` : ""}
-            </p>
+            <div>
+              <p role="status" aria-live="polite">
+                {clearinghouseName ? (
+                  <>
+                    Configured clearinghouse: <strong>{clearinghouseName}</strong>
+                    {configuredClearinghouse?.mode ? (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <strong>
+                          {configuredClearinghouse.mode === "test"
+                            ? "Test mode"
+                            : "Production mode"}
+                        </strong>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  "Configured clearinghouse is not identified by the current route configuration."
+                )}
+              </p>
+              <p role="alert" aria-live="polite">
+                The payer route is not verified for this provider and service date. The claim is
+                held until the route is configured.
+                {routePreview.reasonCode ? ` (${routePreview.reasonCode})` : ""}
+              </p>
+            </div>
           ) : (
             <div>
+              <p role="status" aria-live="polite">
+                {clearinghouseName && configuredClearinghouse ? (
+                  <>
+                    Configured clearinghouse: <strong>{clearinghouseName}</strong> ·{" "}
+                    <strong>
+                      {configuredClearinghouse.mode === "test"
+                        ? "Test mode"
+                        : configuredClearinghouse.mode === "production"
+                          ? "Production mode"
+                          : "mode not available"}
+                    </strong>
+                  </>
+                ) : routePreview.status === "verified" ? (
+                  "Configured clearinghouse route is verified; mode is not available in this preview."
+                ) : routePreview.rendererStatus === "blocked" ? (
+                  "Configured route details are unavailable because the 837I preview is blocked."
+                ) : (
+                  "Configured clearinghouse route is not identified by the current preparation response."
+                )}
+              </p>
+              {isTestRoute ? (
+                <p>
+                  Test-mode processing uses the configured clearinghouse test account. It is not a
+                  Medicare adjudication or payment decision.
+                </p>
+              ) : null}
+              {isOfflineSimulation ? (
+                <p role="status" aria-live="polite">
+                  Offline simulation: this submission will use the isolated local interceptor. No
+                  external clearinghouse request will be made.
+                </p>
+              ) : null}
+              <p aria-live="polite">
+                Submission readiness: <strong>{submissionReadiness}</strong>
+              </p>
               <output>
                 {routePreview.status === "verified"
-                  ? "Claim.MD payer route verified for this provider and environment."
-                  : "Legacy MAC route applies; Claim.MD payer routing is not selected."}
+                  ? `${clearinghouseName ?? "Clearinghouse"} route verified for this provider and environment.`
+                  : routePreview.rendererStatus === "blocked"
+                    ? "837I rendering is blocked; route verification could not complete."
+                    : configuredClearinghouse?.vendor === "stedi"
+                      ? "Stedi is the configured clearinghouse; Test submission requires a server-verified Test mode."
+                      : "The payer route is not identified; submission remains unavailable."}
               </output>
               <p>
                 Preparation check is based on claim version {routePreview.previewVersion}; the final
@@ -515,6 +619,11 @@ export function ClaimEditor(): JSX.Element {
               {routePreview.rendererStatus === "rendered" && routePreview.billingPreview ? (
                 <section aria-label="Rendered claim review">
                   <h3>Billing information in the 837I</h3>
+                  <p>
+                    Billing provider:{" "}
+                    <strong>{routePreview.billingPreview.billingProviderName}</strong>; payer:{" "}
+                    <strong>{routePreview.billingPreview.payerName}</strong>.
+                  </p>
                   <p>
                     Type of bill {routePreview.billingPreview.tob}; service period{" "}
                     {routePreview.billingPreview.serviceFrom} to{" "}
@@ -555,9 +664,28 @@ export function ClaimEditor(): JSX.Element {
                 </div>
               )}
               {!routePreview.submissionEligible ? (
-                <p role="note">
-                  Submission is unavailable until validation passes and the claim remains current.
-                </p>
+                <div role="note">
+                  {claim.state === "validating" ? (
+                    <p>
+                      Validation is still running. Review its result in the validation worklist.
+                    </p>
+                  ) : claim.state === "draft" || !validationReady ? (
+                    <p>
+                      A current successful validation is required before submission.
+                      {v?.rulesFailed ? ` ${v.rulesFailed} blocking finding(s) remain.` : ""}{" "}
+                      <Link to={`/billing/claims/${claim.claimId}/validation`} style={linkStyle}>
+                        Review validation findings →
+                      </Link>
+                    </p>
+                  ) : claim.state !== "ready" ? (
+                    <p>The claim must be READY before it can be submitted.</p>
+                  ) : (
+                    <p>
+                      Submission is unavailable until the current route and rendered claim are
+                      verified.
+                    </p>
+                  )}
+                </div>
               ) : null}
               {routePreview.previewExpiresAt &&
               Date.parse(routePreview.previewExpiresAt) <= clockNow ? (
@@ -594,9 +722,15 @@ export function ClaimEditor(): JSX.Element {
       <CeremonyModal
         open={ceremony === "submit"}
         title={
-          routePreview?.status === "verified"
-            ? "Submit claim through Claim.MD"
-            : "Submit claim to MAC"
+          isOfflineSimulation && clearinghouseName
+            ? `Review offline ${clearinghouseName} Test simulation`
+            : isTestRoute && clearinghouseName
+              ? `Submit ${clearinghouseName} Test claim`
+              : clearinghouseName
+                ? `Submit claim through ${clearinghouseName}`
+                : routePreview?.status === "verified"
+                  ? "Submit claim through Claim.MD"
+                  : "Submit claim"
         }
         attestation={
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -605,6 +739,18 @@ export function ClaimEditor(): JSX.Element {
               <strong>Transmit claim {claim.claimControlNumber}</strong>
             </div>
             <Field label="Claim control #" value={claim.claimControlNumber} mono />
+            {clearinghouseName && routePreview?.clearinghouse ? (
+              <Field
+                label="Configured clearinghouse route"
+                value={`${clearinghouseName} · ${routePreview.clearinghouse.mode === "test" ? "Test mode" : "Production mode"}`}
+              />
+            ) : null}
+            {isOfflineSimulation ? (
+              <p role="status">
+                Offline simulation only. The request stays inside the isolated UAT runtime and is
+                not sent to Claim.MD or Medicare.
+              </p>
+            ) : null}
             <Field label="Active MAC jurisdiction" value={claim.macJurisdiction} mono />
             <Field
               label="Latest validation outcome"
@@ -622,11 +768,33 @@ export function ClaimEditor(): JSX.Element {
                 {actionError}
               </p>
             ) : null}
+            {!canSubmit ? (
+              <p role="note">
+                Submission is blocked until the current claim, validation, route, and 837I preview
+                are all ready. Review the preparation details on the claim page.
+              </p>
+            ) : null}
           </div>
         }
-        legalText="I attest this claim is accurate, supported by the record, and ready for transmission to the MAC."
+        legalText={
+          isOfflineSimulation && clearinghouseName
+            ? `I reviewed this claim and confirm it should run through the isolated local ${clearinghouseName} Test simulation. It will not be sent to the vendor or Medicare and is not an adjudication or payment decision.`
+            : isTestRoute && clearinghouseName
+              ? `I reviewed this claim and confirm it should be sent to the configured ${clearinghouseName} Test account for test processing, not for Medicare adjudication or payment.`
+              : "I attest this claim is accurate, supported by the record, and ready for transmission to the MAC."
+        }
         signer={{ name: "Billing manager", role: "This session" }}
-        commitLabel="Submit to MAC"
+        commitLabel={
+          busy
+            ? "Submitting…"
+            : isOfflineSimulation
+              ? "Run offline Test simulation"
+              : isTestRoute && clearinghouseName
+                ? `Submit to ${clearinghouseName} Test`
+                : "Submit to MAC"
+        }
+        commitDisabled={busy}
+        commitBlocked={!canSubmit}
         onCommit={() => void runWrite("submit")}
         onCancel={closeCeremony}
       />

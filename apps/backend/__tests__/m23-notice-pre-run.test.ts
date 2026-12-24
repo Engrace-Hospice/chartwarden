@@ -609,10 +609,15 @@ describe("runNoeSubmit / runNotrSubmit: the defensive guard (the org may switch 
     "%s: never reaches generation or the transport for an org whose clearinghouse is not live",
     async (_k, run, data, table, id, make) => {
       table.set(id, make());
+      seedAttempt(make(), { id: "att-own" });
       for (const binding of [UNBOUND_OUTSIDE, UNBOUND_NOT_CHOSEN, UNBOUND_NOT_ACTIVE]) {
         const { deps, generated } = depsFor(binding);
         await expect(
-          run({} as never, deps, { organizationId: ORG, ...data } as never),
+          run({} as never, deps, {
+            organizationId: ORG,
+            ...data,
+            submissionId: "att-own",
+          } as never),
         ).rejects.toThrow(/clearinghouse is not live/);
         expect(generated).toEqual([]);
       }
@@ -630,7 +635,7 @@ describe("runNoeSubmit / runNotrSubmit: the defensive guard (the org may switch 
       // (the fake generator stops the job after the read: all this proves is HOW the notice was read)
       await expect(
         run({} as never, deps, { organizationId: ORG, ...data, submissionId: "att-own" } as never),
-      ).rejects.toThrow("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
+      ).rejects.toThrow("transaction-specific transport is unverified");
       expect(fakes.lockedReads).toEqual([id]);
     },
   );
@@ -680,7 +685,7 @@ describe("runNoeSubmit / runNotrSubmit: the defensive guard (the org may switch 
           ...data,
           submissionId: "att-1",
         } as never),
-      ).rejects.toThrow("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
+      ).rejects.toThrow("transaction-specific transport is unverified");
       expect(generated).toEqual([]);
       expect(attemptById("att-1")).toMatchObject({ outcome: "queued" });
       expect(attemptById("att-0")).toMatchObject({
@@ -731,7 +736,9 @@ describe("runNoeSubmit / runNotrSubmit: the defensive guard (the org may switch 
             ...data,
             submissionId: "att-own",
           } as never),
-        ).rejects.toThrow("M23_NOTICE_DISPATCH_NOT_AUTHORIZED");
+        ).rejects.toThrow(
+          binding ? "transaction-specific transport is unverified" : "clearinghouse is unavailable",
+        );
         expect(generated).toEqual([]);
       }
     },

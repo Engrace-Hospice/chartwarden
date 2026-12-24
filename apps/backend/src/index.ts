@@ -120,6 +120,11 @@ import {
 import { startAckQueueWatchdog } from "./bootstrap/ack-queue-watchdog";
 import { buildActiveOrgEnumerator } from "./bootstrap/active-org-enumerator";
 import {
+  assertBillingUat1dDatabaseIdentity,
+  billingUat1dSyntheticEvidenceTargetFromEnv,
+  createBillingUat1dSyntheticEvidenceAccess,
+} from "./bootstrap/billing-uat1d-synthetic-evidence";
+import {
   createComplianceOfficerRoleBinder,
   createComplianceOfficerRoleUnbinder,
 } from "./bootstrap/bind-compliance-officer-role";
@@ -309,6 +314,7 @@ import {
   createDbSessionStepUpWriter,
 } from "./modules/02-identity/step-up-adapters-db";
 import { buildApplicationM23WorkerDeps } from "./modules/23-billing-medicare/jobs/application-worker-runtime";
+import { offlineClearinghouseExecutionFromEnv } from "./modules/23-billing-medicare/offline-clearinghouse-execution";
 import { buildSeamMedicarePayerPort } from "./modules/25-remittance/ingest/medicare-payer-port";
 import { buildDrizzleRemittanceCursorStore } from "./modules/25-remittance/ingest/pull-cursor-store";
 import { partnerAccessAvailability } from "./modules/36-messaging/external-share/external-share-proxy";
@@ -2328,6 +2334,7 @@ export function wireModuleSeams(
     promotionSource?: ChartPromotionSourceReader;
     /** ADR-0095 - receives M32's MessagingAiPort once the governed pipeline is built (M36's AI binding resolves it lazily). Not called => "AI unavailable". */
     onMessagingAiPort?: (port: MessagingAiPort) => void;
+    offlineClearinghouseExecution?: ReturnType<typeof offlineClearinghouseExecutionFromEnv>;
   } = {},
 ): void {
   // AUTH-T05b: pass the DB-backed SessionContextStore in production (composition root supplies it when
@@ -2407,6 +2414,9 @@ export function wireModuleSeams(
           store: createDbMdmStore(deps.db),
           baaStore: createDbBaaStore(deps.db),
           db: deps.db,
+          ...(deps.offlineClearinghouseExecution
+            ? { physicianLicenseAssessmentContext: "isolated_test" as const }
+            : {}),
         }
       : {},
   );
@@ -2855,7 +2865,13 @@ export function wireModuleSeams(
   registerM35Seams(deps.db ? { db: deps.db } : {});
   // ADR-0110 repurposed (ADR-0053 amendment 2026-11-06) — the org's clearinghouse choice and the claims-billing decision over
   // it (M23), replacing their throwing deny-stubs (db-present boot only).
-  registerM23TenantClearinghouseSeams({ ...(deps.db ? { db: deps.db } : {}), env: process.env });
+  registerM23TenantClearinghouseSeams({
+    ...(deps.db ? { db: deps.db } : {}),
+    env: process.env,
+    ...(deps.offlineClearinghouseExecution
+      ? { offlineExecution: deps.offlineClearinghouseExecution }
+      : {}),
+  });
   // M17 — the four §4.3 owned READ seams (VisitReader — the visit read path M8 (encounter-authoring context,
   // which CLOSES M8's visit-seeding inert consumer M8 D9) / M18 (EVV geofence target) / M14 (IDG since-meeting)
   // consume — + VisitAssignmentReader — the assignment read path M5 (the §4.5 D11 caseload-contribution
@@ -3978,6 +3994,15 @@ function buildM23AssemblyPorts(db: DbClient): {
       forRange: (orgId, patientId, range) =>
         claimAssemblyRangeContextForOrg(db, orgId, patientId, range),
     },
+    physicianLicenseJurisdiction: {
+      forServicePeriod: (orgId, patientId, range) =>
+        (getSeam("PatientAddressReader") as PatientAddressReader).serviceJurisdictionsBetween?.(
+          orgId,
+          patientId,
+          range.from,
+          range.to,
+        ) ?? Promise.resolve(null),
+    },
     // FY2027 — M6's election addendum facts for the `election_addendum_signed` rule (42 CFR 418.24(c)).
     m6ElectionAddendum: {
       forAdmission: (orgId, admissionId) =>
@@ -4111,6 +4136,26 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const dbHandle = process.env.DATABASE_URL
     ? createDbClient({ connectionString: process.env.DATABASE_URL })
     : undefined;
+  const offlineClearinghouseExecution = (() => {
+    if (process.env.CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD !== "1") return undefined;
+    if (!dbHandle)
+      throw new Error(
+        "offline Claim.MD execution cannot start without the UAT application database",
+      );
+    const fingerprintCipher = buildClearinghouseSecretCipherFromEnv(process.env);
+    if (!fingerprintCipher)
+      throw new Error(
+        "offline Claim.MD execution requires the task-local credential fingerprint key",
+      );
+    const capability = offlineClearinghouseExecutionFromEnv({
+      db: dbHandle.db,
+      env: { ...process.env, PROCESS_ROLE: role },
+      cipher: fingerprintCipher,
+      siteReader: buildFoundationSiteReader(),
+    });
+    if (!capability) throw new Error("offline Claim.MD execution capability could not be composed");
+    return capability;
+  })();
   // ADR-0049 Phase 4 — where an organization's emailed links point (its own subdomain when TENANT_BASE_DOMAIN is set,
   // else the global origin exactly as before). Undefined without a database: no org to name, global origins apply.
   const tenantAppOrigin = dbHandle ? createDbTenantAppOrigin(dbHandle.db) : undefined;
@@ -4557,6 +4602,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     m23SecretKeys,
   );
   const clearinghouseFallback = platformFallbackFromEnv(process.env);
+  // The offline capability is composed only after the disposable runtime identity, application role, fictional tenant,
+  // and synthetic account are verified. It opens the existing notice transport gate only inside that exact local runtime;
+  // assertNoticeMayTransmit still authorizes NOE and rejects NOTR per transaction.
   const claimMdNoticeUploadsEnabled = process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true";
   const noticeUploadWarnedOrgs = new Set<string>();
   const warnOnceWhenNoticesCannotSend = ({
@@ -4576,6 +4624,26 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   };
   const readOrganizationStatus = dbHandle ? createOrganizationStatusReader(dbHandle.db) : undefined;
   const syntheticBillingTestTarget = syntheticBillingTestTargetFromEnv(process.env);
+  const billingUat1dSyntheticEvidenceTarget = billingUat1dSyntheticEvidenceTargetFromEnv(
+    process.env,
+  );
+  if (billingUat1dSyntheticEvidenceTarget && !dbHandle) {
+    throw new Error("Billing UAT synthetic evidence cannot start without the application database");
+  }
+  if (dbHandle && billingUat1dSyntheticEvidenceTarget) {
+    await assertBillingUat1dDatabaseIdentity(dbHandle.db, billingUat1dSyntheticEvidenceTarget);
+  }
+  const billingUat1dSyntheticEvidenceAccess =
+    dbHandle && billingUat1dSyntheticEvidenceTarget
+      ? createBillingUat1dSyntheticEvidenceAccess(
+          dbHandle.db,
+          billingUat1dSyntheticEvidenceTarget,
+          (tx, organizationId) =>
+            readTenantAccountIdentityFactsOnTx(tx, organizationId).then((facts) =>
+              facts ? { status: facts.status, activatedAt: facts.activatedAt } : null,
+            ),
+        )
+      : undefined;
   if (syntheticBillingTestTarget && !dbHandle) {
     throw new Error(
       "synthetic billing test access cannot start without the private application database",
@@ -4709,6 +4777,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     ? createTenantClearinghouseRuntime({
         db: dbHandle.db,
         cipher: clearinghouseSecretCipher,
+        ...(offlineClearinghouseExecution
+          ? { offlineExecution: offlineClearinghouseExecution }
+          : {}),
         isOrganizationLive: async (organizationId: string) => {
           if (!readOrganizationStatus) throw new Error("organization status reader is not bound");
           return (await readOrganizationStatus(organizationId)) === "active";
@@ -4739,7 +4810,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
    * worker share it, so the preview reviews the very parties the worker sends.
    */
   const claimPartiesRouteKey = tenantClearinghouse
-    ? buildOrgRouteKeyReader(clearinghouseFallback.lookup)
+    ? buildOrgRouteKeyReader(clearinghouseFallback.lookup, offlineClearinghouseExecution)
     : clearinghouseBinding.vendor;
   const claimMdSubmissionEvidence =
     platformClearinghouseBinding.vendor === "claimmd" && dbHandle
@@ -5204,6 +5275,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     ? createElectionAddendumService({
         db: dbHandle.db,
         outbox: m6OutboxPublisher,
+        ...(offlineClearinghouseExecution ? { now: offlineClearinghouseExecution.now } : {}),
         sources: {
           nonCoveredItems: composeNonCoveredItemsReaders([
             createUnrelatedProblemItemsReader(dbHandle.db),
@@ -7156,6 +7228,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             },
             // Milestone 10a — the NOMNC / expedited-review routes.
             m6Nomnc ?? undefined,
+            offlineClearinghouseExecution?.now,
           ); // M6 — reads + the T02 referral/admission write lifecycle over Drizzle+RLS, m6.* transactional outbox
           // Clinical core (M7–M14, M17, M18, M22) — reads mounted over the real Drizzle route services under
           // RLS, replacing the retired in-memory scaffold. Each module's write lifecycle is live (no route
@@ -8556,8 +8629,22 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // `provider_entity` is M1-owned (arch:tables), so BOTH the write-service's control-number
           // derivation and the assembly-service's `mdm.resolveProviderEntity` bind the SAME `ProviderCcnPort`
           // instance here, rather than each module reading the schema directly.
-          const { providerCcn: m23ProviderCcn, assemblyPorts: m23AssemblyPorts } =
+          const { providerCcn: m23ProviderCcn, assemblyPorts: baseM23AssemblyPorts } =
             buildM23AssemblyPorts(dbHandle.db);
+          const m23AssemblyPorts = {
+            ...baseM23AssemblyPorts,
+            ...(offlineClearinghouseExecution
+              ? { referenceDataNow: offlineClearinghouseExecution.now }
+              : {}),
+            ...(billingUat1dSyntheticEvidenceAccess
+              ? {
+                  allowSyntheticLocalWageIndexForOrg:
+                    billingUat1dSyntheticEvidenceAccess.allowSyntheticLocalWageIndexForOrg,
+                  allowSyntheticM40EvidenceForOrg:
+                    billingUat1dSyntheticEvidenceAccess.allowSyntheticM40EvidenceForOrg,
+                }
+              : {}),
+          };
           const m23PreviewSeams = buildM23BootAssemblySeams(dbHandle.db, {
             outbox: m23OutboxPublisher,
             providerCcn: m23ProviderCcn,
@@ -8851,6 +8938,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     db: dbHandle.db,
                     env: process.env,
                     binding: clearinghouseBinding,
+                    ...(offlineClearinghouseExecution
+                      ? { offlineExecution: offlineClearinghouseExecution }
+                      : {}),
                     providerNpi: m25PayeeNpi,
                     coveragePayerFacts: m23CoveragePayerFacts,
                     activeMedicarePayerById: m23ActiveMedicarePayerById,
@@ -8871,12 +8961,21 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                       const [row] = await (tx as DbClient)
                         .select({
                           id: schema.tenantClearinghouseConfig.id,
+                          organizationId: schema.tenantClearinghouseConfig.organizationId,
                           vendor: schema.tenantClearinghouseConfig.vendor,
                           mode: schema.tenantClearinghouseConfig.mode,
                           status: schema.tenantClearinghouseConfig.status,
                           version: schema.tenantClearinghouseConfig.version,
                           credentialFingerprint:
                             schema.tenantClearinghouseConfig.credentialFingerprint,
+                          credentialFingerprintKeyId:
+                            schema.tenantClearinghouseConfig.credentialFingerprintKeyId,
+                          baaVendor: schema.tenantClearinghouseConfig.baaVendor,
+                          baaEffectiveDate: schema.tenantClearinghouseConfig.baaEffectiveDate,
+                          baaDocumentRef: schema.tenantClearinghouseConfig.baaDocumentRef,
+                          baaVerifiedAt: schema.tenantClearinghouseConfig.baaVerifiedAt,
+                          baaRevokedAt: schema.tenantClearinghouseConfig.baaRevokedAt,
+                          hasSecretCipher: sql<boolean>`${schema.tenantClearinghouseConfig.secretCipher} IS NOT NULL`,
                         })
                         .from(schema.tenantClearinghouseConfig)
                         .where(eq(schema.tenantClearinghouseConfig.organizationId, organizationId))
@@ -8889,6 +8988,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     configSnapshot?.status === "active" &&
                     configSnapshot.vendor === clearinghouseVendor &&
                     configSnapshot.mode !== null;
+                  const tenantConfigIsOfflineAuthorized = Boolean(
+                    configSnapshot &&
+                      clearinghouseVendor === "claimmd" &&
+                      context.usage === "test" &&
+                      configSnapshot.mode === "test" &&
+                      offlineClearinghouseExecution &&
+                      (await offlineClearinghouseExecution.authorizeConfiguration(
+                        organizationId,
+                        configSnapshot,
+                      )),
+                  );
+                  const tenantConfigBindingAuthorized =
+                    tenantConfigIsActive || tenantConfigIsOfflineAuthorized;
                   return withOrgContext(
                     dbHandle.db,
                     { organizationId, userId: actorUserId },
@@ -8919,20 +9031,25 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                             status: "rendered" as const,
                             document: rendered.document,
                             sourceFingerprint: rendered.sourceFingerprint,
+                            billingProviderName: rendered.billingProviderName,
+                            payerName: rendered.payerName,
                             accountReference,
                             usage: context.usage,
                             ...(clearinghouseVendor === "claimmd" || clearinghouseVendor === "stedi"
                               ? {
                                   clearinghouseVendor,
-                                  clearinghouseConfigId: tenantConfigIsActive
-                                    ? configSnapshot.id
-                                    : null,
-                                  clearinghouseConfigVersion: tenantConfigIsActive
-                                    ? configSnapshot.version
-                                    : null,
-                                  clearinghouseCredentialFingerprint: tenantConfigIsActive
-                                    ? configSnapshot.credentialFingerprint
-                                    : null,
+                                  clearinghouseConfigId:
+                                    tenantConfigBindingAuthorized && configSnapshot
+                                      ? configSnapshot.id
+                                      : null,
+                                  clearinghouseConfigVersion:
+                                    tenantConfigBindingAuthorized && configSnapshot
+                                      ? configSnapshot.version
+                                      : null,
+                                  clearinghouseCredentialFingerprint:
+                                    tenantConfigBindingAuthorized && configSnapshot
+                                      ? configSnapshot.credentialFingerprint
+                                      : null,
                                 }
                               : {}),
                           }
@@ -8954,6 +9071,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   db: dbHandle.db,
                   env: process.env,
                   binding: clearinghouseBinding,
+                  ...(offlineClearinghouseExecution
+                    ? { offlineExecution: offlineClearinghouseExecution }
+                    : {}),
                   providerNpi: m25PayeeNpi,
                   coveragePayerFacts: m23CoveragePayerFacts,
                   activeMedicarePayerById: m23ActiveMedicarePayerById,
@@ -9082,6 +9202,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                       // Incl. a transfer-in's sending-hospice span (same election, carries into the count).
                       return rhcPriorStayFacts(episodes);
                     },
+                  },
+                  // The assembly selector composes M6's bounded active-admission identity pages with M5's batched
+                  // billing-safe patient/coverage projection; M23 does not read either owner's tables.
+                  assemblyDirectory: {
+                    listActiveAdmissionPatientPage: (scope, input) =>
+                      getSeam("AdmissionCensusReader").listActiveAdmissionPatientPage(scope, input),
+                    activeMedicareFfsPatientsForOrg: (input) =>
+                      getSeam("PatientCoverageReader").activeMedicareFfsPatientsForOrg(input),
+                    coveragesForPatient: (input) =>
+                      getSeam("PatientCoverageReader").coveragesForPatient(input),
                   },
                 }),
                 writeService: buildM23ApplicationNoticeWriteService(dbHandle.db, {
@@ -10334,6 +10464,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       : undefined,
     registerModuleSeams: () =>
       wireModuleSeams({
+        ...(offlineClearinghouseExecution ? { offlineClearinghouseExecution } : {}),
         onEscalationRouterBound: (count) => {
           m19RouterBoundOrgCount = count;
         },
@@ -12500,13 +12631,95 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       outbox: m23OutboxPublisher,
       providerCcn: m23ClaimSeamPorts.providerCcn,
       ...m23ClaimSeamPorts.assemblyPorts,
+      ...(offlineClearinghouseExecution
+        ? { referenceDataNow: offlineClearinghouseExecution.now }
+        : {}),
+      ...(billingUat1dSyntheticEvidenceAccess
+        ? {
+            allowSyntheticLocalWageIndexForOrg:
+              billingUat1dSyntheticEvidenceAccess.allowSyntheticLocalWageIndexForOrg,
+            allowSyntheticM40EvidenceForOrg:
+              billingUat1dSyntheticEvidenceAccess.allowSyntheticM40EvidenceForOrg,
+          }
+        : {}),
     });
+    const m23ValidationActiveMedicarePayerById = buildActiveMedicarePayerByIdReader();
+    const m23ValidationCoveragePayerFacts = async (input: {
+      organizationId: string;
+      patientId: string;
+      patientPayerId: string;
+    }) => {
+      const rows = await getSeam("PatientCoverageReader").coveragesForPatient({
+        organizationId: input.organizationId,
+        patientId: input.patientId,
+      });
+      const row = rows.find((coverage) => coverage.id === input.patientPayerId);
+      return row
+        ? {
+            payerId: row.payerId,
+            coverageKind: row.coverageKind,
+            effectiveFrom: row.effectiveFrom,
+            effectiveTo: row.effectiveTo,
+          }
+        : null;
+    };
     const m23ValidationRunner = buildM23ValidationRunner({
       db: dbHandle.db,
       outbox: m23OutboxPublisher,
       seams: m23AssemblySeams,
       // The §11.A eligibility rules read eligibility_check only when HETS can actually refresh it.
       eligibilityBound: m23HetsConfig !== null,
+      ...(offlineClearinghouseExecution ? { offlineExecution: offlineClearinghouseExecution } : {}),
+      ...(offlineClearinghouseExecution
+        ? {
+            syntheticNoeEvidenceAuthorized: async (input) => {
+              const identityMismatch =
+                input.organizationId !== offlineClearinghouseExecution.organizationId ||
+                input.runtimeProject !== offlineClearinghouseExecution.runtimeProject ||
+                input.accountReference !== offlineClearinghouseExecution.accountReference;
+              if (identityMismatch) {
+                app.log.warn(
+                  {
+                    organizationBound:
+                      input.organizationId === offlineClearinghouseExecution.organizationId,
+                    runtimeBound:
+                      input.runtimeProject === offlineClearinghouseExecution.runtimeProject,
+                    accountBound:
+                      input.accountReference === offlineClearinghouseExecution.accountReference,
+                  },
+                  "m23.offline_noe_validation_authorization_refused",
+                );
+                return false;
+              }
+              const currentRoute = await buildClearinghouseContextPort({
+                db: dbHandle.db,
+                env: process.env,
+                binding: clearinghouseBinding,
+                offlineExecution: offlineClearinghouseExecution,
+                providerNpi: m25PayeeNpi,
+                coveragePayerFacts: m23ValidationCoveragePayerFacts,
+                activeMedicarePayerById: m23ValidationActiveMedicarePayerById,
+                ...clearinghouseUsageFor,
+              }).contextFor(input.organizationId, input.providerEntityId, {
+                effectiveDate: input.effectiveDate,
+              });
+              const testMode = currentRoute.usage === "test";
+              const routeBound = currentRoute.claimMdRouteFingerprint === input.routeFingerprint;
+              const transactionAuthorized = await offlineClearinghouseExecution.allowsTransaction({
+                organizationId: input.organizationId,
+                providerEntityId: input.providerEntityId,
+                accountReference: input.accountReference,
+                usage: currentRoute.usage,
+                transaction: "noe",
+              });
+              app.log.info(
+                { testMode, routeBound, transactionAuthorized },
+                "m23.offline_noe_validation_authorization_decision",
+              );
+              return testMode && routeBound && transactionAuthorized;
+            },
+          }
+        : {}),
     });
     const m23Hets = m23HetsConfig ? buildM23HetsPort(dbHandle.db, m23HetsConfig) : undefined;
     app.log.info(
@@ -12584,6 +12797,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m23WorkerAttempts = createDrizzleAttemptStore(dbHandle.db);
     const m23CoreWorkerDeps = buildApplicationM23WorkerDeps({
       env: { ...process.env, PROCESS_ROLE: role },
+      ...(offlineClearinghouseExecution ? { now: offlineClearinghouseExecution.now } : {}),
       attempts: m23WorkerAttempts,
       connection: queueConnection,
       db: dbHandle.db,
@@ -12652,6 +12866,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       transport: {
         binding: clearinghouseBinding,
         attempts: m23WorkerAttempts,
+        ...(offlineClearinghouseExecution
+          ? { offlineExecution: offlineClearinghouseExecution }
+          : {}),
         ...(claimMdSubmissionEvidence ? { claimMdEvidence: claimMdSubmissionEvidence } : {}),
         ...(claimMdNoticeEvidence ? { claimMdNoticeEvidence } : {}),
         ...(tenantClaimMdEvidence ? { tenantClaimMdEvidence } : {}),
@@ -12664,6 +12881,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           db: dbHandle.db,
           env: process.env,
           binding: clearinghouseBinding,
+          ...(offlineClearinghouseExecution
+            ? { offlineExecution: offlineClearinghouseExecution }
+            : {}),
           providerNpi: m25PayeeNpi,
           coveragePayerFacts: async (input) => {
             const rows = await getSeam("PatientCoverageReader").coveragesForPatient({
@@ -12718,6 +12938,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     const m23NoticeRoute = buildDrizzleMedicareNoticeRoutePort({
       db: dbHandle.db,
+      ...(offlineClearinghouseExecution ? { offlineExecution: offlineClearinghouseExecution } : {}),
       bindingForOrg: async (organizationId) =>
         clearinghouseBinding.forOrg
           ? clearinghouseBinding.forOrg(organizationId)
@@ -13317,6 +13538,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               db: dbHandle.db,
               env: process.env,
               binding: clearinghouseBinding,
+              ...(offlineClearinghouseExecution
+                ? { offlineExecution: offlineClearinghouseExecution }
+                : {}),
               providerNpi: m25PayeeNpi,
               ...clearinghouseUsageFor,
             }),

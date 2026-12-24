@@ -21,8 +21,7 @@ import {
   resolveActorPermissions,
 } from "@chartwarden/auth";
 import { type PreHandler, actorOf } from "@chartwarden/shared/route-kit";
-import { UnauthorizedError } from "@chartwarden/types";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { getSeam } from "../../../bootstrap/index";
 import {
   type AdmissionScopeResourceKind,
@@ -1289,7 +1288,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
     "/api/v1/admissions/:id/level-of-care",
     { preHandler: [LOC_CHANGE, admissionScope("loc.change")] },
     async (request, reply) => {
-      const { organizationId } = actorOf(request);
+      const { organizationId, userId } = actorOf(request);
       const body = parse(LocChangeSchema, request.body);
       assertGipAttestations(body.newLevel, body.gipAttestations);
       const res = await service.changeLoc(
@@ -1299,6 +1298,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
         body.facilityId ?? null,
         body.effectiveStart,
         body.reason,
+        userId,
       );
       return reply.code(201).send(res);
     },

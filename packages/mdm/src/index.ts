@@ -133,6 +133,15 @@ export {
   handleProviderDeactivated,
   handleProviderSynced,
 } from "./nppes-consumers";
+export type {
+  PhysicianLicenseAssessment,
+  PhysicianLicenseAssessmentContext,
+  PhysicianLicenseAssessmentRequest,
+  PhysicianLicenseEvidence,
+  PhysicianLicenseEvidenceSource,
+  PhysicianLicenseProvenance,
+  PhysicianLicenseVerificationStatus,
+} from "./physician-license/evidence";
 // The `MdmEntityProvider` seam — the contract every consumer imports (M40-T05, §4.5). The rich
 // interface + the real provider (pure orchestration over the T04 engine) + the `MdmStore` port.
 export {
@@ -169,6 +178,7 @@ export {
   type MdmRouteService,
   type MergeRequestRow,
   type NppesSyncRun,
+  type PhysicianLicenseVerificationInput,
   createInMemoryMdmBackend,
 } from "./routes";
 // Platform-owned reference-data seed (M40-T08, §3.8) — Medicare + per-state Medicaid placeholders.

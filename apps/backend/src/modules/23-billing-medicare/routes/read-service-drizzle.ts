@@ -30,7 +30,12 @@ import {
 import * as schema from "@chartwarden/db/schema";
 import { decodeKeysetCursor, encodeCursor } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { NotFoundError } from "@chartwarden/types";
+import type {
+  AdmissionCensusReader,
+  PatientBillingAssemblySelection,
+  PatientCoverageReader,
+} from "@chartwarden/types";
+import { ChartWardenError, NotFoundError } from "@chartwarden/types";
 import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import {
   type ClaimAttentionView,
@@ -43,6 +48,7 @@ import { projectHospicePeriods } from "./hospice-periods";
 import { mapNoe, mapNotr } from "./notice-views";
 import type {
   ClaimAcknowledgmentView,
+  ClaimAssemblyPayerCoverageView,
   ClaimDetailView,
   ClaimLineView,
   ClaimListFilter,
@@ -57,6 +63,7 @@ import type {
   MacCredentialView,
   MetricsFilter,
   NoeListFilter,
+  NoeProtectedTransportEvidenceView,
   NoeView,
   NoticeAttemptSummaryView,
   NotrListFilter,
@@ -96,6 +103,9 @@ export interface M23ReadServicePorts {
    * the carry-over counts the HETS history alone.
    */
   readonly priorStays?: PriorStaysPort;
+  /** Owner-module readers for the assembly selector. Missing wiring fails closed when it is called. */
+  readonly assemblyDirectory?: Pick<AdmissionCensusReader, "listActiveAdmissionPatientPage"> &
+    Pick<PatientCoverageReader, "activeMedicareFfsPatientsForOrg" | "coveragesForPatient">;
 }
 
 /** M6 — a patient's earlier (ended) stays with us, org-explicit. */
@@ -245,6 +255,20 @@ function mapSubmission(row: schema.ClaimSubmission): ClaimSubmissionView {
 }
 
 function mapAck(row: schema.ClaimAcknowledgment): ClaimAcknowledgmentView {
+  const parsedPayload = json(row.parsedPayload);
+  const raw =
+    typeof parsedPayload === "object" && parsedPayload !== null && !Array.isArray(parsedPayload)
+      ? (parsedPayload as Record<string, unknown>)
+      : null;
+  const provenance = raw?.syntheticProvenance;
+  const offlineSimulation =
+    typeof provenance === "object" &&
+    provenance !== null &&
+    !Array.isArray(provenance) &&
+    (provenance as Record<string, unknown>).source === "offline_uat_contract";
+  const safePayload = raw
+    ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== "syntheticProvenance"))
+    : parsedPayload;
   return {
     acknowledgmentId: row.id,
     submissionId: row.submissionId,
@@ -254,7 +278,8 @@ function mapAck(row: schema.ClaimAcknowledgment): ClaimAcknowledgmentView {
     ackReceivedAt: isoReq(row.ackReceivedAt),
     parsedAt: isoReq(row.parsedAt),
     outcomeStatus: row.outcomeStatus,
-    parsedPayload: json(row.parsedPayload),
+    parsedPayload: safePayload as ClaimAcknowledgmentView["parsedPayload"],
+    offlineSimulation,
     createdAt: isoReq(row.createdAt),
   };
 }
@@ -412,6 +437,17 @@ export function buildDrizzleM23ReadService(
       fn,
     );
 
+  const assemblyDirectory = (): NonNullable<M23ReadServicePorts["assemblyDirectory"]> => {
+    if (!ports.assemblyDirectory) {
+      throw new ChartWardenError(
+        "M23_ASSEMBLY_DIRECTORY_UNAVAILABLE",
+        "patient selection is temporarily unavailable",
+        503,
+      );
+    }
+    return ports.assemblyDirectory;
+  };
+
   /** Resolve a claim by id under RLS, enforcing the org match (404 otherwise). */
   const loadClaim = async (
     tx: BillingDb,
@@ -421,6 +457,142 @@ export function buildDrizzleM23ReadService(
     const row = await new repositories.ClaimRepository(tx).findById(claimId);
     if (!row || row.organizationId !== actor.organizationId) throw new NotFoundError("claim");
     return row;
+  };
+
+  /** A safe boolean projection only; never return the stored synthetic authority object or vendor payload. */
+  const hasOfflineSyntheticNoeAcknowledgment = async (
+    tx: BillingDb,
+    row: repositories.NoeRecord,
+  ): Promise<boolean> => {
+    if (!row.latestAcknowledgmentId || !row.latestSubmissionId) return false;
+    const ack = await new repositories.ClaimAcknowledgmentRepository(tx).findById(
+      row.latestAcknowledgmentId,
+    );
+    if (
+      !ack ||
+      ack.organizationId !== row.organizationId ||
+      ack.submissionId !== row.latestSubmissionId
+    ) {
+      return false;
+    }
+    const payload = ack.parsedPayload;
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return false;
+    const provenance = (payload as Record<string, unknown>).syntheticProvenance;
+    return (
+      typeof provenance === "object" &&
+      provenance !== null &&
+      !Array.isArray(provenance) &&
+      (provenance as Record<string, unknown>).source === "offline_uat_contract"
+    );
+  };
+
+  /**
+   * Return only safe persisted evidence facts. The X12, beneficiary fields, credential reference, external receipt identifiers,
+   * and ciphertext stay inside their protected owner tables. The artifact is encrypted and finalized; receipt observations are
+   * normalized identifiers written by the Claim.MD evidence port.
+   */
+  const readNoeProtectedTransportEvidence = async (
+    tx: BillingDb,
+    row: repositories.NoeRecord,
+  ): Promise<NoeProtectedTransportEvidenceView> => {
+    if (!row.latestSubmissionId) {
+      return {
+        artifactPersisted: false,
+        receiptEvidencePersisted: false,
+        receiptObservationCount: 0,
+        acknowledgmentCount: 0,
+        lastReceiptObservedAt: null,
+      };
+    }
+    const identities = await tx
+      .select({
+        id: schema.medicareNoticeRenderIdentity.id,
+        accountReference: schema.medicareNoticeRenderIdentity.accountReference,
+        usage: schema.medicareNoticeRenderIdentity.usage,
+      })
+      .from(schema.medicareNoticeRenderIdentity)
+      .where(
+        and(
+          eq(schema.medicareNoticeRenderIdentity.organizationId, row.organizationId),
+          eq(schema.medicareNoticeRenderIdentity.providerEntityId, row.providerEntityId),
+          eq(schema.medicareNoticeRenderIdentity.noticeId, row.id),
+          eq(schema.medicareNoticeRenderIdentity.noticeKind, "noe"),
+          eq(schema.medicareNoticeRenderIdentity.submissionId, row.latestSubmissionId),
+        ),
+      )
+      .limit(2);
+    const identity = identities.length === 1 ? identities[0] : undefined;
+    if (!identity) {
+      return {
+        artifactPersisted: false,
+        receiptEvidencePersisted: false,
+        receiptObservationCount: 0,
+        acknowledgmentCount: 0,
+        lastReceiptObservedAt: null,
+      };
+    }
+    const artifacts = await tx
+      .select({
+        state: schema.medicareNoticeRenderArtifact.state,
+        contentSha256: schema.medicareNoticeRenderArtifact.contentSha256,
+        plaintextByteLength: schema.medicareNoticeRenderArtifact.plaintextByteLength,
+      })
+      .from(schema.medicareNoticeRenderArtifact)
+      .where(
+        and(
+          eq(schema.medicareNoticeRenderArtifact.organizationId, row.organizationId),
+          eq(schema.medicareNoticeRenderArtifact.renderIdentityId, identity.id),
+        ),
+      )
+      .limit(2);
+    const artifact = artifacts.length === 1 ? artifacts[0] : undefined;
+    const receiptRows = await tx
+      .select({
+        observedAt: schema.claimmdNoticeReceiptObservations.observedAt,
+        source: schema.claimmdNoticeReceiptObservations.observationSource,
+      })
+      .from(schema.claimmdNoticeReceiptObservations)
+      .innerJoin(
+        schema.claimmdNoticeSubmissionEvidence,
+        eq(
+          schema.claimmdNoticeReceiptObservations.evidenceId,
+          schema.claimmdNoticeSubmissionEvidence.id,
+        ),
+      )
+      .where(
+        and(
+          eq(schema.claimmdNoticeReceiptObservations.organizationId, row.organizationId),
+          eq(schema.claimmdNoticeSubmissionEvidence.organizationId, row.organizationId),
+          eq(schema.claimmdNoticeSubmissionEvidence.providerEntityId, row.providerEntityId),
+          eq(schema.claimmdNoticeSubmissionEvidence.noticeId, row.id),
+          eq(schema.claimmdNoticeSubmissionEvidence.noticeKind, "noe"),
+          eq(schema.claimmdNoticeSubmissionEvidence.submissionId, row.latestSubmissionId),
+          eq(schema.claimmdNoticeSubmissionEvidence.accountReference, identity.accountReference),
+          eq(schema.claimmdNoticeSubmissionEvidence.usage, identity.usage),
+        ),
+      );
+    const acknowledgments = await tx
+      .select({ id: schema.claimAcknowledgment.id })
+      .from(schema.claimAcknowledgment)
+      .where(
+        and(
+          eq(schema.claimAcknowledgment.organizationId, row.organizationId),
+          eq(schema.claimAcknowledgment.submissionId, row.latestSubmissionId),
+        ),
+      );
+    const lastReceiptObservedAt = receiptRows
+      .map((receipt) => receipt.observedAt)
+      .sort((a, b) => b.getTime() - a.getTime())[0];
+    return {
+      artifactPersisted:
+        artifact?.state === "finalized" &&
+        /^[a-f0-9]{64}$/.test(artifact.contentSha256) &&
+        artifact.plaintextByteLength > 0,
+      receiptEvidencePersisted: receiptRows.length > 0,
+      receiptObservationCount: receiptRows.length,
+      acknowledgmentCount: acknowledgments.length,
+      lastReceiptObservedAt: lastReceiptObservedAt?.toISOString() ?? null,
+    };
   };
 
   /** Attach each claim's {@link ClaimAttentionView} from ONE batched M6 stay-end read (no-op when unbound). */
@@ -593,6 +765,82 @@ export function buildDrizzleM23ReadService(
       if (source.status !== "in_doubt") throw new NotFoundError("in-doubt submission not found");
       return source as InDoubtSubmissionView;
     },
+    async listAssemblyPatients(actor, providerEntityId, search, limit) {
+      const directory = assemblyDirectory();
+      const normalizedSearch = search?.trim().toLocaleLowerCase();
+      const resultLimit = Math.max(1, Math.min(limit ?? 25, 50));
+      const selected = new Map<string, PatientBillingAssemblySelection>();
+      const asOf = now().toISOString().slice(0, 10);
+      const comparePatients = (
+        a: PatientBillingAssemblySelection,
+        b: PatientBillingAssemblySelection,
+      ): number => {
+        const byLastName = a.lastName.localeCompare(b.lastName);
+        if (byLastName !== 0) return byLastName;
+        const byFirstName = a.firstName.localeCompare(b.firstName);
+        return byFirstName !== 0 ? byFirstName : a.patientId.localeCompare(b.patientId);
+      };
+      let afterAdmissionId: string | undefined;
+      do {
+        const page = await directory.listActiveAdmissionPatientPage(
+          { orgId: actor.organizationId, providerEntityId },
+          { afterAdmissionId, limit: 100 },
+        );
+        const patients = await directory.activeMedicareFfsPatientsForOrg({
+          organizationId: actor.organizationId,
+          patientIds: [...new Set(page.entries.map((admission) => admission.patientId))],
+          asOf,
+        });
+        for (const patient of patients) {
+          if (
+            !normalizedSearch ||
+            [
+              patient.firstName,
+              patient.lastName,
+              patient.mrn,
+              `${patient.lastName}, ${patient.firstName}`,
+            ].some((value) => value.toLocaleLowerCase().includes(normalizedSearch))
+          ) {
+            selected.set(patient.patientId, patient);
+          }
+        }
+        const firstPage = [...selected.values()].sort(comparePatients).slice(0, resultLimit);
+        selected.clear();
+        for (const patient of firstPage) selected.set(patient.patientId, patient);
+        afterAdmissionId = page.nextCursor ?? undefined;
+        if (page.nextCursor === null) break;
+      } while (afterAdmissionId !== undefined);
+      return [...selected.values()].sort(comparePatients);
+    },
+
+    async listAssemblyPatientPayers(actor, providerEntityId, patientId) {
+      const directory = assemblyDirectory();
+      const admissions = await directory.listActiveAdmissionPatientPage(
+        { orgId: actor.organizationId, providerEntityId },
+        { patientId, limit: 1 },
+      );
+      if (admissions.entries.length === 0) return [];
+      const eligiblePatients = await directory.activeMedicareFfsPatientsForOrg({
+        organizationId: actor.organizationId,
+        patientIds: [patientId],
+        asOf: now().toISOString().slice(0, 10),
+      });
+      if (!eligiblePatients.some((patient) => patient.patientId === patientId)) return [];
+      const rows = await directory.coveragesForPatient({
+        organizationId: actor.organizationId,
+        patientId,
+      });
+      return rows.map(
+        (row): ClaimAssemblyPayerCoverageView => ({
+          id: row.id,
+          coverageKind: row.coverageKind,
+          rank: row.rank,
+          effectiveFrom: row.effectiveFrom,
+          effectiveTo: row.effectiveTo,
+        }),
+      );
+    },
+
     async listClaims(actor, filter: ClaimListFilter, cursor, limit) {
       const pageOf = (from: string | undefined) =>
         read(actor, (tx) =>
@@ -785,10 +1033,20 @@ export function buildDrizzleM23ReadService(
           actor.organizationId,
           page.items.map((r) => r.latestSubmissionId),
         );
+        const items = [];
+        for (const row of page.items) {
+          items.push(
+            mapNoe(
+              row,
+              corrections,
+              now(),
+              attempts.get(row.latestSubmissionId ?? "") ?? null,
+              await hasOfflineSyntheticNoeAcknowledgment(tx, row),
+            ),
+          );
+        }
         return {
-          items: page.items.map((r) =>
-            mapNoe(r, corrections, now(), attempts.get(r.latestSubmissionId ?? "") ?? null),
-          ),
+          items,
           nextCursor: page.nextCursor,
           hasMore: page.hasMore,
         } satisfies CursorPage<NoeView>;
@@ -808,6 +1066,8 @@ export function buildDrizzleM23ReadService(
           await repo.listCorrectionsOf(row.id),
           now(),
           attempts.get(row.latestSubmissionId ?? "") ?? null,
+          await hasOfflineSyntheticNoeAcknowledgment(tx, row),
+          await readNoeProtectedTransportEvidence(tx, row),
         );
       });
     },

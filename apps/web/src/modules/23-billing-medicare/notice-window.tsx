@@ -98,6 +98,7 @@ interface NoticeRecord {
   noeRecordId?: string;
   notrRecordId?: string;
   state: string;
+  syntheticAcknowledgment?: boolean;
   patientId?: string | null;
   providerEntityId?: string | null;
   windowTargetAt: string | null;
@@ -282,6 +283,8 @@ const LIFECYCLE_TONE: Record<string, "neutral" | "progress" | "success" | "warni
   unknown: "neutral",
 };
 function lifecycleLabel(rec: NoticeRecord): string {
+  if (rec.syntheticAcknowledgment)
+    return "Offline simulated acknowledgment · not MAC or payer acceptance";
   return (
     LIFECYCLE_LABEL[rec.deadline?.lifecycle ?? ""] ??
     (rec.deadline ? "Lifecycle evidence incomplete" : statusLabel(rec.state))
@@ -290,6 +293,7 @@ function lifecycleLabel(rec: NoticeRecord): string {
 function lifecycleTone(
   rec: NoticeRecord,
 ): "neutral" | "progress" | "success" | "warning" | "error" | "critical" {
+  if (rec.syntheticAcknowledgment) return "warning";
   return (
     LIFECYCLE_TONE[rec.deadline?.lifecycle ?? ""] ??
     (rec.deadline ? "neutral" : noeNotrStateTone(rec.state))
@@ -1039,7 +1043,11 @@ function NoticeEvidenceTimeline({ record }: { record: NoticeRecord }): JSX.Eleme
                 <strong>{event.safeSummary}</strong>
                 <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.8rem" }}>
                   {new Date(event.at).toLocaleString()} ·{" "}
-                  {event.verification === "verified" ? "Verified evidence" : "Recorded event"}
+                  {event.verification === "verified"
+                    ? "Verified evidence"
+                    : event.verification === "simulated"
+                      ? "Offline simulated evidence"
+                      : "Recorded event"}
                   {event.submissionId ? ` · Submission ${event.submissionId}` : ""}
                 </div>
               </li>

@@ -14,6 +14,7 @@ import type * as schema from "@chartwarden/db/schema";
 import { StaleVersionError } from "@chartwarden/shared/route-kit";
 import { ChartWardenError } from "@chartwarden/types";
 import { type ConnectionOptions, Queue } from "bullmq";
+import type { OfflineClearinghouseExecution } from "../offline-clearinghouse-execution";
 import {
   type BillingTx,
   type BillingWriteActor,
@@ -184,6 +185,11 @@ export function buildM23ValidationRunner(deps: {
   readonly seams: ClaimAssemblySeams;
   /** True only when a HETS eligibility path is live; false makes the eligibility rule skip, never fail. */
   readonly eligibilityBound: boolean;
+  /** Exact-runtime capability; absent from ordinary production validation compositions. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
+  readonly syntheticNoeEvidenceAuthorized?: Parameters<
+    typeof buildClaimValidationContextPort
+  >[0]["syntheticNoeEvidenceAuthorized"];
 }): ClaimValidationRunnerPort {
   const claimState = buildClaimStateService(deps.db, { outbox: deps.outbox });
   const validation = buildClaimValidationService(
@@ -194,6 +200,10 @@ export function buildM23ValidationRunner(deps: {
       contextPort: buildClaimValidationContextPort({
         seams: deps.seams,
         eligibilityBound: deps.eligibilityBound,
+        ...(deps.offlineExecution ? { now: deps.offlineExecution.validationNow } : {}),
+        ...(deps.syntheticNoeEvidenceAuthorized
+          ? { syntheticNoeEvidenceAuthorized: deps.syntheticNoeEvidenceAuthorized }
+          : {}),
       }),
     },
   );

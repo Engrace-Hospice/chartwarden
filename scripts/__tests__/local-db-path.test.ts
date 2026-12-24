@@ -99,8 +99,12 @@ describe("one local provisioning path", () => {
     expect(env.get("DATABASE_URL")).not.toMatch(/:\/\/wardenx:/);
   });
 
-  it("the compose Postgres publishes the port .env.example names", () => {
-    expect(COMPOSE).toContain('"127.0.0.1:5432:5432"');
+  it("the compose Postgres defaults to the .env.example port and supports isolated overrides", () => {
+    const services = (yaml.load(COMPOSE) as { services: Record<string, { ports?: unknown[] }> })
+      .services;
+    expect(services.postgres?.ports?.[0]).toEqual(
+      expect.stringMatching(/^127\.0\.0\.1:\$\{CHARTWARDEN_POSTGRES_HOST_PORT:-5432\}:5432$/),
+    );
   });
 
   it("every host port the dev compose publishes is bound to loopback", () => {

@@ -40,10 +40,56 @@ import type {
 } from "@chartwarden/mdm";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
-import { type SQL, and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { type SQL, and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 /** Rows the platform-ops NPPES console shows (the DB function clamps it again at 200). */
 const NPPES_SYNC_LOG_LIMIT = 50;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_EVIDENCE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$/;
+
+function isRealIsoDate(value: string): boolean {
+  if (!ISO_DATE.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function assertPhysicianLicenseEvidenceInput(input: {
+  jurisdiction: string;
+  validFrom: string;
+  validThrough: string;
+  sourceReference: string;
+  licenseIdentifier?: string;
+}): string {
+  const jurisdiction = input.jurisdiction.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(jurisdiction)) {
+    throw new ChartWardenError(
+      "VALIDATION_ERROR",
+      "license jurisdiction must be a two-letter state",
+      400,
+    );
+  }
+  if (
+    !isRealIsoDate(input.validFrom) ||
+    !isRealIsoDate(input.validThrough) ||
+    input.validFrom > input.validThrough
+  ) {
+    throw new ChartWardenError("VALIDATION_ERROR", "license validity dates are invalid", 400);
+  }
+  if (!SAFE_EVIDENCE_REFERENCE.test(input.sourceReference)) {
+    throw new ChartWardenError(
+      "VALIDATION_ERROR",
+      "license evidence reference must be an opaque reference",
+      400,
+    );
+  }
+  if (
+    input.licenseIdentifier !== undefined &&
+    (input.licenseIdentifier.trim() === "" || input.licenseIdentifier.length > 64)
+  ) {
+    throw new ChartWardenError("VALIDATION_ERROR", "license identifier is invalid", 400);
+  }
+  return jurisdiction;
+}
 
 interface NppesSyncLogRow {
   readonly id: string;
@@ -61,6 +107,7 @@ const REL = schema.entityRelationships;
 const BAA = schema.mdmBaaRecords;
 const BAA_REQ = schema.mdmBaaRequired;
 const MERGE = schema.mergeRequests;
+const LICENSE_EVIDENCE = schema.mdmPhysicianLicenseEvidence;
 
 /**
  * The migration-0205 promotion function consumes the kind-specific canonical fields at the top
@@ -187,6 +234,44 @@ export function createDbMdmStore(db: DbClient): MdmStore {
       }
       const rows = await db.select().from(PAY).where(eq(PAY.id, id)).limit(1);
       return (rows[0] ? mapPayer(rows[0]) : null) as CanonicalFields<K> | null;
+    },
+
+    async physicianLicenseEvidence(orgId, canonicalPhysicianId, jurisdiction) {
+      const rows = await withOrgContext(db, { organizationId: orgId, userId: "" }, (tx) =>
+        tx
+          .select()
+          .from(LICENSE_EVIDENCE)
+          .where(
+            and(
+              eq(LICENSE_EVIDENCE.organizationId, orgId),
+              eq(LICENSE_EVIDENCE.canonicalPhysicianId, canonicalPhysicianId),
+              eq(LICENSE_EVIDENCE.licenseState, jurisdiction),
+            ),
+          )
+          .orderBy(asc(LICENSE_EVIDENCE.recordedAt), asc(LICENSE_EVIDENCE.id)),
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        organizationId: row.organizationId,
+        physicianId: row.canonicalPhysicianId,
+        jurisdiction: row.licenseState,
+        licenseIdentifier: row.licenseIdentifier,
+        validFrom: row.validFrom,
+        validThrough: row.validThrough,
+        verificationStatus: row.verificationStatus,
+        evidenceSourceType: row.evidenceSourceType,
+        sourceReference: row.sourceReference,
+        verifiedAt: row.verifiedAt?.toISOString() ?? null,
+        verifiedBy: row.verifiedBy,
+        provenance: row.provenance,
+        supersedesEvidenceId: row.supersedesEvidenceId,
+        supersededAt: row.supersededAt?.toISOString() ?? null,
+        supersededBy: row.supersededBy,
+        revokedAt: row.revokedAt?.toISOString() ?? null,
+        revokedBy: row.revokedBy,
+        recordedAt: row.recordedAt.toISOString(),
+        recordedBy: row.recordedBy,
+      }));
     },
 
     async medicaidPayerProgramClassifications(
@@ -550,6 +635,150 @@ export function createDbMdmRouteService(db: DbClient): MdmRouteService {
           }),
       );
       return { recorded: true };
+    },
+
+    async recordPhysicianLicenseVerification(orgId, input, actorUserId) {
+      const jurisdiction = assertPhysicianLicenseEvidenceInput(input);
+      if (!actorUserId) {
+        throw new ChartWardenError("FORBIDDEN", "a human M40 verifier is required", 403);
+      }
+      return withOrgContext(db, { organizationId: orgId, userId: actorUserId }, async (tx) => {
+        // Serialize an empty chain too: a row lock cannot protect two concurrent first verifications.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${orgId}:${input.canonicalPhysicianId}:${jurisdiction}`}, 0))`,
+        );
+        const [physician] = await tx
+          .select({ id: PH.id })
+          .from(PH)
+          .where(
+            and(
+              eq(PH.id, input.canonicalPhysicianId),
+              eq(PH.status, "active"),
+              isNull(PH.mergedIntoId),
+            ),
+          )
+          .limit(1);
+        if (!physician) {
+          throw new ChartWardenError("NOT_FOUND", "canonical physician not found", 404);
+        }
+        const currentRows = await tx
+          .select()
+          .from(LICENSE_EVIDENCE)
+          .where(
+            and(
+              eq(LICENSE_EVIDENCE.organizationId, orgId),
+              eq(LICENSE_EVIDENCE.canonicalPhysicianId, input.canonicalPhysicianId),
+              eq(LICENSE_EVIDENCE.licenseState, jurisdiction),
+              ne(LICENSE_EVIDENCE.verificationStatus, "superseded"),
+            ),
+          )
+          .for("update")
+          .limit(2);
+        if (currentRows.length > 1) {
+          throw new ChartWardenError(
+            "CONFLICT",
+            "physician license evidence has multiple current records",
+            409,
+          );
+        }
+        const current = currentRows[0];
+        if (current?.provenance === "synthetic_test") {
+          throw new ChartWardenError(
+            "CONFLICT",
+            "synthetic license evidence cannot be promoted to genuine verification",
+            409,
+          );
+        }
+        const now = new Date();
+        const [created] = await tx
+          .insert(LICENSE_EVIDENCE)
+          .values({
+            organizationId: orgId,
+            canonicalPhysicianId: input.canonicalPhysicianId,
+            licenseState: jurisdiction,
+            licenseIdentifier: input.licenseIdentifier?.trim() ?? null,
+            validFrom: input.validFrom,
+            validThrough: input.validThrough,
+            verificationStatus: "verified",
+            evidenceSourceType: input.evidenceSourceType,
+            sourceReference: input.sourceReference,
+            verifiedAt: now,
+            verifiedBy: actorUserId,
+            provenance: "genuine",
+            supersedesEvidenceId: current?.id ?? null,
+            recordedBy: actorUserId,
+          })
+          .returning({ id: LICENSE_EVIDENCE.id });
+        if (current) {
+          await tx
+            .update(LICENSE_EVIDENCE)
+            .set({
+              verificationStatus: "superseded",
+              supersededAt: now,
+              supersededBy: actorUserId,
+            })
+            .where(eq(LICENSE_EVIDENCE.id, current.id));
+        }
+        if (!created) throw new Error("physician license evidence insert returned no row");
+        return { id: created.id };
+      });
+    },
+
+    async revokePhysicianLicenseEvidence(orgId, evidenceId, sourceReference, actorUserId) {
+      if (!actorUserId || !SAFE_EVIDENCE_REFERENCE.test(sourceReference)) {
+        throw new ChartWardenError("VALIDATION_ERROR", "revocation evidence is invalid", 400);
+      }
+      return withOrgContext(db, { organizationId: orgId, userId: actorUserId }, async (tx) => {
+        const [current] = await tx
+          .select()
+          .from(LICENSE_EVIDENCE)
+          .where(
+            and(
+              eq(LICENSE_EVIDENCE.id, evidenceId),
+              eq(LICENSE_EVIDENCE.organizationId, orgId),
+              eq(LICENSE_EVIDENCE.verificationStatus, "verified"),
+              eq(LICENSE_EVIDENCE.provenance, "genuine"),
+            ),
+          )
+          .for("update")
+          .limit(1);
+        if (!current) {
+          throw new ChartWardenError(
+            "NOT_FOUND",
+            "current genuine physician license evidence not found",
+            404,
+          );
+        }
+        const now = new Date();
+        const [created] = await tx
+          .insert(LICENSE_EVIDENCE)
+          .values({
+            organizationId: current.organizationId,
+            canonicalPhysicianId: current.canonicalPhysicianId,
+            licenseState: current.licenseState,
+            validFrom: current.validFrom,
+            validThrough: current.validThrough,
+            verificationStatus: "revoked",
+            evidenceSourceType: "manual_state_board_review",
+            sourceReference,
+            provenance: "genuine",
+            supersedesEvidenceId: current.id,
+            recordedBy: actorUserId,
+            revokedAt: now,
+            revokedBy: actorUserId,
+          })
+          .returning({ id: LICENSE_EVIDENCE.id });
+        await tx
+          .update(LICENSE_EVIDENCE)
+          .set({
+            verificationStatus: "superseded",
+            supersededAt: now,
+            supersededBy: actorUserId,
+          })
+          .where(eq(LICENSE_EVIDENCE.id, current.id));
+        if (!created) throw new Error("physician license revocation insert returned no row");
+        return { id: created.id };
+      });
     },
 
     async listMergeRequests(): Promise<readonly MergeRequestRow[]> {

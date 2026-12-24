@@ -152,10 +152,13 @@ export function createDbPatientRouteService(
     readonly identifierCipher?: PatientIdentifierCipher;
     /** #874: cross-module logical claim references, resolved at the composition root on this transaction. */
     readonly payerClaimReferences?: PatientPayerClaimReferencePort;
+    /** Server-composed domain clock. Ordinary API composition uses wall time; isolated fixture compositions may pin time. */
+    readonly clock?: () => Date;
   } = {},
 ): PatientRouteService {
   const identifierCipher = ports.identifierCipher ?? UNBOUND_IDENTIFIER_CIPHER;
   const payerClaimReferences = ports.payerClaimReferences ?? UNBOUND_PAYER_CLAIM_REFERENCES;
+  const clock = ports.clock ?? (() => new Date());
   const list = async (
     organizationId: string,
     query: ListQuery,
@@ -954,7 +957,7 @@ export function createDbPatientRouteService(
         .from(MEM)
         .where(eq(MEM.id, input.clinicianMembershipId))
         .limit(1);
-      if (!membership || membership.status !== "active")
+      if (membership?.status !== "active")
         throw new ChartWardenError(
           "CLINICIAN_MEMBERSHIP_INVALID",
           "The selected clinician is not an active member of this organization.",
@@ -1114,7 +1117,7 @@ export function createDbPatientRouteService(
     }
     return withOrgContext(db, { organizationId, userId: actorUserId }, async (tx) => {
       await assertPatientVisible(tx, patientId);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = clock().toISOString().slice(0, 10);
       if (address.isPrimary) {
         await tx
           .update(ADDR)

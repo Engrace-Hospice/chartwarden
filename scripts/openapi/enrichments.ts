@@ -746,6 +746,11 @@ import {
   CancelNoeBodySchema,
   CancelNotrBodySchema,
   CheckEligibilityBodySchema,
+  ClaimAssemblyPatientCoverageQuerySchema,
+  ClaimAssemblyPatientCoverageResponseSchema,
+  ClaimAssemblyPatientListResponseSchema,
+  ClaimAssemblyPatientParamsSchema,
+  ClaimAssemblyPatientQuerySchema,
   ClaimListQuerySchema,
   ClaimPatchDraftBodySchema,
   CorrectNoticeBodySchema,
@@ -2802,6 +2807,9 @@ import {
   MdmNppesSyncLogResponseSchema as M40NppesSyncLogResponseSchema,
   MdmOverlayAppliedResponseSchema as M40OverlayAppliedResponseSchema,
   OverlayBodySchema as M40OverlayBodySchema,
+  MdmPhysicianLicenseEvidenceCreatedResponseSchema as M40PhysicianLicenseEvidenceCreatedResponseSchema,
+  PhysicianLicenseRevocationBodySchema as M40PhysicianLicenseRevocationBodySchema,
+  PhysicianLicenseVerificationBodySchema as M40PhysicianLicenseVerificationBodySchema,
   MdmProvisionalPromotedResponseSchema as M40ProvisionalPromotedResponseSchema,
   RejectBodySchema as M40RejectBodySchema,
   MdmRelationshipsResponseSchema as M40RelationshipsResponseSchema,
@@ -13383,6 +13391,18 @@ Object.assign(ROUTE_ENRICHMENTS, {
     body: M40LicenseBodySchema,
     response: M40LicenseRecordedResponseSchema,
   },
+  "POST /api/v1/mdm/license/verification": {
+    summary: "Record human-reviewed, date-bounded genuine physician-license evidence",
+    body: M40PhysicianLicenseVerificationBodySchema,
+    response: M40PhysicianLicenseEvidenceCreatedResponseSchema,
+    status: 201,
+  },
+  "POST /api/v1/mdm/license/evidence/:id/revoke": {
+    summary: "Append a revocation revision to genuine physician-license evidence",
+    body: M40PhysicianLicenseRevocationBodySchema,
+    response: M40PhysicianLicenseEvidenceCreatedResponseSchema,
+    status: 201,
+  },
   // Platform-ops (keys never granted to a tenant role; approve additionally step-ups, §7.6).
   "GET /api/v1/admin/mdm/merge-requests": {
     summary: "Pending merge requests (platform-ops, §4.2)",
@@ -14734,6 +14754,17 @@ Object.assign(ROUTE_ENRICHMENTS, {
       "AR-aging dashboard - aging buckets + denial / NOE-NOTR window-breach rates (org-wide or per-PE, §4.1 #37)",
     query: BillingMetricsQuerySchema,
     response: M23ArAgingDto,
+  },
+  "GET /api/v1/billing/claims/assembly-patients": {
+    summary: "List active Medicare hospice patients eligible for provider-scoped claim assembly",
+    query: ClaimAssemblyPatientQuerySchema,
+    response: ClaimAssemblyPatientListResponseSchema,
+  },
+  "GET /api/v1/billing/claims/assembly-patients/:patientId/coverage": {
+    summary: "Read safe payer coverage facts for a provider-scoped billing assembly patient",
+    params: ClaimAssemblyPatientParamsSchema,
+    query: ClaimAssemblyPatientCoverageQuerySchema,
+    response: ClaimAssemblyPatientCoverageResponseSchema,
   },
   "GET /api/v1/billing/claims": {
     summary: "List claims - cursor-paginated; filter by state / patient / ProviderEntity (§4.1 #2)",

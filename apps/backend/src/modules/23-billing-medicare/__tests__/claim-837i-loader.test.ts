@@ -517,6 +517,10 @@ describe("loadClaim837iInput gaps", () => {
       actorUserId: "00000000-0000-4000-8000-0000000000bb",
     });
     expect(result.ok).toBe(true);
+    expect(result).toMatchObject({
+      billingProviderName: PARTIES.billingProvider.organizationName,
+      payerName: PARTIES.payer.name,
+    });
     expect(d.unlock).toHaveBeenCalledWith(
       expect.objectContaining({
         disclosure: {

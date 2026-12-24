@@ -106,7 +106,20 @@ export interface NoticeAck {
   readonly receivedAt: Date;
   /** The payer's dates the gateway parsed (ISO): 277CA STC02; 999 GS04 / ISA09. All optional. */
   readonly payerDates?: AckPayerDates;
+  /** Present only when the exact server-owned local UAT execution capability authorized the read. */
+  readonly syntheticProvenance?: OfflineSyntheticClearinghouseAckProvenance;
 }
+
+/** Persisted only on an acknowledgment read through the exact no-egress offline transport. */
+export interface OfflineSyntheticClearinghouseAckProvenance {
+  readonly source: "offline_uat_contract";
+  readonly runtimeProject: string;
+  readonly accountReference: string;
+  readonly routeFingerprint: string;
+}
+
+/** Kept as a source-compatible alias for the existing NOE evidence contract. */
+export type OfflineSyntheticNoticeAckProvenance = OfflineSyntheticClearinghouseAckProvenance;
 
 /** The dates an acknowledgment carries that Medicare itself stamped (see `resolvePayerStatusDate`). */
 export interface AckPayerDates {
@@ -219,6 +232,7 @@ export async function applyNoticeAck(
       payerStatusDate: payerDate.date,
       payerStatusDateSource: payerDate.source,
       [spec.idKey]: notice.id,
+      ...(ack.syntheticProvenance ? { syntheticProvenance: ack.syntheticProvenance } : {}),
     },
     outcomeStatus: outcome,
   });
@@ -238,7 +252,7 @@ export async function applyNoticeAck(
     payerDate,
     organizationId: ack.organizationId,
   });
-  if (!applied || applied.state !== "ack_pending") return applied?.state ?? null;
+  if (applied?.state !== "ack_pending") return applied?.state ?? null;
 
   // The 999 just accepted the file. A 277CA for this submission may already be on record — it arrived before the
   // 999 (crons race, a late 999 file) and fit no transition then: apply the latest one now, in the same tx.

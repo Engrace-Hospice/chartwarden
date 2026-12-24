@@ -15,8 +15,11 @@
  * Prereqs: backend running (bun run dev:backend) + DB migrated (bun run db:migrate).
  * Run:     bun run db:seed
  */
-import { randomBytes } from "node:crypto";
-import { allPermissionMirrorRows } from "@chartwarden/auth";
+import { randomBytes, randomUUID } from "node:crypto";
+import { lstat, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, relative, resolve, sep } from "node:path";
+import { allPermissionMirrorRows, argon2idHash } from "@chartwarden/auth";
 import { Client } from "pg";
 import {
   ACTIVE_KEK_ENV,
@@ -32,14 +35,21 @@ import { firstRow } from "./lib/query-rows";
 
 const ADMIN_URL = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
 const AUTH_URL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const BILLING_UAT_FIXTURE = process.env.CHARTWARDEN_BIL_UAT_FIXTURE === "1";
 
-const ORG = {
-  slug: "chartwarden-demo",
-  legal: "Engrace Hospice, Inc.",
-  display: "Engrace Hospice",
-};
+const ORG = BILLING_UAT_FIXTURE
+  ? {
+      slug: "juniper-valley-hospice-uat",
+      legal: "Juniper Valley Hospice UAT LLC",
+      display: "Juniper Valley Hospice UAT",
+    }
+  : {
+      slug: "chartwarden-demo",
+      legal: "Engrace Hospice, Inc.",
+      display: "Engrace Hospice",
+    };
 
-type Cat = "admin" | "clinical" | "compliance" | "platform";
+type Cat = "admin" | "billing" | "clinical" | "compliance" | "platform";
 interface SeedUser {
   email: string;
   name: string;
@@ -57,7 +67,7 @@ interface SeedUser {
   alsoRoleKeys?: readonly string[];
 }
 
-const USERS: SeedUser[] = [
+const DEMO_USERS: SeedUser[] = [
   {
     email: "admin@chartwarden.local",
     name: "Ada Administrator",
@@ -113,6 +123,20 @@ const USERS: SeedUser[] = [
   },
 ];
 
+/** The UAT actor has billing permissions only; clinical authorization is never seeded onto this user. */
+const BILLING_UAT_USERS: SeedUser[] = [
+  {
+    email: "billing.uat@chartwarden.local",
+    name: "Morgan UAT Billing",
+    roleKey: "billing_manager",
+    roleName: "Billing UAT Operator",
+    roleCategory: "billing_finance",
+    permCats: ["billing"],
+  },
+];
+
+const USERS = BILLING_UAT_FIXTURE ? BILLING_UAT_USERS : DEMO_USERS;
+
 function genPassword(): string {
   // >12 chars, mixed classes, random => never an HIBP-breached password.
   return `Wx-${randomBytes(9).toString("base64url")}-Zq9!`;
@@ -134,6 +158,32 @@ async function signUp(email: string, password: string, name: string): Promise<st
   const body = (await res.json()) as { user?: { id?: string } };
   if (!body.user?.id) throw new Error(`sign-up for ${email} returned no user id`);
   return body.user.id;
+}
+
+/**
+ * The isolated Billing UAT actor is fixture-provisioned with the production password hash primitive.
+ * Better Auth sign-up invokes the outbound HIBP service; this fixture does not permit external
+ * egress. The browser still authenticates through the ordinary Better Auth session and permission
+ * pipeline. This path is reachable only after the exact disposable database identity check below.
+ */
+async function provisionIsolatedBillingUatUser(
+  db: Client,
+  user: SeedUser,
+  password: string,
+): Promise<string> {
+  const userId = randomUUID();
+  const passwordHash = await argon2idHash(password);
+  await db.query(
+    `INSERT INTO "user" (id,email,username,name,email_verified,status,credential_state)
+     VALUES ($1,$2,$3,$4,true,'active','active')`,
+    [userId, user.email, seedUsername(user.email), user.name],
+  );
+  await db.query(
+    `INSERT INTO account (user_id,provider_id,account_id,password_hash)
+     VALUES ($1,'credential',$2,$3)`,
+    [userId, userId, passwordHash],
+  );
+  return userId;
 }
 
 /**
@@ -289,6 +339,14 @@ async function purgeOrgOwnedRows(db: Client, orgId: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (
+    BILLING_UAT_FIXTURE &&
+    (process.env.NODE_ENV === "production" ||
+      process.env.CHARTWARDEN_SEED_ALLOW_PRODUCTION === "yes-reseed-demo" ||
+      process.argv.includes("--i-understand-this-is-production"))
+  ) {
+    throw new Error("Billing UAT fixture always refuses production mode and production overrides");
+  }
   // Dev/demo only: this deletes and rebuilds the demo org across all org-owned tables.
   // The only caller that sets the acknowledgement is deploy/production/reseed-demo.sh (the manual
   // `reseed-production` workflow); db:seed:all chains child processes, so it is an env var, not a flag.
@@ -299,6 +357,45 @@ async function main(): Promise<void> {
     throw new Error("db:seed is a local dev seed and refuses to run with NODE_ENV=production");
   }
   if (!ADMIN_URL) throw new Error("DATABASE_ADMIN_URL (or DATABASE_URL) is required");
+  const expectedUatDatabase = process.env.CHARTWARDEN_BIL_UAT_DATABASE_NAME?.trim();
+  if (BILLING_UAT_FIXTURE && !expectedUatDatabase) {
+    throw new Error(
+      "CHARTWARDEN_BIL_UAT_DATABASE_NAME is required for the isolated Billing UAT fixture",
+    );
+  }
+  if (BILLING_UAT_FIXTURE) {
+    const configuredCredentialsPath = process.env.CHARTWARDEN_SEED_CREDENTIALS_FILE?.trim();
+    if (!configuredCredentialsPath) {
+      throw new Error(
+        "CHARTWARDEN_SEED_CREDENTIALS_FILE must point outside the checkout for the Billing UAT fixture",
+      );
+    }
+    const checkoutRoot = resolve(import.meta.dirname, "../..");
+    const credentialsPath = resolve(configuredCredentialsPath);
+    const fromCheckout = relative(checkoutRoot, credentialsPath);
+    if (fromCheckout === "" || (fromCheckout !== ".." && !fromCheckout.startsWith(`..${sep}`))) {
+      throw new Error("Billing UAT credentials must be stored outside the repository checkout");
+    }
+    const privateDirectory = resolve(homedir(), ".local/share/chartwarden/private");
+    if (dirname(credentialsPath) !== privateDirectory) {
+      throw new Error(
+        "Billing UAT credentials must be stored directly under ~/.local/share/chartwarden/private",
+      );
+    }
+    if ((await realpath(dirname(credentialsPath))) !== (await realpath(privateDirectory))) {
+      throw new Error(
+        "Billing UAT credentials path does not resolve to the approved private directory",
+      );
+    }
+    try {
+      const currentTarget = await lstat(credentialsPath);
+      if (!currentTarget.isFile() || currentTarget.isSymbolicLink()) {
+        throw new Error("Billing UAT credentials target must be a regular private file");
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
   const dbHost = new URL(ADMIN_URL).hostname;
   const LOCAL_DB_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]", "postgres"];
   if (
@@ -311,6 +408,23 @@ async function main(): Promise<void> {
   }
   const db = new Client({ connectionString: ADMIN_URL });
   await db.connect();
+  if (BILLING_UAT_FIXTURE) {
+    const identity = await db.query<{ database_name: string; role_name: string }>(
+      `SELECT current_database() AS database_name, current_user AS role_name`,
+    );
+    const actual = identity.rows[0];
+    if (
+      !actual ||
+      actual.database_name !== expectedUatDatabase ||
+      !/^chartwarden_biluat1c_[a-z0-9_]+$/.test(actual.database_name) ||
+      actual.role_name !== "postgres"
+    ) {
+      await db.end();
+      throw new Error(
+        "Billing UAT fixture refused: administrator connection did not match the exact disposable database identity",
+      );
+    }
+  }
   // Seed as a replication session: suppress the M4 write-audit triggers (seeding is not an audited
   // user action) and the append-only/RESTRICT guards, so dev data inserts cleanly. Superuser-only.
   await db.query("SET session_replication_role = replica");
@@ -482,7 +596,9 @@ async function main(): Promise<void> {
   // --- Pass 2: create each user + membership and bind its primary role + any `alsoRoleKeys`. ---
   for (const u of USERS) {
     const password = genPassword();
-    const userId = await signUp(u.email, password, u.name);
+    const userId = BILLING_UAT_FIXTURE
+      ? await provisionIsolatedBillingUatUser(db, u, password)
+      : await signUp(u.email, password, u.name);
 
     const m = await db.query<{ id: string }>(
       `INSERT INTO membership (user_id, organization_id, status, accepted_at)

@@ -39,6 +39,11 @@ import type { FastifyRequest } from "fastify";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
+import { registerM23AbacPredicates } from "../src/modules/23-billing-medicare/abac-predicates";
+import { registerClaimsRoutes } from "../src/modules/23-billing-medicare/routes/claims.routes";
+import type { M23ReadRouteService } from "../src/modules/23-billing-medicare/routes/read-service";
+import type { M23WriteRouteService } from "../src/modules/23-billing-medicare/routes/write-service";
+import type { ClaimAssemblyService } from "../src/modules/23-billing-medicare/services/claim-assembly";
 import { registerCapRoutes } from "../src/modules/26-cap/routes/cap.routes";
 import type { M26ReadService } from "../src/modules/26-cap/routes/read-service";
 import type { M26WriteService } from "../src/modules/26-cap/routes/write-service";
@@ -57,6 +62,9 @@ const ROLES = LIVE_DROP_ROLES;
 const ORG = "11111111-1111-1111-1111-111111111111";
 const USER = "33333333-3333-3333-3333-333333333333";
 const PATIENT = "44444444-4444-4444-4444-444444444444";
+const ASSEMBLY_PATIENT_A = "77777777-7777-4777-8777-777777777777";
+const ASSEMBLY_PATIENT_B = "88888888-8888-4888-8888-888888888888";
+const ASSEMBLY_PROVIDER = "99999999-9999-4999-8999-999999999999";
 const CONSENT = "55555555-5555-4555-8555-555555555555";
 const PERIOD = "66666666-6666-4666-8666-666666666666";
 
@@ -69,6 +77,7 @@ const PERMISSIONS = [
   "cap.projection.read",
   "cap.event.read",
   "cap.period.read",
+  "billing.claim.assemble",
 ];
 
 function headerAuth(request: FastifyRequest): void {
@@ -77,6 +86,7 @@ function headerAuth(request: FastifyRequest): void {
   // GAP-109: the decision-audit list is compliance/privacy-officer only, so a request may name its role.
   const role = request.headers["x-test-role"];
   request.context.roles = [typeof role === "string" ? role : DEFAULT_TEST_ROLE];
+  request.context.providerEntityIds = [ASSEMBLY_PROVIDER];
 }
 
 const consentRecord: ConsentRecordView = {
@@ -160,7 +170,7 @@ describe.skipIf(!DB_URL)("GAP-079 read-audit emission — LIVE Postgres", () => 
   }
 
   /** Build the host with the REAL default read-audit prefixes + a live db, and mount both surfaces. */
-  function makeApp() {
+  function makeApp(assemblyPatients: readonly Record<string, string>[] = []) {
     const grantStore = createInMemoryEffectivePermissionStore([
       {
         orgId: ORG,
@@ -171,6 +181,7 @@ describe.skipIf(!DB_URL)("GAP-079 read-audit emission — LIVE Postgres", () => 
     registerEffectivePermissionResolver(grantStore.store);
     // GAP-109: the consent routes are ABAC-gated now; this suite proves read-audit emission, not scope.
     installPermissiveConsentAbac();
+    registerM23AbacPredicates();
     const app = buildServer({
       db: handle.db,
       authenticate: headerAuth,
@@ -184,6 +195,18 @@ describe.skipIf(!DB_URL)("GAP-079 read-audit emission — LIVE Postgres", () => 
     registerCapRoutes(app, {
       readService: capReadService,
       writeService: {} as M26WriteService,
+    });
+    const readService = {
+      listAssemblyPatients: async () => assemblyPatients,
+    } as unknown as M23ReadRouteService;
+    registerClaimsRoutes(app, {
+      readService,
+      writeService: {} as M23WriteRouteService,
+      assemblyService: {} as ClaimAssemblyService,
+      payerRouteStatus: async () => ({
+        status: "not_configured",
+        reasonCode: "CLAIMMD_PAYER_ROUTE_MISSING_OR_INACTIVE",
+      }),
     });
     return app;
   }
@@ -229,6 +252,46 @@ describe.skipIf(!DB_URL)("GAP-079 read-audit emission — LIVE Postgres", () => 
     expect(events[0].resource_id).toBe(CONSENT);
     // Field NAMES are recorded, never values (§2.3).
     expect(events[0].context.fields).toContain("status");
+  });
+
+  it("billing assembly patient lookup persists one patient.viewed event per returned patient", async () => {
+    const app = makeApp([
+      {
+        patientId: ASSEMBLY_PATIENT_A,
+        firstName: "Fictional",
+        lastName: "One",
+        mrn: "UAT-001",
+      },
+      {
+        patientId: ASSEMBLY_PATIENT_B,
+        firstName: "Fictional",
+        lastName: "Two",
+        mrn: "UAT-002",
+      },
+    ]);
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/v1/billing/claims/assembly-patients?providerEntityId=${ASSEMBLY_PROVIDER}`,
+    });
+    expect(res.statusCode).toBe(200);
+    await app.close();
+
+    const events = await readEvents();
+    expect(events).toHaveLength(2);
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event_type: "patient.viewed",
+          resource_id: ASSEMBLY_PATIENT_A,
+          context: { patientId: ASSEMBLY_PATIENT_A },
+        }),
+        expect.objectContaining({
+          event_type: "patient.viewed",
+          resource_id: ASSEMBLY_PATIENT_B,
+          context: { patientId: ASSEMBLY_PATIENT_B },
+        }),
+      ]),
+    );
   });
 
   it("GET /consents/:consentId/version-chain writes an attributed history read", async () => {

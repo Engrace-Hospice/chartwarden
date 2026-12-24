@@ -18,7 +18,11 @@ import {
   ownedNoticeAttempt,
   parkNotice,
 } from "../services/external-notice-filing";
-import type { M23TransportDeps } from "./clearinghouse-submission";
+import {
+  type M23TransportDeps,
+  authorizeOfflineClearinghouseTransaction,
+  transportForOrg,
+} from "./clearinghouse-submission";
 import { clearinghouseStateFor } from "./clearinghouse-unbound-hold";
 import { M23_QUEUES } from "./queues";
 
@@ -110,6 +114,7 @@ export async function assertNoticeMayTransmit(
   deps: { readonly transport?: M23TransportDeps },
   organizationId: string,
   kind: ExternalNoticeKind,
+  scope: { readonly providerEntityId: string; readonly effectiveDate: string },
 ): Promise<void> {
   const state = await clearinghouseStateFor(deps, organizationId);
   if (state.state === "unbound") {
@@ -117,6 +122,35 @@ export async function assertNoticeMayTransmit(
       `${kind.toUpperCase()} submit refused: the organization's clearinghouse is not live (${state.reason})`,
     );
   }
+  const transport = await transportForOrg(deps, organizationId);
+  if (!transport)
+    throw new Error(`${kind.toUpperCase()} submit refused: clearinghouse is unavailable`);
+  if (transport.offlineExecution) {
+    let context = null;
+    if (kind === "noe") {
+      try {
+        context = await authorizeOfflineClearinghouseTransaction(transport, {
+          organizationId,
+          providerEntityId: scope.providerEntityId,
+          effectiveDate: scope.effectiveDate,
+          transaction: "noe",
+        });
+      } catch {
+        context = null;
+      }
+    }
+    if (!context)
+      throw new Error(
+        `${kind.toUpperCase()} submit refused: offline transaction is not authorized`,
+      );
+    return;
+  }
+  // Genuine Claim.MD / Stedi notice support remains unverified. The legacy direct-MAC
+  // adapter has its own owner contract; a Test account or rollout flag is not sufficient.
+  if (transport.binding.vendor !== "direct_mac")
+    throw new Error(
+      `${kind.toUpperCase()} submit refused: transaction-specific transport is unverified`,
+    );
 }
 
 /**

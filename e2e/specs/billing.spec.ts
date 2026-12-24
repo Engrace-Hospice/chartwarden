@@ -17,8 +17,8 @@
 // clearinghouse access. M24's authorized claim-assembly and validation behavior remains covered by its
 // focused service and live database suites; the E2E exercises the blocked-state contract here.
 import { expect, test } from "@playwright/test";
-import { ADMIN_ACCOUNT, PLATFORM_OPS_ACCOUNT } from "../fixtures/credentials";
-import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
+import { ADMIN_ACCOUNT, BILLING_UAT_ACCOUNT, PLATFORM_OPS_ACCOUNT } from "../fixtures/credentials";
+import { expectNoAxeViolations, signInAs, signInAsWithFirstPasskey } from "../fixtures/helpers";
 
 test.describe("Billing — Medicare (M23, reachability only — rate tables are tenant-entered, #862)", () => {
   test("main path: the Claim Workbench renders without crashing on an empty claim set", async ({
@@ -28,6 +28,26 @@ test.describe("Billing — Medicare (M23, reachability only — rate tables are 
     await page.goto("/billing/claims");
     await expect(page.getByRole("heading", { name: "Claim Workbench" })).toBeVisible();
     // No unhandled promise/render error surfaced as a blank page or an uncaught-exception overlay.
+    await expect(page.locator("#root")).not.toBeEmpty();
+  });
+
+  test("portable UAT: the billing-only actor reaches assembly and sees the missing-route blocker", async ({
+    page,
+  }) => {
+    test.skip(
+      process.env.CHARTWARDEN_BIL_UAT_FIXTURE !== "1",
+      "requires the isolated task-owned Billing UAT fixture",
+    );
+    await signInAsWithFirstPasskey(page, BILLING_UAT_ACCOUNT());
+    await page.goto("/billing/claims");
+    await expect(page.getByRole("heading", { name: "Claim Workbench" })).toBeVisible();
+    await page.getByRole("link", { name: "Assemble claim", exact: true }).click();
+    await expect(page).toHaveURL(/\/billing\/claims\/new$/);
+    await expect(page.getByRole("heading", { name: "Assemble Claim" })).toBeVisible();
+    await expect(
+      page.getByText(/Your organization has not chosen a clearinghouse for claims yet/),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Assemble claim", exact: true })).toBeDisabled();
     await expect(page.locator("#root")).not.toBeEmpty();
   });
 

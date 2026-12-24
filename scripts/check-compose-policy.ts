@@ -773,6 +773,22 @@ export const APP_ENV_NOT_DELIVERED: Readonly<Record<string, string>> = {
     "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
   M23_SECRET_BACKFILL_ESCROW_DRILL_CONFIRMED:
     "operator shell only: set for a one-off backfill run after the escrow drill, never delivered to a long-running service",
+  CHARTWARDEN_BIL_UAT_DATABASE_NAME:
+    "task-owned offline Billing UAT identity; intentionally absent from production services",
+  CHARTWARDEN_BIL_UAT_FIXTURE:
+    "task-owned offline Billing UAT capability; intentionally absent from production services",
+  CHARTWARDEN_BIL_UAT_OFFLINE_CLAIMMD:
+    "task-owned offline Claim.MD interceptor capability; production clearinghouse dispatch uses separate authorization",
+  CHARTWARDEN_BIL_UAT_OPERATION_DATE:
+    "task-owned offline Billing UAT clock; intentionally absent from production services",
+  CHARTWARDEN_BIL_UAT_ORG_ID:
+    "task-owned offline Billing UAT tenant binding; intentionally absent from production services",
+  CHARTWARDEN_BIL_UAT_PROJECT:
+    "task-owned offline Billing UAT Compose identity; intentionally absent from production services",
+  CHARTWARDEN_BIL_UAT_REFERENCE_DATE:
+    "task-owned offline Billing UAT clock; intentionally absent from production services",
+  CHARTWARDEN_BIL_UAT_SYNTHETIC_CLAIMMD_ACCOUNT_KEY:
+    "synthetic offline fixture key; production services must never receive or reuse it",
 };
 const APP_ENV_NOT_DELIVERED_PREFIXES: readonly (readonly [string, string])[] = [
   ["RUST_", "the Rust bridge settings are literals in api's environment: only (checkRustEnvScope)"],

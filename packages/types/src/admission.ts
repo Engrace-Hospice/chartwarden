@@ -507,6 +507,21 @@ export interface FaceToFaceReader {
 /** §4.7 — active-admission census/list reads (M30 dashboards, M22 form prep). */
 export interface AdmissionCensusReader {
   listActiveAdmissions(scope: AdmissionReaderScope): Promise<ReadonlyArray<AdmissionCensusEntry>>;
+  /**
+   * Bounded keyset read for callers that combine M6 admission ownership with another module's
+   * eligibility data. The default order is admission ID, not a clinical priority order.
+   */
+  listActiveAdmissionPatientPage(
+    scope: AdmissionReaderScope,
+    input: {
+      readonly afterAdmissionId?: AdmissionId;
+      readonly patientId?: PatientId;
+      readonly limit?: number;
+    },
+  ): Promise<{
+    readonly entries: ReadonlyArray<Pick<AdmissionCensusEntry, "admissionId" | "patientId">>;
+    readonly nextCursor: AdmissionId | null;
+  }>;
 }
 
 /** §4.7 — referral existence/visibility check for modules that attach artifacts to Referral Inbox rows. */

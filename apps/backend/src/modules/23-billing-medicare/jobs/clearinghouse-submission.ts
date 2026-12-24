@@ -33,6 +33,10 @@ import {
   type TenantClaimMdEvidence,
   claimMdEvidenceFor,
 } from "../claimmd-evidence/store";
+import type {
+  OfflineClaimMdTransaction,
+  OfflineClearinghouseExecution,
+} from "../offline-clearinghouse-execution";
 import {
   type CredentialAlertPort,
   type CredentialGuardDeps,
@@ -65,6 +69,8 @@ export interface ClearinghouseContextPort {
 export interface M23TransportDeps {
   readonly binding: ClearinghouseBinding;
   readonly contexts: ClearinghouseContextPort;
+  /** Present only in the server-composed disposable UAT context. */
+  readonly offlineExecution?: OfflineClearinghouseExecution;
   /**
    * The durable attempt store behind the binding. Lets a retry see how an operator settled an in-doubt attempt
    * (filed or not filed); absent, an in-doubt attempt can never be judged settled and the retry stays blocked.
@@ -112,6 +118,83 @@ export function activeTransport(deps: {
   readonly transport?: M23TransportDeps;
 }): M23TransportDeps | null {
   return deps.transport?.binding.vendor ? deps.transport : null;
+}
+
+/**
+ * Resolve the exact, current tenant route for one isolated offline transaction.
+ * This deliberately checks the per-organization transport and its credential reference
+ * before asking the route reader, then asks the runtime capability again for every call.
+ * A Test mode, a request field, or the legacy notice rollout switch cannot create this result.
+ */
+export async function authorizeOfflineClearinghouseTransaction(
+  transport: M23TransportDeps,
+  input: {
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly effectiveDate: string;
+    readonly transaction: OfflineClaimMdTransaction;
+    readonly claimId?: string;
+    readonly submissionId?: string;
+    readonly reviewedSourceFingerprint?: string;
+    readonly expectedRouteFingerprint?: string;
+    readonly payloadSha256?: string;
+    readonly claimControlNumber?: string;
+  },
+): Promise<ClearinghouseContext | null> {
+  const offline = transport.offlineExecution;
+  const binding = transport.binding;
+  if (
+    !offline ||
+    binding.vendor !== "claimmd" ||
+    binding.account !== "tenant" ||
+    binding.accountReference !== offline.credentialReference ||
+    input.organizationId !== offline.organizationId ||
+    input.providerEntityId !== offline.providerEntityId
+  ) {
+    return null;
+  }
+  let context: ClearinghouseContext;
+  try {
+    context = await transport.contexts.contextFor(input.organizationId, input.providerEntityId, {
+      effectiveDate: input.effectiveDate,
+      ...(input.claimId ? { claimId: input.claimId } : {}),
+    });
+  } catch (error) {
+    // A route/account that became unavailable is a refusal before HTTP. Keep infrastructure errors
+    // distinct so the worker does not report a database outage as route drift.
+    if (
+      error instanceof ChartWardenError &&
+      /^(CLAIMMD_ROUTE_|CLAIMMD_ENROLLMENT_)/.test(error.code)
+    )
+      return null;
+    throw error;
+  }
+  if (
+    context.organizationId !== input.organizationId ||
+    context.providerEntityId !== input.providerEntityId ||
+    context.usage !== "test" ||
+    !context.claimMdRouteFingerprint ||
+    (input.expectedRouteFingerprint !== undefined &&
+      context.claimMdRouteFingerprint !== input.expectedRouteFingerprint)
+  ) {
+    return null;
+  }
+  const allowed = await offline.allowsTransaction({
+    organizationId: input.organizationId,
+    providerEntityId: input.providerEntityId,
+    accountReference: offline.accountReference,
+    usage: context.usage,
+    transaction: input.transaction,
+    ...(input.claimId ? { claimId: input.claimId } : {}),
+    ...(input.submissionId ? { submissionId: input.submissionId } : {}),
+    ...(input.reviewedSourceFingerprint
+      ? { reviewedSourceFingerprint: input.reviewedSourceFingerprint }
+      : {}),
+    routeFingerprint: context.claimMdRouteFingerprint,
+    ...(input.payloadSha256 ? { payloadSha256: input.payloadSha256 } : {}),
+    ...(input.claimControlNumber ? { claimControlNumber: input.claimControlNumber } : {}),
+  });
+  return allowed ? context : null;
 }
 
 /** True when each organization has its own clearinghouse (tenant clearinghouses); the legacy ports are then never a fallback. */
@@ -165,6 +248,9 @@ export class ClearinghouseTransportError extends Error {
     this.name = "ClearinghouseTransportError";
   }
 }
+
+/** Stable, PHI-free refusal recorded when the exact offline account/route context changed before upload. */
+export const OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE = "M23_OFFLINE_AUTHORITY_STALE";
 
 function failure(
   what: string,
@@ -227,6 +313,7 @@ export type TransportUpload = (input: {
   readonly noticeId?: string;
   /** Server-stamped route snapshot carried by the durable submit request; never accepted from user input. */
   readonly expectedRouteFingerprint?: string;
+  readonly reviewedSourceFingerprint?: string;
   /** Internal source-line identities from the same renderer invocation as `x12`; never accepted from a client. */
   readonly submittedLines?: readonly {
     readonly internalClaimLineId: string | null;
@@ -309,7 +396,18 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
         "this file kind is not routable through the clearinghouse",
       );
     }
-    if (kind !== "claim" && transport.binding.vendor !== "direct_mac") {
+    const offlineContext =
+      kind === "noe"
+        ? await beforeSend(kind, "the offline NOE account or route is not authorized", () =>
+            authorizeOfflineClearinghouseTransaction(transport, {
+              organizationId: input.organizationId,
+              providerEntityId: input.providerEntityId,
+              effectiveDate: input.effectiveDate ?? new Date().toISOString().slice(0, 10),
+              transaction: "noe",
+            }),
+          )
+        : null;
+    if (kind !== "claim" && transport.binding.vendor !== "direct_mac" && !offlineContext) {
       // Generic support for 837I institutional claims is not conformance evidence for hospice NOE,
       // NOTR, or transfer-notice transactions. Keep this transport boundary fail-closed even if a
       // caller bypasses the BullMQ capability preflight or turns on the legacy rollout switch.
@@ -319,16 +417,19 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
         "transaction-specific hospice notice support is not verified for this clearinghouse",
       );
     }
-    const ctx = await beforeSend(kind, "the clearinghouse context could not be built", () =>
-      transport.contexts.contextFor(input.organizationId, input.providerEntityId, {
-        effectiveDate: input.effectiveDate,
-        ...(input.claimId ? { claimId: input.claimId } : {}),
-      }),
-    );
+    const ctx =
+      offlineContext ??
+      (await beforeSend(kind, "the clearinghouse context could not be built", () =>
+        transport.contexts.contextFor(input.organizationId, input.providerEntityId, {
+          effectiveDate: input.effectiveDate,
+          ...(input.claimId ? { claimId: input.claimId } : {}),
+        }),
+      ));
     // A tenant's own Claim.MD account records under its own stores, the platform account under the platform's (never crossed).
     const evidence = claimMdEvidenceFor(transport, input.organizationId, ctx.usage);
     let evidenceId: string | null = null;
     let noticeEvidenceId: string | null = null;
+    let claimPayloadSha256: string | null = null;
     if (transport.binding.vendor === "claimmd") {
       if (
         kind === "claim" &&
@@ -381,6 +482,8 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
             "Claim.MD send requires one claim identity per submission",
           );
         const outbound = parsed.claims[0]!;
+        if (parsed.transactionSet !== "837I")
+          throw failure(kind, CH.INVALID_REQUEST, "Claim.MD institutional upload requires an 837I");
         if (
           outbound.pcn !== input.controlNumber ||
           (ctx.billingNpi && outbound.billingNpi !== ctx.billingNpi)
@@ -391,6 +494,7 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
             "Claim.MD outbound X12 identity conflicts with the validated submission context",
           );
         }
+        claimPayloadSha256 = parsed.payloadSha256;
         try {
           evidenceId = await evidenceStore.reserve({
             organizationId: input.organizationId,
@@ -417,6 +521,7 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
                   }),
                 }),
             payloadSha256: parsed.payloadSha256,
+            outboundX12: exact.x12,
             outboundReference: claimMdFilename(
               scopeKey(ctx),
               input.idempotencyKey ?? submissionKeyFor(kind, input.controlNumber),
@@ -424,13 +529,31 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
             ),
             reservedAt: new Date(),
           });
+          if (transport.offlineExecution && transport.binding.account === "tenant") {
+            if (!evidenceStore.readOutboundX12)
+              throw new Error("CLAIMMD_PROTECTED_OUTBOUND_ARTIFACT_READBACK_NOT_WIRED");
+            const persistedX12 = await evidenceStore.readOutboundX12({
+              evidenceId,
+              organizationId: input.organizationId,
+              providerEntityId: input.providerEntityId,
+              claimId: input.claimId,
+              submissionId: input.submissionId,
+              attemptKey: `${input.submissionId}:${input.attemptIndex}`,
+              accountReference: evidenceStore.accountReference,
+              usage: ctx.usage,
+              payloadSha256: parsed.payloadSha256,
+            });
+            if (persistedX12 !== exact.x12)
+              throw new Error("CLAIMMD_PROTECTED_OUTBOUND_ARTIFACT_MISMATCH");
+          }
         } catch {
           throw failure(kind, CH.UNAVAILABLE, "immutable Claim.MD evidence could not be reserved");
         }
       } else {
         const noticeKind = input.kind === "claim_837i" ? null : input.kind;
         const noticeStore = evidence.notice;
-        if (!noticeKind || !transport.claimMdNoticeUploadsEnabled || !noticeStore)
+        const authorizedNoticeUpload = noticeKind === "noe" && offlineContext !== null;
+        if (!noticeKind || !authorizedNoticeUpload || !noticeStore)
           throw failure(
             kind,
             CH.NOT_WIRED,
@@ -491,6 +614,33 @@ export function transportUpload(transport: M23TransportDeps): TransportUpload {
           );
         }
       }
+    }
+    if (kind === "claim" && transport.binding.vendor === "claimmd" && transport.offlineExecution) {
+      // Re-read the persisted payer route and its exact transaction capability after artifact
+      // evidence is committed and immediately before handing the request to Claim.MD's adapter.
+      const authorized = await beforeSend(
+        kind,
+        "the offline claim route or submission changed before dispatch",
+        () =>
+          authorizeOfflineClearinghouseTransaction(transport, {
+            organizationId: input.organizationId,
+            providerEntityId: input.providerEntityId,
+            effectiveDate: input.effectiveDate ?? new Date().toISOString().slice(0, 10),
+            transaction: "837i",
+            claimId: input.claimId,
+            submissionId: input.submissionId,
+            reviewedSourceFingerprint: input.reviewedSourceFingerprint,
+            expectedRouteFingerprint: input.expectedRouteFingerprint,
+            payloadSha256: claimPayloadSha256 ?? undefined,
+            claimControlNumber: input.controlNumber,
+          }),
+      );
+      if (!authorized)
+        throw failure(
+          kind,
+          OFFLINE_CLEARINGHOUSE_AUTHORITY_STALE,
+          "the offline account or payer route changed before dispatch",
+        );
     }
     const submission = {
       kind,

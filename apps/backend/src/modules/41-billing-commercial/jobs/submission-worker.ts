@@ -437,6 +437,7 @@ export async function reserveM41ClaimMdEvidence(input: {
       x12Claim: outbound,
       ...(input.submittedLines === undefined ? {} : { submittedLines: input.submittedLines }),
       payloadSha256: parsed.payloadSha256,
+      outboundX12: input.x12,
       outboundReference: input.outboundReference,
       reservedAt: input.now,
     });

@@ -1214,6 +1214,7 @@ export interface AdmissionRouteService {
     facilityId?: string | null,
     effectiveStart?: string,
     reason?: string,
+    actorUserId?: string,
   ): Promise<MutationResult>;
   listLoc(organizationId: string, admissionId: string): Promise<readonly SummaryRow[] | null>;
   patchLoc(

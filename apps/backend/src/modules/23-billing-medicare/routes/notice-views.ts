@@ -5,6 +5,7 @@ import type { repositories } from "@chartwarden/billing";
 import { assessNoticeDeadline } from "../services/notice-deadline-policy";
 import { noticeAckOutcomeView, noticeCorrectionLinkView } from "./notice-ack-view";
 import type {
+  NoeProtectedTransportEvidenceView,
   NoeView,
   NoticeAttemptSummaryView,
   NoticeEvidenceEventView,
@@ -24,6 +25,7 @@ function noticeEvidenceTimeline(input: {
   readonly filedExternallyOn: string | null;
   readonly filedExternallyRecordedAt: Date | null;
   readonly attempt: NoticeAttemptSummaryView | null;
+  readonly syntheticAcknowledgment: boolean;
 }): NoticeEvidenceEventView[] {
   const events: NoticeEvidenceEventView[] = [
     {
@@ -80,13 +82,17 @@ function noticeEvidenceTimeline(input: {
   }
   if (input.acceptedAt)
     events.push({
-      kind: "mac_accepted",
-      source: "verified_mac_acknowledgment",
+      kind: input.syntheticAcknowledgment ? "synthetic_acknowledgment" : "mac_accepted",
+      source: input.syntheticAcknowledgment
+        ? "offline_synthetic_contract"
+        : "verified_mac_acknowledgment",
       at: input.acceptedAt.toISOString(),
       referenceId: input.id,
       submissionId: input.latestSubmissionId,
-      verification: "verified",
-      safeSummary: "MAC acceptance recorded from acknowledgment evidence.",
+      verification: input.syntheticAcknowledgment ? "simulated" : "verified",
+      safeSummary: input.syntheticAcknowledgment
+        ? "Offline synthetic acknowledgment recorded; this is not MAC or payer acceptance evidence."
+        : "MAC acceptance recorded from acknowledgment evidence.",
     });
   if (input.rejectedAt)
     events.push({
@@ -127,6 +133,8 @@ export function mapNoe(
   corrections: readonly repositories.NoeRecord[] = [],
   now: Date = new Date(),
   attempt: NoticeAttemptSummaryView | null = null,
+  syntheticAcknowledgment = false,
+  protectedTransportEvidence: NoeProtectedTransportEvidenceView | null = null,
 ): NoeView {
   const ack = noticeAckOutcomeView(row);
   return {
@@ -137,6 +145,8 @@ export function mapNoe(
     admissionId: row.admissionId,
     electionPeriodId: row.electionPeriodId,
     state: row.state,
+    syntheticAcknowledgment,
+    protectedTransportEvidence,
     electionEffectiveDate: row.electionEffectiveDate,
     windowTargetAt: row.windowTargetAt,
     windowBreachedAt: row.windowBreachedAt ?? null,
@@ -162,6 +172,7 @@ export function mapNoe(
       filedExternallyOn: row.filedExternallyOn ?? null,
       filedExternallyRecordedAt: row.filedExternallyRecordedAt ?? null,
       attempt,
+      syntheticAcknowledgment,
     }),
     externalFiling: noticeExternalFilingView(row),
     noeControlNumber: row.noeControlNumber,
@@ -222,6 +233,7 @@ export function mapNotr(
       filedExternallyOn: row.filedExternallyOn ?? null,
       filedExternallyRecordedAt: row.filedExternallyRecordedAt ?? null,
       attempt,
+      syntheticAcknowledgment: false,
     }),
     externalFiling: noticeExternalFilingView(row),
     state: row.state,

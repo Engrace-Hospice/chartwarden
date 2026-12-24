@@ -110,21 +110,23 @@ export function SubmissionsTable({ rows }: { rows: ClaimSubmission[] }): JSX.Ele
             <td style={tdStyle}>{statusLabel(r.kind)}</td>
             <td style={tdStyle}>
               <StatusPill
-                label={submissionStatusLabel(r.outcome, r.dispatchState)}
+                label={submissionStatusLabel(r.outcome, r.dispatchState, r.outcomeReason)}
                 tone={submissionStatusTone(
-                  r.dispatchState === "in_doubt"
-                    ? "failed_portal"
-                    : r.dispatchState === "sending"
-                      ? "queued"
-                      : r.outcome,
+                  r.dispatchState === "pending" ||
+                    r.dispatchState === "sending" ||
+                    r.dispatchState === "in_doubt"
+                    ? r.dispatchState
+                    : r.outcome,
                 )}
               />
             </td>
             <td style={{ ...tdStyle, color: "var(--color-on-surface-variant)" }}>
               {r.dispatchState === "in_doubt"
                 ? "Transport outcome uncertain. Reconcile this attempt before retrying."
-                : (r.outcomeReason ??
-                  (r.dispatchReasonCode ? "Transport requires reconciliation." : "—"))}
+                : r.outcomeReason === "CLEARINGHOUSE_AUTHORITY_CHANGED"
+                  ? "The configured Test account or payer route changed before upload. Review the configuration and prepare the claim again."
+                  : (r.outcomeReason ??
+                    (r.dispatchReasonCode ? "Transport requires reconciliation." : "—"))}
             </td>
             <td style={{ ...tdStyle, fontVariantNumeric: "tabular-nums" }}>
               {r.submittedAt ?? r.createdAt}

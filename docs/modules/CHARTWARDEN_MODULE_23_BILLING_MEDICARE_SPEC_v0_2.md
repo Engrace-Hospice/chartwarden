@@ -2051,10 +2051,11 @@ export const claimInBillingManagerCaseload: AbacPredicate = {
   name: 'claim_in_billing_manager_caseload',
   args: ['claimId'],
   async evaluate(ctx, args): Promise<boolean> {
-    // Resolves to (1) the claim's patient_id (logical FK), then
-    // (2) the caseload_or_scope predicate against the M5 CaseloadProvider, then
-    // (3) the provider_entity_billing_scope predicate against the claim's provider_entity_id.
-    // ALL three must pass for non-broad-scope roles.
+    // Resolves the claim and requires its provider_entity_id to be in the actor's server-assembled scope.
+    // Tenant billing roles (biller, billing_manager, coder, accounts_receivable) use this provider-scoped
+    // billing assignment; they are not inserted into M5's clinical patient_assignment/caseload. Other
+    // scoped roles additionally require the patient's active M5 caseload assignment. RBAC still decides
+    // which claim operations each role may perform.
   },
 }
 

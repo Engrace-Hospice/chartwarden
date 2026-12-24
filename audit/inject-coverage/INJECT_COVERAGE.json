@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2162,
-    "coveredRoutes": 2162,
-    "directRoutesReferenced": 1965
+    "routes": 2166,
+    "coveredRoutes": 2166,
+    "directRoutesReferenced": 1968
   },
   "modules": [
     {
@@ -519,7 +519,7 @@
     },
     {
       "module": "23-billing-medicare",
-      "routes": 128,
+      "routes": 130,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/admission-clinical-site-scope.test.ts",
@@ -527,6 +527,7 @@
         "apps/backend/__tests__/billing-medicare-inject.test.ts",
         "apps/backend/__tests__/claimmd-ops-recovery-readiness.live.test.ts",
         "apps/backend/__tests__/claims-billing-gate-clearinghouse.test.ts",
+        "apps/backend/__tests__/gap-079-read-audit-emission.live.test.ts",
         "apps/backend/__tests__/m23-claimmd-webhook-route.test.ts",
         "apps/backend/__tests__/m23-claimmd-webhook.live.test.ts",
         "apps/backend/__tests__/m23-clearinghouse-attempt-routes.test.ts",
@@ -566,9 +567,10 @@
         "apps/backend/__tests__/m41-commercial-routes.live.test.ts",
         "apps/backend/__tests__/m41-enrollment-reports.live.test.ts",
         "apps/backend/__tests__/m6-readmission.live.test.ts",
-        "apps/backend/__tests__/onboarding-org-gate-inject.test.ts"
+        "apps/backend/__tests__/onboarding-org-gate-inject.test.ts",
+        "apps/backend/__tests__/read-audit-emission.test.ts"
       ],
-      "directRoutesReferenced": 96
+      "directRoutesReferenced": 98
     },
     {
       "module": "24-billing-medicaid",
@@ -897,7 +899,7 @@
     },
     {
       "module": "40-mdm",
-      "routes": 25,
+      "routes": 27,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/m25-payer-appeal.live.test.ts",
@@ -905,7 +907,7 @@
         "apps/backend/__tests__/mdm-routes-mount.test.ts",
         "apps/backend/__tests__/mdm-routes.test.ts"
       ],
-      "directRoutesReferenced": 11
+      "directRoutesReferenced": 12
     },
     {
       "module": "41-billing-commercial",

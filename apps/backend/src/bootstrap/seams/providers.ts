@@ -245,6 +245,9 @@ export const patientHopeAdmissionPrefillReaderDenyStub: PatientHopeAdmissionPref
  * against a payer nobody confirmed.
  */
 export const patientCoverageReaderDenyStub: PatientCoverageReader = {
+  activeMedicareFfsPatientsForOrg() {
+    throw new NotImplementedError("PatientCoverageReader");
+  },
   coveragesForPatient() {
     throw new NotImplementedError("PatientCoverageReader");
   },
@@ -806,6 +809,9 @@ export const auditorEngagementReaderDenyStub: AuditorEngagementReader = {
 /** M6 — active-admission census/list. Denies until M6 registers the real reader. */
 export const admissionCensusReaderDenyStub: AdmissionCensusReader = {
   listActiveAdmissions() {
+    throw new NotImplementedError("AdmissionCensusReader");
+  },
+  listActiveAdmissionPatientPage() {
     throw new NotImplementedError("AdmissionCensusReader");
   },
 };

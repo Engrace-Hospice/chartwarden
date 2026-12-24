@@ -237,6 +237,38 @@ export const ClaimListQuerySchema = Type.Object({
     }),
   ),
 });
+export const ClaimAssemblyPatientQuerySchema = Type.Object({
+  providerEntityId: uuid(),
+  q: Type.Optional(Type.String({ maxLength: 100 })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+});
+export const ClaimAssemblyPatientParamsSchema = Type.Object({ patientId: uuid() });
+export const ClaimAssemblyPatientCoverageQuerySchema = Type.Object({ providerEntityId: uuid() });
+export const ClaimAssemblyPatientCoverageResponseSchema = Type.Array(
+  Type.Object(
+    {
+      id: uuid(),
+      coverageKind: Type.String(),
+      rank: Type.Integer({ minimum: 1 }),
+      effectiveFrom: isoDate(),
+      effectiveTo: Type.Union([isoDate(), Type.Null()]),
+    },
+    { additionalProperties: false },
+  ),
+);
+export const ClaimAssemblyPatientListResponseSchema = Type.Object({
+  items: Type.Array(
+    Type.Object(
+      {
+        patientId: uuid(),
+        firstName: Type.String(),
+        lastName: Type.String(),
+        mrn: Type.String(),
+      },
+      { additionalProperties: false },
+    ),
+  ),
+});
 export const InDoubtSubmissionListQuerySchema = Type.Object({
   ...pageQuery({ max: 100 }),
   providerEntityId: Type.Optional(uuid()),

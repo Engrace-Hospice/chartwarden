@@ -8,6 +8,11 @@ FROM oven/bun:1.3.5-slim AS deps
 
 WORKDIR /app
 
+# The Billing UAT launcher supplies a cache namespace derived from bun.lock, this exact Bun
+# version, and the Docker target platform. Other builds retain the isolated default namespace.
+# Bun continues to verify every package against the frozen lockfile.
+ARG BUN_CACHE_SCOPE=unscoped
+
 # Runtime environment must be established before dependency installation.
 ENV NODE_ENV=production
 
@@ -18,7 +23,8 @@ COPY . .
 # The runtime only needs declared production dependencies. Bun otherwise auto-installs peer
 # dependencies too; Better Auth's optional Drizzle Kit peer pulls in esbuild's Go binary, which is
 # neither used nor needed by the API or worker.
-RUN bun install \
+RUN --mount=type=cache,id=chartwarden-bun-${BUN_CACHE_SCOPE},target=/root/.bun/install/cache,sharing=locked \
+    bun install \
     --frozen-lockfile \
     --production \
     --omit=peer

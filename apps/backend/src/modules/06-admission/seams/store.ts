@@ -75,6 +75,15 @@ export interface AdmissionReaderStore {
   attestedF2f(electionPeriodId: ElectionPeriodId): Promise<FaceToFaceSummary | null>;
   /** Active admissions in scope (org from RLS; optional `providerEntityId` narrow). */
   activeAdmissions(scope: AdmissionReaderScope): Promise<readonly AdmissionSummary[]>;
+  /** Bounded, ID-ordered patient/admission identities for M23 billing selectors. */
+  activeAdmissionPatientPage(
+    scope: AdmissionReaderScope,
+    input: {
+      readonly afterAdmissionId?: AdmissionId;
+      readonly patientId?: PatientId;
+      readonly limit: number;
+    },
+  ): Promise<ReadonlyArray<Pick<AdmissionCensusEntry, "admissionId" | "patientId">>>;
 }
 
 /** Project the rich election-period record to the external `ElectionPeriodSummary` DTO (§4.7). */
@@ -222,6 +231,25 @@ export function createInMemoryAdmissionReaderStore(seed: AdmissionReaderSeed = {
             a.status === "active" &&
             (scope.providerEntityId === undefined || a.providerEntityId === scope.providerEntityId),
         );
+      },
+      async activeAdmissionPatientPage(scope, input) {
+        const rows = admissions
+          .filter(
+            (admission) =>
+              admission.organizationId === scope.orgId &&
+              admission.status === "active" &&
+              (scope.providerEntityId === undefined ||
+                admission.providerEntityId === scope.providerEntityId) &&
+              (input.patientId === undefined || admission.patientId === input.patientId) &&
+              (input.afterAdmissionId === undefined ||
+                admission.admissionId > input.afterAdmissionId),
+          )
+          .sort((a, b) => a.admissionId.localeCompare(b.admissionId))
+          .slice(0, Math.max(1, Math.min(input.limit, 101)));
+        return rows.map((admission) => ({
+          admissionId: admission.admissionId,
+          patientId: admission.patientId,
+        }));
       },
     },
   };

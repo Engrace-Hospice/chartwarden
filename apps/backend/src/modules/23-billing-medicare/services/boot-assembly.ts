@@ -12,6 +12,7 @@ import { buildM23CapProjectionAdapter } from "./cap-projection-adapter";
 import { type ClaimAssemblyService, buildClaimAssemblyService } from "./claim-assembly";
 import {
   type M18ComplianceStatesReader,
+  type M23PhysicianLicenseJurisdictionReader,
   type M6ClaimRangeReader,
   type M7ClaimDiagnosesReader,
   type M8BillableEncountersReader,
@@ -163,6 +164,8 @@ export interface M23BootAssemblyPorts {
    *  (e.g. in a unit test that only exercises the earlier `patientPayer` gate), the five M6 seams stay
    *  the fail-closed `unbound()` deny-stubs below. */
   readonly m6ClaimRange?: M6ClaimRangeReader;
+  /** M5 state-only address spans; used only for RHC/CHC claims and otherwise fails closed. */
+  readonly physicianLicenseJurisdiction?: M23PhysicianLicenseJurisdictionReader;
   /** F-122 (#251) — M8's two new range-shaped seam functions, injected by the composition root. Absent,
    *  `billableEncounters`/`signedEncounters` stay their fail-closed `unbound()` deny-stubs below. */
   readonly m8BillableEncounters?: M8BillableEncountersReader;
@@ -190,6 +193,10 @@ export interface M23BootAssemblyPorts {
     organizationId: string,
     userId: string,
   ) => Promise<boolean>;
+  /** Exact isolated fixture clock; ordinary application compositions use the host clock. */
+  readonly referenceDataNow?: () => Date;
+  /** Exact test-runtime identity gate for M40 synthetic license evidence; production omits this port. */
+  readonly allowSyntheticM40EvidenceForOrg?: (organizationId: string) => Promise<boolean>;
 }
 
 /**
@@ -255,8 +262,18 @@ export function buildM23BootAssemblySeams(
       // port (extended, no new port) + M40's registered `MdmEntityProvider`; `placeOfService` via the injected
       // F-213 ports (null when unresolvable — `place-of-service-resolver.ts`).
       resolveClinicalParticipants: ports.m6ClaimRange
-        ? buildM23ClinicalParticipantsAdapter(ports.m6ClaimRange, undefined, ports.placeOfService)
-            .resolveClinicalParticipants
+        ? buildM23ClinicalParticipantsAdapter(
+            ports.m6ClaimRange,
+            undefined,
+            ports.placeOfService,
+            ports.physicianLicenseJurisdiction,
+            ports.allowSyntheticM40EvidenceForOrg
+              ? async (organizationId) =>
+                  (await ports.allowSyntheticM40EvidenceForOrg!(organizationId))
+                    ? "isolated_test"
+                    : "production"
+              : "production",
+          ).resolveClinicalParticipants
         : () => unbound("MdmEntityProvider"),
     },
     // REAL (#251, F-124) — over the registered M38 `TerminologyProvider` seam's bulk `expand()`; needs no
@@ -269,7 +286,11 @@ export function buildM23BootAssemblySeams(
     // REAL for all four methods: wageIndexForCcn / activeSequestrationPolicy (#250) and, as of F-210, the
     // TENANT-ENTERED perDiemRateTable / chcHourlyRateCents (M23-owned `hospice_rate_table`, read org-explicitly
     // over `db` — no injected port; `RATE_TABLE_MISSING`/422 when no table covers the service date).
-    referenceData: buildM23ReferenceDataAdapter(db, ports.allowSyntheticLocalWageIndexForOrg),
+    referenceData: buildM23ReferenceDataAdapter(
+      db,
+      ports.allowSyntheticLocalWageIndexForOrg,
+      ports.referenceDataNow,
+    ),
     ...(ports.m6ElectionAddendum ? { electionAddendum: ports.m6ElectionAddendum } : {}),
     ...(ports.claimZips ? { cbsa: buildHospiceCbsaReader(db, ports.claimZips) } : {}),
     ruleRegistry: createDefaultBillingRegistry(),

@@ -13,7 +13,7 @@
 // transaction, so RLS scopes them to the same `app.org_id` and they see the same snapshot the consumer's
 // write does. No method opens its own transaction or switches tenants.
 import { type DbClient, schema } from "@chartwarden/db";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 
 const PROVIDER = schema.providerEntities;
 const LOCATION = schema.locations;
@@ -50,6 +50,13 @@ export interface FoundationSiteReader {
     organizationId: string,
     providerEntityId: string,
   ): Promise<{ readonly npi: string; readonly ccn: string } | null>;
+  /** An active provider entity resolved by its immutable billing identifiers, under the caller's org transaction. */
+  activeProviderEntityForBillingIdentity(
+    tx: DbClient,
+    organizationId: string,
+    npi: string,
+    ccn: string,
+  ): Promise<{ readonly id: string } | null>;
   /**
    * The facts a CMS HOPE submission header needs from the provider entity: its iQIES facility ID
    * (FAC_ID) and the state postal code of its first address that has one (STATE_CD). Null when the
@@ -193,6 +200,21 @@ export function buildFoundationSiteReader(): FoundationSiteReader {
         .select({ npi: PROVIDER.npi, ccn: PROVIDER.ccn })
         .from(PROVIDER)
         .where(and(eq(PROVIDER.id, providerEntityId), eq(PROVIDER.organizationId, organizationId)))
+        .limit(1);
+      return provider ?? null;
+    },
+    async activeProviderEntityForBillingIdentity(tx, organizationId, npi, ccn) {
+      const [provider] = await tx
+        .select({ id: PROVIDER.id })
+        .from(PROVIDER)
+        .where(
+          and(
+            eq(PROVIDER.organizationId, organizationId),
+            eq(PROVIDER.npi, npi),
+            eq(PROVIDER.ccn, ccn),
+            eq(PROVIDER.status, "active"),
+          ),
+        )
         .limit(1);
       return provider ?? null;
     },
