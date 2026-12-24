@@ -491,6 +491,8 @@ function makeServer(
     readonly provisioningUnbound?: boolean;
     /** GAP-095 — override pieces of the fake vendor adapter (spies / failures). */
     readonly telehealthAdapter?: Partial<TelehealthAdapterPort>;
+    /** Leave the video vendor UNBOUND, so the routes fall back to their own placeholder. */
+    readonly telehealthUnbound?: boolean;
     /** M31 staff-telehealth scope — what the M5 `CaseloadProvider` answers (`userId → patient ids`), or
      *  `"throws"` for an unreadable seam. Default: `staff_user` carries `PATIENT` (the seeded visits' patient). */
     readonly staffCaseload?: Readonly<Record<string, readonly string[]>> | "throws";
@@ -920,7 +922,7 @@ function makeServer(
   };
   const deps: PortalRouteDeps = {
     store: backend.store,
-    telehealth,
+    ...(opts.telehealthUnbound ? {} : { telehealth }),
     engagementReader: {
       async engagementScope() {
         if (opts.engagementCoverage === "throws") throw new Error("engagement reader unreadable");
@@ -2831,6 +2833,68 @@ describe("M31 — ending a recording drops recording_requested with recording_en
     );
     await app.close();
   });
+
+  const haltRunningRecording = async (opts: Parameters<typeof makeServer>[0]) => {
+    const { app, backend } = makeServer(opts);
+    await backend.store.updateTelehealthLifecycle(ORG, "staff_user", VISIT_ROOM_MINTED, {
+      lifecycleState: "in_progress",
+      recordingEnabled: true,
+      recordingRequested: true,
+      vendorRecordingId: "rec-77",
+    });
+    const spy = vi.spyOn(backend.store, "updateTelehealthLifecycle");
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/telehealth/visits/${VISIT_ROOM_MINTED}/halt-recording`,
+      headers: { ...STAFF, ...IDEMP("k-halt-vendor") },
+      payload: {},
+    });
+    const room = await backend.store.telehealthRoomFacts(ORG, VISIT_ROOM_MINTED);
+    await app.close();
+    return { res, spy, room };
+  };
+
+  it("admin halt-recording stops the vendor recording", async () => {
+    const stopRecording = vi.fn(async () => ({ recordingUrl: "", durationSec: 0 }));
+    const { res, room } = await haltRunningRecording({ telehealthAdapter: { stopRecording } });
+    expect(res.statusCode).toBe(200);
+    expect(stopRecording).toHaveBeenCalledWith(`room-${VISIT_ROOM_MINTED}`, "rec-77");
+    expect(room?.vendorRecordingId).toBeNull();
+  });
+
+  it("admin halt-recording leaves the recording id alone when it stopped none", async () => {
+    const { app, backend } = makeServer();
+    const spy = vi.spyOn(backend.store, "updateTelehealthLifecycle");
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/telehealth/visits/${VISIT_ROOM_MINTED}/halt-recording`,
+      headers: { ...STAFF, ...IDEMP("k-halt-none") },
+      payload: {},
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy.mock.calls[0]?.[3]).not.toHaveProperty("vendorRecordingId");
+    await app.close();
+  });
+
+  it.each([
+    [
+      "the vendor does not confirm the stop",
+      {
+        telehealthAdapter: {
+          stopRecording: async () => {
+            throw new Error("vendor down");
+          },
+        },
+      },
+    ],
+    ["no vendor is bound", { telehealthUnbound: true }],
+  ])("admin halt-recording keeps the recording on the visit when %s", async (_why, opts) => {
+    const { res, spy, room } = await haltRunningRecording(opts);
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error?.code).toBe("TELEHEALTH_VENDOR_UNAVAILABLE");
+    expect(spy).not.toHaveBeenCalled();
+    expect(room?.vendorRecordingId).toBe("rec-77");
+  });
 });
 
 describe("M31 GAP-093 — auditor engagement view is engagement-scoped", () => {
@@ -3001,6 +3065,45 @@ describe("M31 telehealth — the lifecycle reaches the vendor (GAP-095)", () => 
     fail = false;
     expect((await postStaff(app, "end", "k095-r-end2")).statusCode).toBe(200);
     expect(endRoom).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+
+  it("with no vendor bound, stopping or ending never reports success and keeps the recording id", async () => {
+    const { app, backend } = makeServer({ telehealthUnbound: true });
+    await backend.store.updateTelehealthLifecycle(ORG, "staff_user", VISIT_ROOM_MINTED, {
+      lifecycleState: "in_progress",
+      recordingEnabled: true,
+      recordingRequested: true,
+      vendorRecordingId: "rec-77",
+      recordingStartedByUserId: "staff_user",
+    });
+    expect((await postStaff(app, "stop-recording", "unbound-stop")).statusCode).toBe(503);
+    expect(
+      (await backend.store.telehealthRoomFacts(ORG, VISIT_ROOM_MINTED))?.vendorRecordingId,
+    ).toBe("rec-77");
+    expect((await postStaff(app, "end", "unbound-end")).statusCode).toBe(503);
+    await app.close();
+  });
+
+  it("a join or recording start that loses to an ended visit hands out nothing", async () => {
+    const stopRecording = vi.fn(async () => ({ recordingUrl: "", durationSec: 0 }));
+    const { app, backend } = makeServer({
+      telehealthAdapter: {
+        startRecording: vi.fn(async () => ({ vendorRecordingId: "rec-late" })),
+        stopRecording,
+      },
+    });
+    // The store refuses the write: the visit ended between the read and the vendor call.
+    vi.spyOn(backend.store, "updateTelehealthLifecycle").mockResolvedValue(null);
+    const joined = await postStaff(app, "join", "late-join");
+    expect(joined.statusCode).toBe(409);
+    expect(joined.body).not.toContain("vendorParticipantToken");
+    const started = await postStaff(app, "start-recording", "late-rec", {
+      acknowledgesStateRules: true,
+      acknowledgesPatientConsent: true,
+    });
+    expect(started.statusCode).toBe(409);
+    expect(stopRecording).toHaveBeenCalledWith(`room-${VISIT_ROOM_MINTED}`, "rec-late");
     await app.close();
   });
 

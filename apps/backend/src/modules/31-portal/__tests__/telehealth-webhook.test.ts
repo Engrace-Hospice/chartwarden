@@ -7,11 +7,16 @@ import { registerTelehealthRoutes } from "../routes/telehealth.routes";
 import { buildDailyTelehealthAdapter } from "../telehealth/vendor-adapter";
 
 const SECRET = "whsec";
-const adapter = buildDailyTelehealthAdapter({
-  TELEHEALTH_DAILY_API_KEY: "key",
-  TELEHEALTH_DAILY_WEBHOOK_SECRET: SECRET,
-  TELEHEALTH_ROOM_NAME_SECRET: "roomsec",
-});
+const adapter = buildDailyTelehealthAdapter(
+  {
+    NODE_ENV: "test",
+    TELEHEALTH_SYNTHETIC_ONLY: "true",
+    TELEHEALTH_DAILY_API_KEY: "key",
+    TELEHEALTH_DAILY_WEBHOOK_SECRET: SECRET,
+    TELEHEALTH_ROOM_NAME_SECRET: "roomsec",
+  },
+  { platformSwitchEnabled: async () => true, log: () => {} },
+);
 
 async function makeApp() {
   const app = Fastify();
