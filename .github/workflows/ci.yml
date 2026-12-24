@@ -2514,15 +2514,16 @@ jobs:
           # ran before: the export outbox was unbound, M22 consumed the request event nowhere, and the
           # request carried a SQL string M22 could never have executed.
           - {
-              name: "G099 — M31 portal telehealth authz (GAP-094), M30 PHI route scope (GAP-091), M33 export render",
+              name: "G099 — M31 portal telehealth authz (GAP-094), M30 PHI route scope (GAP-091), M33 export render (+1 more)",
               members: [
                 "M31 portal telehealth authz (GAP-094)",
                 "M30 PHI route scope (GAP-091)",
                 "M33 export render",
+                "M27/M30/M33 offboarding erasers",
               ],
               scripts:
                 "test:m31:portal-telehealth-authz:live test:m30:phi-scope:live
-                test:m33:export-render:live test:m33:scheduled-jobs:live",
+                test:m33:export-render:live test:m33:scheduled-jobs:live test:offboarding:erasers:live",
             }
           # ── M33 read path ──
           # F-044 / F-059: the dashboard READ path (catalog → dashboard → tile manifest → tile → metric
