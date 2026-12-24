@@ -707,7 +707,7 @@ The per-integration input to CHARTWARDEN_DR_BCP §2 vendor-outage response. "Deg
 |Print/mail vendor|4|Statement/letter mailing|Queue render+mail; retry within SLA|(internal; mailing-lag alert)|
 |Fax/email ingest|3|Inbound document ingest|Vendor re-sends; manual upload unaffected|(no user-visible block)|
 |External triage vendor|2|After-hours triage|Fall back to on-call supervisor + tenant emergency number (ADR-0009 degraded fallback)|"After-hours triage degraded — calls routed to on-call supervisor"|
-|HIBP|4|Password breach check|Accept password, flag for async re-check (M02-F10)|(silent; no block on password set)|
+|HIBP|4|Password breach check|Fail closed: sign-up and password change, reset or set are refused until the check succeeds; sign-in unaffected|"Failed to check password. Please try again later."|
 |Outbound HL7 ORM (labs)|3|Lab order transmission|Order queues; M11 lab-transmission retry; results path unaffected|(no care block; transmission-lag alert)|
 |MAC / esMD / QIC filing channels|2|Nothing is transmitted today|Filing is made outside ChartWarden; the attempt is `needs_manual` with a guided checklist, and a missing receipt raises the nightly `submission.proof_missing` alert|"Electronic channel not configured. Use guided manual submission."|
 
