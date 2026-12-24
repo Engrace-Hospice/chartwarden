@@ -1490,3 +1490,140 @@ After the control-text correction, the full `bun run arch:fitness` run passed al
 including the compliance gate. The independent compliance review confirmed the corrected scope
 and reported no remaining material wording issue. CI has not run against this unpublished local
 candidate.
+
+## SEC-Q1R / BIL-UAT1R4 closeout (2026-12-24)
+
+### Source and preserved work
+
+The closeout checkout began from integration head `915d72087a8721bd43de823b2d7046e142f7c38e`.
+The qualified Billing implementation ancestor is `1cd190859d3715b3462a2cf2e12cf220f95d5f87`,
+with application implementation `8e0d4af27cf17d34808407b9a8447cd8b670ba47`; the SEC-Q1 dependency
+candidate is `a49f2e918e7c37193cef1158df9bcce3521f4b56`. The final code/test candidate qualified
+locally is `606d31e5b74031bb14ff0da747f96ec88a7f6658`. Closeout commits added M23 patient-read
+audit attribution and corrected stale test contracts; they did not change production dispatch.
+
+All four previously unpublished Billing commits remain ancestors of the candidate and have a
+separate recovery ref: `435e3cf24407135cb71eb84a85fa3a94c4f7f15a`,
+`411c199482158fc128f826aa71c12f0623bf69ae`,
+`dd8e686e04bc8a1f207fa22a84968d009d33067b`, and
+`ed66494bd5d587d7299e0bae0b03ad80852dba2b`. Six stashes remain. No protected branch, unrelated
+worktree, retained UAT environment, or deployed resource was reset.
+
+### Closeout changes and local verification
+
+- M23 assembly patient selection now emits persisted `patient.viewed` read audits for each
+  disclosed patient, with the patient UUID as `resource_id`. Unit coverage and the PostgreSQL live
+  route test verify attribution through the restricted application role.
+- Test-only corrections account for the task-overridable loopback PostgreSQL port, avoid loading
+  checkout `.env` into a deploy-image contract subprocess, keep the Corepack package-manager probe
+  offline, and assert the current M23 notice worker's required submission-attempt and
+  transaction-specific refusal contracts. The focused M23 notice suite passed 46/46; the
+  Compose-port contract passed 10/10; the object-store contract passed 23/23; the Corepack helper
+  passed 28/28; and the deploy environment contract passed 8/8.
+- Full `NODE_OPTIONS=--max-old-space-size=8192 bun run typecheck` passed, including all 13 source
+  graph batches and all 10 test-typecheck shards. `bun run arch:fitness` passed all 57 gates with
+  repository-pinned `uv 0.9.10` available. `bun run audit:deps` found no high-or-above advisory
+  against the lockfile. Changed-file Biome, PHI scanning, Gitleaks and diff checks passed.
+- Full `bun run test` completed sequentially with `--shard=N/16 --maxWorkers=2`. Across 3,884
+  test files, 67,695 tests passed, 10,680 were skipped by existing suite conditions, and 16 were
+  TODOs; no test failed. The initial run found stale assertions in the Compose port contract and
+  M23 notice pre-run tests. Those test-only defects were corrected, focused tests passed, and the
+  affected full shards were rerun successfully. Shard 10's prior `.env` leakage and shard 8's
+  Corepack network attempt were also corrected and their reruns passed.
+
+### Fresh current-source runtime replay
+
+To qualify the read-audit application change against the complete customer workflow, the committed
+`billing:uat1d` launcher created a new runtime under instance `uat1r4-closeout-20261224`, Compose
+project `chartwarden-bil-uat1d-592c3f28`, and disposable database
+`chartwarden_biluat1c_592c3f28`. The retained `chartwarden-bil-uat1d-14f214e8` runtime was left
+running and untouched. The new runtime built from final source with pinned Bun 1.3.5 and the frozen
+lockfile, applied migrations, and passed startup checks. The final verifier confirmed application
+role NOBYPASSRLS, no staging capability membership, platform identity separation, task-local
+M34/M35 keys, API/web/worker readiness, protected RustFS write/read and anonymous refusal, and
+internal network egress denial. No genuine Claim.MD credential was loaded.
+
+The launcher seeded the fictional Juniper Valley tenant and domain facts, provisioned a
+`claimmd/test/draft/synthetic_uat` account and synthetic route, completed the authenticated M6/M7
+clinical workflow with separate intake, hospice physician and RN users, and ran
+`qualify-customer-journey`. Normal M23 validation reached READY; the browser confirmed the
+server-resolved Claim.MD Test route, reviewed and confirmed the institutional claim, and the
+canonical outbox relay and BullMQ worker completed one intercepted 837I upload. The operational
+NOE worker path completed one intercepted NOE upload and the supported synthetic acknowledgment
+pipeline persisted two acknowledgment records. Protected receipt/artifact observations and
+submission history were read back after API/worker restart in a fresh authenticated session.
+
+The persisted claim had 28 Routine Home Care service days (2026-10-01 through 2026-10-28), with an
+isolated operation date of 2026-10-29. The normal M23 calculator read a per diem of 23,633 cents
+and gross 661,724 cents; its 2% sequestration policy calculated a 13,234-cent reduction and
+648,490-cent net. The outbox status was `dispatched`, with worker correlation present. The approved
+outbound artifact digest was
+`badb06594c386096eb5fe4dc8b7421b6b59f300a0768ebf8a314ee72ed27f934`. Sanitized evidence showed
+one intercepted eligibility check, one operational NOE upload, one institutional 837I upload, two
+persisted acknowledgment records and two protected receipt observations. These are local synthetic
+contract observations only, not Claim.MD or payer acceptance.
+
+The new runtime's containers, network, volumes and private runtime credentials were removed with
+the launcher's identity-checked `down --purge`. A post-cleanup check confirmed that project was
+gone while the retained UAT1G project remained running. Genuine vendor requests, healthcare
+requests and genuine claim POSTs remain zero; `dispatchEnabled` remained false.
+
+### Migration sequence and CI boundary
+
+Current `origin/main` contains migrations through 1624. The Billing candidate adds the shared M40
+migration 1625, Claim.MD offline-route migration 1626, and M23/M40 migrations 1635–1639. The Stedi
+integration branch also contains 1625 plus a different migration 1626 and Stedi migrations
+1627–1634. Both branches have applied their migrations only in disposable qualification
+databases; the new task-owned Billing database was removed after qualification. Their PRs are
+unmerged, so none of these changes is in current main. No protected database or deployed migration
+history was queried or modified.
+
+The Billing-first integration path preserves its migration history. If Billing lands first, Stedi
+must be separately owner-reviewed and its branch-only 1626 and 1627–1634 migrations must be
+renumbered after 1639 before the stacks are combined; no applied migration is to be rewritten.
+This is a future Stedi integration prerequisite, not a blocker to the independently reviewed
+Claim.MD-first candidate.
+
+CI run `51338297312` failed on older source `e73d04899680b5b0fd2bcb467366158813a690f4`, not this
+candidate. It reported failures in architecture fitness, Chromium/accessibility, SECURITY DEFINER
+search-path RLS, foreign-key index coverage, lifecycle G009, G026 and G091. The failed-job log
+endpoint returned no job output, so no root cause is inferred from those names. Local typecheck,
+full Vitest and all architecture gates passed on this closeout source. Current-head GitHub checks
+remain pending until the published PR head runs them.
+
+### PR and issue lifecycle
+
+At the prepublication refresh on 2026-12-24, #1409 was Draft at old head
+`3218a4097a1c15d88344dd6e4cde82cf50bf40da`; #1415 was Ready for Review at
+`cb440b8a3b890b5c6ac3a7b28efed353ca7ed64a`, stacked on UAT1E2, with no check rollup. The candidate
+contains the #1415 head as an ancestor, so qualified source can be fast-forwarded into existing
+#1409. #1406 and #1407 remain open with PR-gate checks green and requested owner review pending;
+their code is not represented as approved. #1419 is independently Ready for Review with its three
+existing PR-gate checks green; issue #1418 remains open until its fix is integrated. #1302 is
+merged; issue #820 remains open for replay and `fetchClaimStatus`. Stedi #1301/#1408 remain
+separate. No issue was closed based only on local code.
+
+Local current-source application qualification is preserved. Repository integration remains
+pending published-head CI and owner/code-owner decisions for BullMQ v6, M40, M23/NOE, migrations
+and `/compliance/` CW-AC-17. Genuine Claim.MD Test readiness remains partial for missing current
+vendor-account/route evidence and explicit campaign authorization. No hosted customer sandbox was
+deployed; customer availability and production readiness are not claimed.
+
+### Independent review findings
+
+The focused code review found no issue in the new M23 patient-read audit attribution and confirmed
+the BullMQ Job Scheduler migration uses the documented v5-to-v6 metadata bridge. It did identify a
+P2 performance concern in `read-service-drizzle.ts`: `listAssemblyPatients` scans every page of
+active admissions before returning the alphabetically first, capped result set. This behavior is
+Billing-candidate-only (introduced in the earlier UAT1 implementation and subsequently revised by
+the preserved Billing continuation); `origin/main` has no such route. M6 currently pages active
+admissions by UUID, while M5 accepts only supplied patient-ID batches; neither owner contract
+supports a bounded search that preserves the current global alphabetical and substring-search
+semantics. A scan cap would hide eligible matches. The narrow follow-up is a composed owner-supported
+keyset search over active-admission/coverage-eligible patients with a response cursor, or a
+deliberate bounded admission-order UX change. This finding does not invalidate the one-patient
+qualification scenario and was not changed in this closeout.
+
+The independent compliance review found no material issue in the M23 audit evidence or CW-AC-17
+wording. It confirmed that the control remains explicitly partial and that synthetic route and
+acknowledgment observations are not described as genuine vendor evidence.

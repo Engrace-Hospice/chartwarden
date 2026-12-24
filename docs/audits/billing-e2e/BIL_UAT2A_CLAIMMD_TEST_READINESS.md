@@ -270,3 +270,44 @@ migrations and were not applied to a protected or deployed database.
   architecture fitness, full-stack browser workflows, SECURITY DEFINER/FK-index checks, G009, and
   G026. Local corrections passed the directly affected disposable PostgreSQL cases; this does not
   convert the old workflow run into a pass.
+
+### BIL-UAT1R4 / SEC-Q1R closeout refresh (2026-12-24)
+
+The local Billing candidate was refreshed from integration head `915d72087a8721bd43de823b2d7046e142f7c38e`
+through tested code/test head `606d31e5b74031bb14ff0da747f96ec88a7f6658`. The four previously
+unpublished Billing commits and six stashes remain preserved. Full local typecheck, all 57
+architecture gates, all 16 full-Vitest
+shards, and a fresh isolated end-to-end browser replay passed. That replay used a new disposable
+UAT runtime, the actual M23 claim pipeline, one synthetic operational NOE upload, one synthetic
+institutional 837I upload, persisted synthetic acknowledgments, and a fresh authenticated
+post-restart history read-back. It does not count as genuine Claim.MD evidence.
+
+PR #1409 remains the consolidated main-targeting Billing candidate and was still Draft at its older
+published head during this refresh. Its final branch needs normal fast-forward publication and
+fresh PR-gate/CI results. #1415's current head is an ancestor of the local candidate; it remains open
+until #1409 is published and its replacement/approval state is established. PRs #1406 (M40) and
+#1407 (synthetic NOE helper) remain open and require their requested owner review. Their code is
+present in the qualification candidate, but no human approval or merge is claimed. #1419 remains a
+separate ready WardenLens correction; #1418 is open pending integration. #820 remains open for
+acknowledgment replay and `fetchClaimStatus` criteria. Stedi PRs #1301 and #1408 remain separate.
+
+Current `origin/main` ends at migration 1624. The Billing candidate uses 1625 for M40, 1626 for its
+offline Claim.MD route, and 1635–1639 for later evidence/security changes. The Stedi stack has a
+different 1626 plus 1627–1634 and shares M40 1625. Neither branch is merged into main; application
+to disposable qualification databases is not a production deployment. If Billing integrates
+first, Stedi requires owner-led migration renumbering after 1639 before the stacks can be combined.
+Do not rewrite applied migration history.
+
+Genuine Claim.MD Test readiness remains `BIL_UAT2A_TEST_READINESS_PARTIAL`: a current
+vendor-provisioned Test account, current credential reference, approved institutional
+payer/provider/submitter route, and transaction-specific vendor confirmation are not established
+by the offline synthetic route. Historical account observations remain historical only. No vendor
+request or genuine claim POST was made. Track C remains partial because no dedicated customer
+hostname or sandbox was deployed. The current local candidate and offline UAT qualification do not
+constitute deployment, vendor acceptance, customer availability or production approval.
+
+An independent code review found one non-blocking P2 in the Billing candidate's patient selector:
+it scans all provider-active admission pages to preserve global alphabetical ordering and search.
+No existing M5/M6 owner reader offers the needed composed search cursor; a simple cap could hide
+matches. This is a Billing follow-up, not a Claim.MD account or transport blocker. The audit review
+found no material compliance issue in patient-read attribution or the CW-AC-17 partial wording.
