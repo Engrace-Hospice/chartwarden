@@ -411,7 +411,8 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
 
     vendorDown = false;
     calls.length = 0;
-    expect(await sweep()).toEqual({ ended: 3, failed: 0 });
+    // The room closes, but the stop that was not confirmed still counts, so the job alerts.
+    expect(await sweep()).toEqual({ ended: 3, failed: 1 });
     expect([...calls].sort()).toEqual([
       "end room-ended",
       "end room-live",

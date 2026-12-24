@@ -356,7 +356,11 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
             room.vendorRoomIdCipher,
           );
           await deps.telehealth.stopRecording(vendorRoomId, room.vendorRecordingId);
-        } catch {
+        } catch (error) {
+          request.log.warn(
+            { telehealthVisitId: id, error: error instanceof Error ? error.name : "unknown" },
+            "m31.halt-recording: recording stop not confirmed",
+          );
           throw new ChartWardenError(
             "TELEHEALTH_VENDOR_UNAVAILABLE",
             "the telehealth vendor is unavailable: the recording could not be stopped",
@@ -367,7 +371,8 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
       await store.updateTelehealthLifecycle(actor.organizationId, actor.userId, id, {
         recordingEnabled: false,
         recordingRequested: false, // CHECK telehealth_visit_recording_requires_enabled
-        vendorRecordingId: null,
+        // Only an id this request stopped is cleared: one written since the read stays.
+        ...(room?.vendorRecordingId ? { vendorRecordingId: null } : {}),
       });
       return { ok: true };
     },

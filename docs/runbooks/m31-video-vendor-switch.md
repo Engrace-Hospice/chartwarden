@@ -24,6 +24,8 @@ restart.
   documentation and has not been tested against the vendor.
 - The admin halt-recording action stops the vendor recording first. If the vendor does not confirm, it
   answers 503 and the visit stays marked as recording.
+- Starting and stopping a recording have not been tested against the vendor either: after a switch-off or
+  a halt, check the vendor's console.
 - A room the vendor will not close is retried every minute; for a visit already recorded as ended, only
   for a day after it was opened or ended.
 - A recording stop the vendor does not confirm is not retried once the room is closed. The visit keeps its

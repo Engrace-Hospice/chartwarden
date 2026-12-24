@@ -597,7 +597,7 @@ Each section follows the same shape: **Purpose · Direction & protocol · Endpoi
 - **Purpose:** Video visits embedded in scheduling; audio-only fallback. Vendor-pluggable behind `packages/telehealth-client`. The decided target media service is **self-hosted LiveKit** (ADR-0041, amended 2026-12-23; not built or enabled). **Daily.co** remains as the legacy adapter behind the same port; Twilio Video / native WebRTC are interface-conformant scaffolds. LiveKit Cloud is excluded for production and for any patient information.
 - **Direction & protocol:** Bidirectional REST (room/token creation) + WebRTC media + webhooks (room events).
 - **Credential model:** Platform or per-tenant (finalized at tenant onboarding per ADR-0041) API key; short-lived room tokens minted per visit.
-- **BAA / PHI:** Video stream is PHI; an agreement is required for every party that carries the media (ADR-0041).
+- **BAA / PHI:** Video stream is PHI; a BAA is required with every party that carries the media (ADR-0041).
 - **Sandbox vs prod:** Vendor sandbox; synthetic visits.
 - **Webhooks (inbound):** Room lifecycle (joined/left/ended); signature-verified, idempotent.
 - **Retry/idempotency:** Room creation idempotent per `telehealth_visit_id`.

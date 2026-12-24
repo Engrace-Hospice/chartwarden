@@ -131,7 +131,7 @@ async function closeRoom(
   deps: VendorSwitchOffSweepDeps & Required<Pick<VendorSwitchOffSweepDeps, "vendor">>,
   room: Room,
   now: Date,
-): Promise<boolean> {
+): Promise<{ endedVisit: boolean; recordingStopped: boolean }> {
   const roomId = await deps.roomCipher.decrypt(
     room.organizationId,
     "vendor_room_id",
@@ -151,7 +151,10 @@ async function closeRoom(
     }
   }
   await deps.vendor.endRoom(roomId);
-  return recordClosed(deps, room, recordingStopped, now);
+  return {
+    endedVisit: await recordClosed(deps, room, recordingStopped, now),
+    recordingStopped,
+  };
 }
 
 /** One pass per call. Keeps the rooms this process already closed, so they are not deleted every tick. */
@@ -182,7 +185,10 @@ export function createVendorSwitchOffSweep(
             continue;
           }
           try {
-            if (await closeRoom({ ...deps, vendor }, room, now)) ended += 1;
+            const result = await closeRoom({ ...deps, vendor }, room, now);
+            if (result.endedVisit) ended += 1;
+            // The room is gone, but someone has to check the recording: fail the job once.
+            if (!result.recordingStopped) failed += 1;
             closed.add(room.id);
           } catch (error) {
             failed += 1;

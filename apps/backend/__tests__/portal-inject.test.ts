@@ -2862,6 +2862,20 @@ describe("M31 — ending a recording drops recording_requested with recording_en
     expect(room?.vendorRecordingId).toBeNull();
   });
 
+  it("admin halt-recording leaves the recording id alone when it stopped none", async () => {
+    const { app, backend } = makeServer();
+    const spy = vi.spyOn(backend.store, "updateTelehealthLifecycle");
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/telehealth/visits/${VISIT_ROOM_MINTED}/halt-recording`,
+      headers: { ...STAFF, ...IDEMP("k-halt-none") },
+      payload: {},
+    });
+    expect(res.statusCode).toBe(200);
+    expect(spy.mock.calls[0]?.[3]).not.toHaveProperty("vendorRecordingId");
+    await app.close();
+  });
+
   it.each([
     [
       "the vendor does not confirm the stop",
