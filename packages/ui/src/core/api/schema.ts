@@ -24279,7 +24279,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute the cryptographic shred (enqueues tenant.shred; passkey-2min + co-signer) */
+        /** Execute the cryptographic shred (enqueues tenant.shred; passkey-2min + co-signer). 409 SHRED_ERASER_SET_NOT_READY unless every erase class is proven */
         post: operations["postApiV1PlatformTenantsByOrgSlugShred"];
         delete?: never;
         options?: never;
