@@ -354,6 +354,18 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
       "lifecycle_state='ended_clean', end_reason='clean'",
     );
 
+    // Its recording stop is never confirmed; and a visit minted days ago but ended just now.
+    const unconfirmed = await seed(
+      ORG_B,
+      "room-unconfirmed",
+      "lifecycle_state='in_progress', recording_enabled=true, recording_requested=true, vendor_recording_id='rec-bad'",
+    );
+    const oldEnded = await seed(
+      ORG_A,
+      "room-old-ended",
+      "lifecycle_state='ended_clean', end_reason='clean', room_minted_at=now() - interval '3 days', visit_ended_at=now()",
+    );
+
     const calls: string[] = [];
     let vendorDown = false;
     let switchState: "on" | "off" | "unreadable" = "on";
@@ -374,6 +386,7 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
           calls.push(`end ${room}`);
         },
         stopRecording: async (room: string, recording: string) => {
+          if (recording === "rec-bad") throw new Error("stop refused");
           calls.push(`stop ${room} ${recording}`);
           return { recordingUrl: "", durationSec: 0 };
         },
@@ -390,18 +403,27 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
     switchState = "off";
     await createVendorSwitchOffSweep({ ...deps, vendor: undefined })();
     vendorDown = true;
-    expect(await sweep()).toEqual({ ended: 0, failed: 3 });
+    expect(await sweep()).toEqual({ ended: 0, failed: 5 });
     expect((await row(live)).lifecycle_state).toBe("in_progress");
 
     vendorDown = false;
     calls.length = 0;
-    expect(await sweep()).toEqual({ ended: 2, failed: 0 });
+    expect(await sweep()).toEqual({ ended: 3, failed: 0 });
     expect([...calls].sort()).toEqual([
       "end room-ended",
       "end room-live",
+      "end room-old-ended",
+      "end room-unconfirmed",
       "end room-waiting",
       "stop room-live rec-1",
     ]);
+    // An unconfirmed stop is not written down as stopped.
+    expect(await row(unconfirmed)).toMatchObject({
+      lifecycle_state: "ended_aborted",
+      recording_enabled: true,
+      vendor_recording_id: "rec-bad",
+    });
+    expect((await row(oldEnded)).lifecycle_state).toBe("ended_clean");
     expect(calls.indexOf("stop room-live rec-1")).toBeLessThan(calls.indexOf("end room-live"));
     for (const id of [live, waiting]) {
       expect(await row(id)).toMatchObject({
@@ -417,11 +439,26 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
     const audit = await admin.query(
       "SELECT resource_id FROM audit_event WHERE event_type = 'telehealth_visit.update' AND correlation_id = 'telehealth-vendor-switch-off'",
     );
-    expect(audit.rows.map((r) => r.resource_id).sort()).toEqual([live, waiting].sort());
+    expect(audit.rows.map((r) => r.resource_id).sort()).toEqual(
+      [live, waiting, unconfirmed].sort(),
+    );
     const emitted = await admin.query(
       "SELECT count(*)::int AS n FROM outbox_event WHERE event_type = 'm31.telehealth.visit_ended'",
     );
-    expect(emitted.rows[0].n).toBe(2);
+    expect(emitted.rows[0].n).toBe(3);
+
+    // A join or recording start still in flight cannot bring an ended visit back.
+    for (const patch of [
+      { lifecycleState: "in_progress" as const, clinicianLeftAt: null },
+      { patientLeftAt: null },
+      { recordingEnabled: true, recordingRequested: true },
+    ]) {
+      expect(await store.updateTelehealthLifecycle(ORG_A, "", live, patch)).toBeNull();
+    }
+    expect(await row(live)).toMatchObject({
+      lifecycle_state: "ended_aborted",
+      recording_enabled: false,
+    });
 
     // Closed rooms are not deleted again; a failed flag read counts as off.
     calls.length = 0;

@@ -13255,6 +13255,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         }),
         warn: (message, context) => app.log.warn(context, message),
       });
+      // A pass that fails outright leaves visits open: it has to page, not just retry.
+      attachDlqAlertsToAll([m31VendorSwitchOffWorker], "m31");
       app.addHook("onClose", async () => {
         await m31VendorSwitchOffWorker.close();
       });

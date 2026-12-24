@@ -3023,6 +3023,28 @@ describe("M31 telehealth — the lifecycle reaches the vendor (GAP-095)", () => 
     await app.close();
   });
 
+  it("a join or recording start that loses to an ended visit hands out nothing", async () => {
+    const stopRecording = vi.fn(async () => ({ recordingUrl: "", durationSec: 0 }));
+    const { app, backend } = makeServer({
+      telehealthAdapter: {
+        startRecording: vi.fn(async () => ({ vendorRecordingId: "rec-late" })),
+        stopRecording,
+      },
+    });
+    // The store refuses the write: the visit ended between the read and the vendor call.
+    vi.spyOn(backend.store, "updateTelehealthLifecycle").mockResolvedValue(null);
+    const joined = await postStaff(app, "join", "late-join");
+    expect(joined.statusCode).toBe(409);
+    expect(joined.body).not.toContain("vendorParticipantToken");
+    const started = await postStaff(app, "start-recording", "late-rec", {
+      acknowledgesStateRules: true,
+      acknowledgesPatientConsent: true,
+    });
+    expect(started.statusCode).toBe(409);
+    expect(stopRecording).toHaveBeenCalledWith(`room-${VISIT_ROOM_MINTED}`, "rec-late");
+    await app.close();
+  });
+
   it("start-recording addresses the vendor ROOM id and keeps the vendor recording id; stop-recording stops that recording", async () => {
     const startRecording = vi.fn(async () => ({ vendorRecordingId: "rec-77" }));
     const stopRecording = vi.fn(async () => ({

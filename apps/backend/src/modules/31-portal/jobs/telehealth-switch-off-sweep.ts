@@ -19,7 +19,7 @@ const TV = schema.telehealthVisits;
 /** The audit rows of a visit ended by the switch carry this correlation id. */
 export const M31_SWITCH_OFF_CORRELATION_ID = "telehealth-vendor-switch-off";
 
-// ponytail: already-ended visits are re-closed too when their room was minted within this window; a
+// ponytail: already-ended visits are re-closed too when they were minted or ended within this window; a
 // `vendor_room_closed_at` column would replace the window.
 const ENDED_ROOM_LOOKBACK_MS = 24 * 60 * 60_000;
 
@@ -57,6 +57,7 @@ function roomsToClose(deps: VendorSwitchOffSweepDeps, organizationId: string, no
             or(
               notInArray(TV.lifecycleState, [...TELEHEALTH_ENDED_STATES]),
               gt(TV.roomMintedAt, new Date(now.getTime() - ENDED_ROOM_LOOKBACK_MS)),
+              gt(TV.visitEndedAt, new Date(now.getTime() - ENDED_ROOM_LOOKBACK_MS)),
             ),
           ),
         ),
@@ -79,16 +80,16 @@ function recordClosed(
       await tx.execute(
         sql`SELECT set_config('app.correlation_id', ${M31_SWITCH_OFF_CORRELATION_ID}, true)`,
       );
-      // The recording id is kept when the vendor would not confirm the stop, for follow-up in its console.
-      const recordingOff = {
-        recordingEnabled: false,
-        recordingRequested: false,
-        ...(recordingStopped ? { vendorRecordingId: null } : {}),
-        updatedAt: now,
-      };
+      // A recording is written down as stopped only when the vendor confirmed it in this pass. Otherwise
+      // the flags and the id stay as they are, for follow-up in the vendor's console.
+      const stoppedHere = room.vendorRecordingId !== null && recordingStopped;
       if (isTelehealthEnded(room.lifecycleState)) {
-        if (room.recordingEnabled || room.vendorRecordingId) {
-          await tx.update(TV).set(recordingOff).where(eq(TV.id, room.id));
+        // The flags of an ended visit record that it was recorded; only the running recording's id goes.
+        if (stoppedHere) {
+          await tx
+            .update(TV)
+            .set({ vendorRecordingId: null, updatedAt: now })
+            .where(eq(TV.id, room.id));
         }
         return false;
       }
@@ -97,7 +98,10 @@ function recordClosed(
       const done = await tx
         .update(TV)
         .set({
-          ...recordingOff,
+          ...(stoppedHere
+            ? { recordingEnabled: false, recordingRequested: false, vendorRecordingId: null }
+            : {}),
+          updatedAt: now,
           lifecycleState: "ended_aborted",
           endReason: "other",
           visitEndedAt: now,
@@ -167,7 +171,8 @@ export function createVendorSwitchOffSweep(
     for (const { organizationId } of await deps.activeOrgs.listActiveOrgs()) {
       try {
         for (const room of await roomsToClose(deps, organizationId, now)) {
-          if (closed.has(room.id)) continue;
+          // A row that reads as open is never skipped.
+          if (closed.has(room.id) && isTelehealthEnded(room.lifecycleState)) continue;
           const context = { organizationId, telehealthVisitId: room.id };
           if (!vendor) {
             if (!isTelehealthEnded(room.lifecycleState)) {

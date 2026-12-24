@@ -2658,7 +2658,8 @@ controls:
         TELEHEALTH_PRODUCTION_PHI_ENABLED=true, an endpoint on the vendor's authorized domain and the platform-global
         flag, each re-read per call. Managed LiveKit domains are refused by name. While the flag is off, a job that runs
         every minute stops recordings, closes vendor rooms and records open visits as ended; it needs the job queue and
-        the vendor credentials, and retries a room the vendor will not close. The register is the copy shipped in the
+        the vendor credentials, and retries a room the vendor will not close (for a visit already ended, within a day). A
+        recording stop the vendor does not confirm is left on the visit for an operator. The register is the copy shipped in the
         image, so revoking through it takes a deploy; the flag is the immediate control. Before any rollback past this
         gate, confirm the vendor values are absent from the production environment. No self-hosted media adapter exists.
       owner: privacy-officer

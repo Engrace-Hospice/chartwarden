@@ -20,9 +20,12 @@ restart.
 - A failed read of the flag counts as off, for new calls and for open visits.
 - Participant tokens issued before the switch are not revoked and keep their one-hour lifetime; the room
   they name is deleted.
-- A room the vendor will not close is retried every minute. Look for
-  `m31.telehealth-switch-off` in the backend log, and check the vendor's console for rooms still open and
-  for rooms older than a day.
+- A room the vendor will not close is retried every minute; for a visit already recorded as ended, only
+  for a day after it was opened or ended.
+- A recording stop the vendor does not confirm is not retried once the room is closed. The visit keeps its
+  recording flags and recording id.
+- Look for `m31.telehealth-switch-off` in the backend log (and the job's failure alert), and check the
+  vendor's console for rooms still open, recordings still running and rooms older than a day.
 
 ## Remove the vendor
 

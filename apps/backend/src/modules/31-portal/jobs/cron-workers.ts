@@ -100,6 +100,7 @@ export async function scheduleM31VendorSwitchOffJob(connection: ConnectionOption
     {
       repeat: { pattern: M31_JOB_SCHEDULES.vendorSwitchOff, tz: "UTC" },
       removeOnComplete: 100,
+      removeOnFail: 500,
     },
   );
   return queue;
