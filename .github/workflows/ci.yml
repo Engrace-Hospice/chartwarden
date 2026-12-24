@@ -626,7 +626,7 @@ jobs:
               scripts:
                 "test:m13:emar-crons:live test:m14:read:live test:m14:write:live
                 test:m14:clinical-event-consumers:live test:m14:enrichment:live
-                test:m14:last-meeting:live",
+                test:m14:last-meeting:live test:emar-idg:eraser:live",
             }
           - {
               name: "G017 — M17 Scheduling",
