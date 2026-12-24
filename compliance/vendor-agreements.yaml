@@ -175,6 +175,34 @@ vendors:
       The BAA must read executed before any production PHI video. The backend reads this row at run
       time; it must be signed and in force before any room, token or recording.
 
+  - id: media-zone-hosting
+    name: TBD (media-zone hosting provider, none selected)
+    phi: receives
+    inventory: []
+    scope: >-
+      Host of the self-hosted media service (ADR-0041): the audio and video stream of a visit would pass
+      through it. No self-hosted adapter is built or bound.
+    evidence:
+      - docs/adr/ADR-0041-telehealth-vendor-daily-co.md
+    agreement: { kind: baa, status: pending }
+    note: >-
+      The provider is not named yet. A person names it here and records the executed agreement before the
+      self-hosted service handles any patient information.
+
+  - id: media-turn-relay
+    name: TBD (TURN/relay provider, none selected)
+    phi: receives
+    inventory: []
+    scope: >-
+      Any TURN or relay service carrying visit media for the self-hosted media service (ADR-0041). No
+      self-hosted adapter is built or bound.
+    evidence:
+      - docs/adr/ADR-0041-telehealth-vendor-daily-co.md
+    agreement: { kind: baa, status: pending }
+    note: >-
+      The provider is not named yet. If the relay runs on the media-zone host itself, a person records that
+      here before the self-hosted service handles any patient information.
+
   # ---- Hosting and infrastructure (not in the section 2 inventory, so `evidence` is the trail) ------------
   - id: ovhcloud
     name: OVHcloud
