@@ -2282,6 +2282,7 @@ controls:
       - file: apps/backend/src/modules/06-admission/f2f-correction-service-db.ts
       - file: packages/db/migrations/1633_m6_f2f_entered_in_error.sql
       - file: packages/db/migrations/1634_m6_f2f_correction_permissions.sql
+    note: The privacy officer has audited read-only access to face-to-face records.
     gap:
       reason: Refused correction requests and approvals are not written to the audit trail. Claims already submitted and documents already filed are not flagged when a record is entered in error; only open claims are held.
       owner: privacy-officer
