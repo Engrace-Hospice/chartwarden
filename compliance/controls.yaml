@@ -4017,6 +4017,8 @@ controls:
         Migrations 1562 and 1563 add append-only patient/admission-linked election-history and GIP pricing lineage without a destruction
         path, so they remain within this open erasure-design decision. Migration 1564's in-home respite facts are reached by the M8
         encounter eraser and have a focused live test; no retention period or exception is inferred.
+        The M15 discipline care plan eraser runs as chartwarden_destruction under organisation-pinned policies, scrubbing and deleting in one transaction, proven on that role by the M13/M14 eraser live suite.
+        chartwarden_destruction deletes cahps_export_job under an organisation-pinned policy, proven by the live suite, and holds the matching policy on transfer_notice_record.
       owner: platform
       review_by: 2027-01-31
 
