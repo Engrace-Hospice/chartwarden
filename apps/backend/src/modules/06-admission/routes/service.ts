@@ -872,7 +872,7 @@ export interface AdmissionReadScope {
 /** R-F2F-05 — what the clinician records about HOW the face-to-face took place. */
 export interface F2fCompletionModality {
   readonly encounterLocation: F2fEncounterLocation;
-  /** The § 418.22(a)(4)(ii)(A)–(C) attestation; required for telehealth from 2026-01-31. */
+  /** The § 418.22(a)(4)(ii) facts; required for every telehealth completion. */
   readonly telehealthEligibility: TelehealthEligibilityAttestation | null;
 }
 
@@ -1185,6 +1185,8 @@ export interface AdmissionRouteService {
     encounterDate: string,
     /** R-F2F-05 — the encounter modality (the route requires it; omitted = not recorded). */
     modality?: F2fCompletionModality,
+    /** The acting user. A telehealth completion is refused unless this is the performer. */
+    actorUserId?: string,
   ): Promise<MutationResult>;
   /**
    * GAP-022 - `attestationNarrative` (>= 100 chars, R-F2F-04) is persisted; the attester must be the

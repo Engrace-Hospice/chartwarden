@@ -26,6 +26,10 @@ import { addCalendarDays } from "../src/modules/06-admission/certification/windo
 import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { claimAssemblyRangeContextForOrg } from "../src/modules/06-admission/seams/drizzle-store";
+import {
+  TELEHEALTH_F2F_POLICY_VERSION,
+  type TelehealthEligibilityAttestation,
+} from "../src/modules/06-admission/state-machines/f2f-attestation-rules";
 import { signedEncounterNoteForOrg } from "../src/modules/08-encounters/seams/drizzle-store";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
@@ -179,7 +183,30 @@ describe.skipIf(!DB_URL)(
       patientInMoratoriumArea: false,
       hospiceUnderEnhancedOversight: false,
       performerMedicareEnrolledOrOptedOut: true,
+      audioVideoTwoWayRealTime: true,
+      patientPresent: true,
+      platformSource: "external",
+      patientLocation: { setting: "patient_home", state: "OR" },
+      performerNpi: "1234567893",
+      performerEnrollmentBasis: "medicare_enrolled",
+      performerEnrollmentVerifiedOn: "2026-06-01",
+      oversightVerifiedOn: "2026-06-01",
     } as const;
+    /** A telehealth completion as the performer (the scheduled clinician is USER). */
+    const completeTelehealth = (
+      f: { id: string; version: number },
+      claim: TelehealthEligibilityAttestation | null = ELIGIBLE,
+      actor: string = USER,
+      organizationId: string = ORG_A,
+    ) =>
+      svc.completeF2f(
+        organizationId,
+        f.id,
+        f.version,
+        dayOffset(-1),
+        { encounterLocation: "telehealth", telehealthEligibility: claim },
+        actor,
+      );
 
     let membershipUser = "";
     let membershipOther = "";
@@ -220,7 +247,7 @@ describe.skipIf(!DB_URL)(
         [ORG_A, ORG_B],
       );
       await admin.query(
-        `INSERT INTO "user" (id,email) VALUES ($1,'fy27@x.test'), ($2,'fy27-md@x.test'), ($3,'fy27-att@x.test')`,
+        `INSERT INTO "user" (id,email,name) VALUES ($1,'fy27@x.test','Fy Performer'), ($2,'fy27-md@x.test',NULL), ($3,'fy27-att@x.test',NULL)`,
         [USER, MD, ATTENDING],
       );
       await admin.query(
@@ -272,19 +299,72 @@ describe.skipIf(!DB_URL)(
     });
 
     describe("R-F2F-05 — telehealth modality on completion", () => {
-      it("persists encounter_location + the (A)-(C) attestation for an eligible telehealth encounter", async () => {
+      it("persists the dated version-2 evidence and keeps it after the source records change", async () => {
         const p = await pending3();
         await setStart(p.periodId, dayOffset(10));
         const f = await schedule(p.periodId);
-        await svc.completeF2f(ORG_A, f.id, f.version, dayOffset(-1), {
-          encounterLocation: "telehealth",
-          telehealthEligibility: ELIGIBLE,
-        });
+        await completeTelehealth(f);
         const row = await f2fRow(f.id);
         expect(row.status).toBe("completed");
         expect(row.loc).toBe("telehealth");
-        expect(row.te).toMatchObject(ELIGIBLE);
+        const { performerNpi, ...facts } = ELIGIBLE;
+        expect(row.te).toMatchObject({
+          ...facts,
+          schemaVersion: 2,
+          hospice: {
+            organizationId: ORG_A,
+            organizationLegalName: "A",
+            providerEntityId: PROVIDER_ENTITY,
+            providerLegalName: "A Hospice",
+            ccn: "342027",
+            npi: "2222222027",
+          },
+          performer: { userId: USER, name: "Fy Performer", role: "hospice_md", npi: performerNpi },
+          policyVersion: TELEHEALTH_F2F_POLICY_VERSION,
+          attestedByUserId: USER,
+        });
         expect(typeof row.te?.attestedAt).toBe("string");
+        const audit = await admin.query(
+          "SELECT actor_user_id FROM audit_event WHERE resource_id = $1 AND event_type = 'f2f.update'",
+          [f.id],
+        );
+        expect(audit.rows).toEqual([{ actor_user_id: USER }]);
+
+        // D: captured at completion, never recomputed.
+        const rename = async (user: string, hospice: string) => {
+          await admin.query(`UPDATE "user" SET name = $2 WHERE id = $1`, [USER, user]);
+          await admin.query("UPDATE provider_entity SET legal_name = $2 WHERE id = $1", [
+            PROVIDER_ENTITY,
+            hospice,
+          ]);
+        };
+        await rename("Renamed Performer", "Renamed Hospice");
+        expect((await f2fRow(f.id)).te).toEqual(row.te);
+        await rename("Fy Performer", "A Hospice");
+      });
+
+      it("refuses a non-performer, another tenant, a missing fact and a nameless performer; row stays scheduled", async () => {
+        const p = await pending3();
+        await setStart(p.periodId, dayOffset(10));
+        const f = await schedule(p.periodId);
+        await expect(completeTelehealth(f, ELIGIBLE, MD)).rejects.toMatchObject({
+          code: "F2F_INVALID_PERFORMER",
+          statusCode: 422,
+        });
+        await expect(completeTelehealth(f, ELIGIBLE, USER, ORG_B)).rejects.toMatchObject({
+          statusCode: 404,
+        });
+        const { audioVideoTwoWayRealTime: _av, ...noAudioVideo } = ELIGIBLE;
+        await expect(completeTelehealth(f, noAudioVideo)).rejects.toMatchObject({
+          code: "F2F_TELEHEALTH_EVIDENCE_REQUIRED",
+          statusCode: 422,
+        });
+        await admin.query(`UPDATE "user" SET name = NULL WHERE id = $1`, [USER]);
+        await expect(completeTelehealth(f)).rejects.toMatchObject({
+          code: "F2F_TELEHEALTH_EVIDENCE_REQUIRED",
+        });
+        await admin.query(`UPDATE "user" SET name = 'Fy Performer' WHERE id = $1`, [USER]);
+        expect(await f2fRow(f.id)).toMatchObject({ status: "scheduled", te: null });
       });
 
       it("persists an in-person location with no attestation", async () => {
@@ -306,17 +386,12 @@ describe.skipIf(!DB_URL)(
         const p = await pending3();
         await setStart(p.periodId, dayOffset(10));
         const f = await schedule(p.periodId);
+        await expect(completeTelehealth(f, null)).rejects.toMatchObject({
+          code: "F2F_TELEHEALTH_ATTESTATION_REQUIRED",
+          statusCode: 422,
+        });
         await expect(
-          svc.completeF2f(ORG_A, f.id, f.version, dayOffset(-1), {
-            encounterLocation: "telehealth",
-            telehealthEligibility: null,
-          }),
-        ).rejects.toMatchObject({ code: "F2F_TELEHEALTH_ATTESTATION_REQUIRED", statusCode: 422 });
-        await expect(
-          svc.completeF2f(ORG_A, f.id, f.version, dayOffset(-1), {
-            encounterLocation: "telehealth",
-            telehealthEligibility: { ...ELIGIBLE, hospiceUnderEnhancedOversight: true },
-          }),
+          completeTelehealth(f, { ...ELIGIBLE, hospiceUnderEnhancedOversight: true }),
         ).rejects.toMatchObject({ code: "F2F_TELEHEALTH_NOT_PERMITTED", statusCode: 422 });
         expect((await f2fRow(f.id)).status).toBe("scheduled");
       });
@@ -412,10 +487,7 @@ describe.skipIf(!DB_URL)(
         const p = await pending3();
         await setStart(p.periodId, dayOffset(10));
         const f = await schedule(p.periodId);
-        await svc.completeF2f(ORG_A, f.id, f.version, dayOffset(-1), {
-          encounterLocation: "telehealth",
-          telehealthEligibility: ELIGIBLE,
-        });
+        await completeTelehealth(f);
         const ctx = await claimAssemblyRangeContextForOrg(handle.db, ORG_A, p.patientId, {
           from: dayOffset(-5),
           to: dayOffset(0),

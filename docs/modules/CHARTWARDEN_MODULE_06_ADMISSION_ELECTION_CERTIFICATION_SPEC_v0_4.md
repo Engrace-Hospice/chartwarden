@@ -606,7 +606,7 @@ Two kinds: **synchronous** (run inside the service, return inline errors before 
 | `R-F2F-02` Encounter date must be in [period_start - 30 days, period_start] (CMS 418.22(a)(4); the period's first day is timely per MBPM ch. 9 §20.1(5)(a)) | `recordCompletion` | `F2F_OUTSIDE_WINDOW` (409) unless override |
 | `R-F2F-03` Window override requires actor role `hospice_medical_director` AND a reason ≥ 20 chars | `requestWindowOverride` | `F2F_OVERRIDE_FORBIDDEN` (403) / `F2F_OVERRIDE_REASON_TOO_SHORT` (422) |
 | `R-F2F-04` Recert period (sequence ≥ 3) cannot transition to `active` without an `attested` F2F | `ElectionPeriod.setActive` | `F2F_REQUIRED_FOR_RECERT` (409) |
-| `R-F2F-05` (FY2027) A `telehealth` F2F must be dated on/before 2027-12-31 (§ 418.22(a)(4)(ii)); from 2026-01-31 it also requires the completing clinician's attestation that the patient is not in a moratorium area, the hospice is not under enhanced oversight, and the performer is Medicare-enrolled or opted out | `recordCompletion` | `F2F_TELEHEALTH_NOT_PERMITTED` (422) / `F2F_TELEHEALTH_ATTESTATION_REQUIRED` (422) |
+| `R-F2F-05` (FY2027) A `telehealth` F2F must be dated on/before 2027-12-31 (§ 418.22(a)(4)(ii)); from 2026-01-31 it also requires the completing clinician's attestation that the patient is not in a moratorium area, the hospice is not under enhanced oversight, and the performer is Medicare-enrolled or opted out. Every telehealth completion is recorded by the performer, with two-way real-time audio and video, patient presence, platform, patient location, performer NPI and enrollment basis and verification dates; these are stored with the hospice and performer identity as of completion | `recordCompletion` | `F2F_TELEHEALTH_NOT_PERMITTED` (422) / `F2F_TELEHEALTH_ATTESTATION_REQUIRED` (422) / `F2F_TELEHEALTH_EVIDENCE_REQUIRED` (422) / `F2F_INVALID_PERFORMER` (422) |
 | `R-F2F-06` (FY2027) A linked attestation note must exist in the org, belong to the F2F's patient, be signed with a signature date, be authored/signed by the performer, and be dated on the encounter date (§ 418.22(b)(4)); exactly one attestation source | `attest` | `F2F_ATTESTATION_NOTE_INVALID` (422) / `F2F_ATTESTATION_SOURCE_REQUIRED` (422); unbound note reader → `F2F_NOTE_SOURCE_UNAVAILABLE` (503) |
 | `R-ADM-01` Admission `activate` requires NOR acknowledged | `activate` | `NOTICE_OF_RIGHTS_REQUIRED` (409) |
 | `R-ADM-02` Admission `activate` requires no overdue `initial_assessment_48h` window unless explicitly overridden by DON role | `activate` | `INITIAL_ASSESSMENT_OVERDUE` (409) |
@@ -2153,15 +2153,17 @@ Type.Object({
 Type.Object({
   encounterDate: Type.String({ format:'date' }),
   encounterLocation: Type.Union([ 'patient_home','alf','snf','ipu','hospital','telehealth' ].map(Type.Literal)),
-  // required for telehealth on/after 2026-01-31 (42 CFR 418.22(a)(4)(ii)(A)-(C)); persisted for audit
+  // required for every telehealth completion (42 CFR 418.22(a)(4)(ii)); persisted for audit
   telehealthEligibility: Type.Optional(Type.Object({
     patientInMoratoriumArea: Type.Boolean(),
     hospiceUnderEnhancedOversight: Type.Boolean(),
     performerMedicareEnrolledOrOptedOut: Type.Boolean(),
+    // plus the evidence fields of R-F2F-05 (see F2fTelehealthEligibilitySchema)
   })),
   ifVersion: Type.Integer(),
 })
-// 422 F2F_TELEHEALTH_NOT_PERMITTED | F2F_TELEHEALTH_ATTESTATION_REQUIRED
+// 422 F2F_TELEHEALTH_NOT_PERMITTED | F2F_TELEHEALTH_ATTESTATION_REQUIRED |
+//     F2F_TELEHEALTH_EVIDENCE_REQUIRED | F2F_INVALID_PERFORMER
 ```
 
 **POST /api/v1/face-to-face/:id/attest** — `f2f.attest`

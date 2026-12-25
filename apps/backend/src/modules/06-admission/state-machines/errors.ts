@@ -49,6 +49,7 @@ export const M6_ERROR_STATUS = {
   // clinical-note attestation alternative (§ 418.22(b)(4)).
   F2F_TELEHEALTH_NOT_PERMITTED: 422,
   F2F_TELEHEALTH_ATTESTATION_REQUIRED: 422,
+  F2F_TELEHEALTH_EVIDENCE_REQUIRED: 422,
   F2F_ATTESTATION_NOTE_INVALID: 422,
   F2F_ATTESTATION_SOURCE_REQUIRED: 422,
   // MBPM ch. 9 §20.1(5)(d) — the exceptional-circumstance path needs period 3+ and a documented reason.

@@ -211,6 +211,35 @@ describe("buildF2fRenderPayload", () => {
     expect(drawn(COMPILED_FORMS.f2f(p))).toContain("clinical findings of that visit were provided");
   });
 
+  // Rolling compatibility: the previous binary runs this same builder over a version-2 record.
+  it("reads a version-2 telehealth record and prints only the three answers it knows", async () => {
+    const answers = {
+      patientInMoratoriumArea: false,
+      hospiceUnderEnhancedOversight: false,
+      performerMedicareEnrolledOrOptedOut: true,
+    };
+    const version2 = {
+      ...answers,
+      schemaVersion: 2,
+      audioVideoTwoWayRealTime: true,
+      patientPresent: true,
+      platformSource: "external",
+      patientLocation: { setting: "patient_home", state: "OR" },
+      attestedByUserId: "u-1",
+      attestedAt: "2026-09-12T16:00:00.000Z",
+    };
+    const p = await buildF2fRenderPayload(
+      ctx({
+        ...rows,
+        face_to_face_encounter: [
+          { ...F2F_ROW, encounterLocation: "telehealth", telehealthEligibility: version2 },
+        ],
+      }),
+      "f2f-1",
+    );
+    expect(p.telehealthEligibility).toEqual(answers);
+  });
+
   it("refuses an unattested encounter or an unresolvable performer", async () => {
     await expect(
       buildF2fRenderPayload(

@@ -9,7 +9,9 @@ import {
   type SignedNoteFacts,
   TELEHEALTH_F2F_ALLOWED_THROUGH,
   TELEHEALTH_F2F_EXCLUSIONS_FROM,
+  TELEHEALTH_F2F_POLICY_VERSION,
   type TelehealthEligibilityAttestation,
+  buildF2fTelehealthRecord,
   checkF2fModality,
   checkF2fSignedNote,
 } from "../src/modules/06-admission/state-machines/f2f-attestation-rules";
@@ -92,6 +94,123 @@ describe("R-F2F-05 checkF2fModality — telehealth sunset and (A)-(C) exclusions
 
 const PERFORMER = "user-np-1";
 const PATIENT = "patient-1";
+
+const CLAIM: TelehealthEligibilityAttestation = {
+  ...ELIGIBLE,
+  audioVideoTwoWayRealTime: true,
+  patientPresent: true,
+  platformSource: "external",
+  patientLocation: { setting: "patient_home", state: "OR" },
+  performerNpi: "1234567893",
+  performerEnrollmentBasis: "medicare_enrolled",
+  performerEnrollmentVerifiedOn: "2026-10-01",
+  oversightVerifiedOn: "2026-10-02",
+};
+const HOSPICE = {
+  organizationId: "org-1",
+  organizationLegalName: "Synthetic Org",
+  providerEntityId: "pe-1",
+  providerLegalName: "Synthetic Hospice",
+  ccn: "000000",
+  npi: "1234567893",
+};
+const record = (over: Partial<Parameters<typeof buildF2fTelehealthRecord>[0]> = {}) =>
+  buildF2fTelehealthRecord({
+    claim: CLAIM,
+    performerUserId: PERFORMER,
+    actorUserId: PERFORMER,
+    performerRole: "hospice_np",
+    performerName: "Synthetic Practitioner",
+    hospice: HOSPICE,
+    today: "2026-10-16",
+    attestedAt: "2026-10-16T10:00:00.000Z",
+    ...over,
+  });
+const refusal = (over: Partial<Parameters<typeof buildF2fTelehealthRecord>[0]>) => {
+  try {
+    record(over);
+  } catch (e) {
+    const err = e as AdmissionStateError;
+    return `${err.code} ${err.message}`;
+  }
+  return "accepted";
+};
+
+describe("telehealth completion evidence (version 2 record)", () => {
+  it("records the facts, both identities, the policy version and the attester", () => {
+    expect(record()).toEqual({
+      ...CLAIM,
+      performerNpi: undefined,
+      schemaVersion: 2,
+      hospice: HOSPICE,
+      performer: {
+        userId: PERFORMER,
+        name: "Synthetic Practitioner",
+        role: "hospice_np",
+        npi: "1234567893",
+      },
+      policyVersion: TELEHEALTH_F2F_POLICY_VERSION,
+      attestedByUserId: PERFORMER,
+      attestedAt: "2026-10-16T10:00:00.000Z",
+    });
+  });
+
+  it("accepts an external platform with no room, and copies no unknown key", () => {
+    const r = record({ claim: { ...CLAIM, roomId: "x" } as TelehealthEligibilityAttestation });
+    expect(r.platformSource).toBe("external");
+    expect(r).not.toHaveProperty("roomId");
+  });
+
+  it.each([
+    "audioVideoTwoWayRealTime",
+    "patientPresent",
+    "platformSource",
+    "patientLocation",
+    "performerNpi",
+    "performerEnrollmentBasis",
+    "performerEnrollmentVerifiedOn",
+    "oversightVerifiedOn",
+  ] as const)("refuses favourable answers with no %s, naming it", (key) => {
+    const { [key]: _omitted, ...claim } = CLAIM;
+    expect(refusal({ claim })).toMatch(new RegExp(`^F2F_TELEHEALTH_EVIDENCE_REQUIRED .*${key}`));
+  });
+
+  it("refuses with no attestation at all, even before the 2026-01-31 exclusions", () => {
+    expect(refusal({ claim: null })).toMatch(/^F2F_TELEHEALTH_EVIDENCE_REQUIRED /);
+  });
+
+  it.each(["audioVideoTwoWayRealTime", "patientPresent"] as const)(
+    "refuses %s: false as telehealth",
+    (key) => {
+      expect(refusal({ claim: { ...CLAIM, [key]: false } })).toMatch(
+        /^F2F_TELEHEALTH_NOT_PERMITTED /,
+      );
+    },
+  );
+
+  it.each(["someone-else", ""])("refuses acting user '%s' who is not the performer", (actor) => {
+    expect(refusal({ actorUserId: actor })).toMatch(/^F2F_INVALID_PERFORMER /);
+  });
+
+  it.each([
+    ["a future verification date", { performerEnrollmentVerifiedOn: "2026-10-17" }],
+    ["an impossible verification date", { oversightVerifiedOn: "2026-02-30" }],
+    ["an NPI that fails its check digit", { performerNpi: "1234567890" }],
+    ["a state that is not two letters", { patientLocation: { setting: "alf", state: "Oregon" } }],
+  ])("refuses %s", (_label, over) => {
+    expect(refusal({ claim: { ...CLAIM, ...over } as TelehealthEligibilityAttestation })).toMatch(
+      /^F2F_TELEHEALTH_EVIDENCE_REQUIRED /,
+    );
+  });
+
+  it.each([
+    ["hospice provider identity", { hospice: null }],
+    ["hospice provider identity", { hospice: { ...HOSPICE, ccn: " " } }],
+    ["performer name", { performerName: null }],
+  ])("refuses a missing %s", (item, over) => {
+    expect(refusal(over)).toMatch(new RegExp(`^F2F_TELEHEALTH_EVIDENCE_REQUIRED .*${item}`));
+  });
+});
 const NOTE: SignedNoteFacts = {
   encounterId: "enc-1",
   patientId: PATIENT,

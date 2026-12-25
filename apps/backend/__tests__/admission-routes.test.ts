@@ -1236,6 +1236,49 @@ describe("M6-T06 — admission routes (§4.1–4.2, §4.5 gating)", () => {
     await app.close();
   });
 
+  it("f2f complete — the telehealth facts reach the service intact; an ill-formed one does not", async () => {
+    const { app, backend } = makeServer();
+    const seen: unknown[][] = [];
+    const real = backend.service.completeF2f.bind(backend.service);
+    backend.service.completeF2f = async (...args: Parameters<typeof real>) => {
+      seen.push(args);
+      return real(...args);
+    };
+    const telehealthEligibility = {
+      patientInMoratoriumArea: false,
+      hospiceUnderEnhancedOversight: false,
+      performerMedicareEnrolledOrOptedOut: true,
+      audioVideoTwoWayRealTime: true,
+      patientPresent: true,
+      platformSource: "external",
+      patientLocation: { setting: "patient_home", state: "OR" },
+      performerNpi: "1234567893",
+      performerEnrollmentBasis: "medicare_enrolled",
+      performerEnrollmentVerifiedOn: "2026-06-01",
+      oversightVerifiedOn: "2026-06-01",
+    };
+    const complete = (claim: object) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/face-to-face/${F2F}/complete`,
+        headers: RN_AS_NP,
+        payload: {
+          encounterDate: "2026-06-15",
+          encounterLocation: "telehealth",
+          telehealthEligibility: claim,
+          ifVersion: 1,
+        },
+      });
+    expect((await complete(telehealthEligibility)).statusCode).toBe(200);
+    expect(seen[0]?.[4]).toEqual({ encounterLocation: "telehealth", telehealthEligibility });
+    // The service refuses a telehealth completion unless this is the performer.
+    expect(seen[0]?.[5]).toBe("rn_1");
+    const bad = await complete({ ...telehealthEligibility, platformSource: "phone" });
+    expect(bad.statusCode).toBeGreaterThanOrEqual(400);
+    expect(seen).toHaveLength(1);
+    await app.close();
+  });
+
   it("§6.3 discharge — the permission key is derived from reason server-side", async () => {
     const { app } = makeServer();
     // intake_1 has discharge.death but NOT discharge.for_cause.
