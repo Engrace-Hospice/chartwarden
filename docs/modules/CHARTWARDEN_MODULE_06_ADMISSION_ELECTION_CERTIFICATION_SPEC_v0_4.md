@@ -557,7 +557,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | `scheduled` | `recordCompletion(date, performer, encounterLocation, telehealthEligibility?)` | `completed` | performer is hospice MD/NP (not attending); date computable to in/out of window; **R-F2F-05** telehealth only through 2027-12-31, and from 2026-01-31 only with the (A)–(C) attestation answered permissively | compute `within_window`; if false AND no override → ConflictError `F2F_OUTSIDE_WINDOW`; persist date + `encounter_location` (+ `telehealth_eligibility` for telehealth); audit |
 | `completed` | `requestWindowOverride(reason)` | `completed` (self) | actor has `f2f.window_override` (Medical Director role only) | set window_override=true; outbox `f2f.window_overridden` (severity=warn) |
-| `completed` | `attest(narrative \| signedNote)` | `attested` | exactly one source: narrative ≥ 100 chars, OR (**R-F2F-06**, § 418.22(b)(4)) a linked M8 note signed (with a signature date) by the performer, for this patient, dated on the encounter date; performer = current actor | persist narrative or `encounter_id`; outbox `f2f.attested`; clear pending `f2f_recert_30d_prior` ComplianceWindow |
+| `completed` | `attest(narrative \| signedNote)` | `attested` | exactly one source: narrative ≥ 100 chars, OR (**R-F2F-06**, § 418.22(b)(4)) a linked M8 note that matches this F2F row (see the `R-F2F-06` rule below), whose signature time becomes `attestation_signed_at`; performer = current actor | persist narrative or `encounter_id`; outbox `f2f.attested`; clear pending `f2f_recert_30d_prior` ComplianceWindow |
 
 #### 2.3.5 `LevelOfCarePeriod`
 
