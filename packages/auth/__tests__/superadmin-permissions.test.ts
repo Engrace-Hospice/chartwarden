@@ -35,7 +35,6 @@ describe("effectivePermissionKeys", () => {
     // the closure POLICY key is not withheld (administrators and the DON set it), so superadmin derives it.
     expect([...FULL_CATALOG_EXCLUDED_KEYS].sort()).toEqual([
       "encounter.closure_override",
-      // Migration 1634: the two halves of a face-to-face correction.
       "messaging.redact.approve",
       "messaging.redact.request",
       "messaging.review",

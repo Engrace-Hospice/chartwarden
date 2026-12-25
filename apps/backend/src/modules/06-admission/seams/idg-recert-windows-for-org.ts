@@ -47,7 +47,7 @@ const F2F = schema.faceToFaceEncounters;
 const RECERT_WINDOW_SYSTEM_USER_ID = "";
 
 /** 42 CFR 418.22(a)(4) / R-F2F-04 — F2F starts with the 3rd benefit period. */
-const F2F_REQUIRED_FROM_SEQUENCE = 3;
+export const F2F_REQUIRED_FROM_SEQUENCE = 3;
 
 /** Admission statuses whose recert cycle is over (mirrors `F2F_TERMINAL_ADMISSION_STATUSES` in ../jobs/cron-store). */
 const TERMINAL_ADMISSION_STATUSES = ["discharged", "bereavement", "closed"] as const;

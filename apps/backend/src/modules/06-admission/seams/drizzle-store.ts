@@ -36,6 +36,7 @@ import type {
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import { pickCertification, pickFaceToFace } from "../certification/adequacy";
 import { rhcCarryOver } from "../intake/benefit-period";
+import { F2F_REQUIRED_FROM_SEQUENCE } from "./idg-recert-windows-for-org";
 import {
   type RhcPriorStayFact,
   loadPriorEpisodes,
@@ -614,8 +615,10 @@ export async function claimAssemblyRangeContextForOrg(
           );
         };
         // A record entered in error holds the claim that would have used it, until an attested row replaces it.
+        // Only a period that needs a face-to-face can be held: nothing would ever release another.
         const overlaps = overlappingSet.has(periodId);
         const held =
+          sequenceOf.get(periodId)! >= F2F_REQUIRED_FROM_SEQUENCE &&
           pick?.status !== "attested" &&
           rows.some((r) => r.status === "entered_in_error" && (overlaps || inRange(r)));
         const corrected = rows

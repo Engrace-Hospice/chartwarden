@@ -619,6 +619,22 @@ describe.skipIf(!DB_URL)(
         expect(screen.periods.find((x) => x.sequenceNumber === 3)?.faceToFace).toBeNull();
       });
 
+      it("does not hold a period that needs no face-to-face, only remembers the corrected date", async () => {
+        const p = await pending3();
+        await setStart(p.p2Id, dayOffset(10));
+        const f = await schedule(p.p2Id);
+        const done = await completeTelehealth(f);
+        await request(f.id, false);
+        await approve(f.id, done.version);
+        const range = await claimAssemblyRangeContextForOrg(handle.db, ORG_A, p.patientId, {
+          from: dayOffset(-5),
+          to: dayOffset(0),
+        });
+        const second = range?.faceToFace.find((x) => x.electionPeriodSequence === 2);
+        expect(second?.correctedTelehealthDates).toEqual([dayOffset(-1)]);
+        expect(second?.correctionHold).toBeUndefined();
+      });
+
       it("the database refuses a correction inserted already approved", async () => {
         const c = await attested();
         await expect(
