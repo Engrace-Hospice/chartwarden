@@ -186,6 +186,7 @@ export function FaceToFaceRail({
                     version={detail.version}
                     patientId={patientId}
                     encounterDate={snapshot.encounterDate}
+                    encounterLocation={location}
                     performerUserId={snapshot.performerUserId ?? null}
                     onDone={done}
                     onError={setError}

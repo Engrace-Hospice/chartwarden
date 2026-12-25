@@ -438,6 +438,7 @@ const toView = (r: EncounterRow): EncounterView => ({
   authoredByUserId: r.authoredByMembershipId,
   // Mirrors the in-memory `isF2f` derivation (§7.4 D1): the F2F encounter type OR a linked M6 F2F row.
   isF2f: r.encounterType === "face_to_face" || r.faceToFaceEncounterId !== null,
+  faceToFaceEncounterId: r.faceToFaceEncounterId,
   signedAt: iso(r.signedAt),
   cosignedAt: iso(r.cosignedAt),
   ...deliveryViewFields(r),

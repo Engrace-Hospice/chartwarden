@@ -218,11 +218,25 @@ const NOTE: SignedNoteFacts = {
   signed: true,
   signedAt: "2026-09-20T18:00:00.000Z",
   signerUserId: PERFORMER,
+  admissionId: "adm-1",
+  encounterType: "face_to_face",
+  confirmedModality: "video",
+  faceToFaceEncounterId: "f2f-1",
+  clinicalFindingsComplete: true,
+  performerAttestationPresent: true,
 };
-const noteCheck = (note: SignedNoteFacts | null, encounterDate: string | null = "2026-09-20") =>
-  code(() =>
-    checkF2fSignedNote({ note, patientId: PATIENT, performerUserId: PERFORMER, encounterDate }),
-  );
+const MATCH = {
+  f2fId: "f2f-1",
+  admissionId: "adm-1",
+  patientId: PATIENT,
+  performerUserId: PERFORMER,
+  encounterDate: "2026-09-20",
+  encounterLocation: "telehealth",
+} as const;
+const noteCheck = (
+  note: SignedNoteFacts | null,
+  over: Partial<Omit<Parameters<typeof checkF2fSignedNote>[0], "note">> = {},
+) => code(() => checkF2fSignedNote({ ...MATCH, ...over, note }));
 
 describe("R-F2F-06 checkF2fSignedNote — the § 418.22(b)(4) clinical-note attestation", () => {
   it("accepts a note signed by the performer on the encounter date for the same patient", () => {
@@ -237,13 +251,33 @@ describe("R-F2F-06 checkF2fSignedNote — the § 418.22(b)(4) clinical-note atte
     ["signer unresolved", { ...NOTE, signerUserId: null }],
     ["wrong visit date", { ...NOTE, serviceDate: "2026-09-21" }],
     ["another patient's note", { ...NOTE, patientId: "patient-2" }],
+    ["on another admission", { ...NOTE, admissionId: "adm-2" }],
+    ["a same-day telephonic note", { ...NOTE, encounterType: "telephonic" }],
+    ["a same-day IDG follow-up note", { ...NOTE, encounterType: "idg_followup" }],
+    ["a routine visit note", { ...NOTE, encounterType: "routine_visit" }],
+    ["linked to another F2F", { ...NOTE, faceToFaceEncounterId: "f2f-2" }],
+    ["linked to no F2F", { ...NOTE, faceToFaceEncounterId: null }],
+    ["telephonic on a telehealth F2F", { ...NOTE, confirmedModality: "telephonic" }],
+    ["in person on a telehealth F2F", { ...NOTE, confirmedModality: "in_person" }],
+    ["of unconfirmed modality", { ...NOTE, confirmedModality: null }],
+    ["missing its clinical findings", { ...NOTE, clinicalFindingsComplete: false }],
+    ["missing the performer attestation", { ...NOTE, performerAttestationPresent: false }],
   ])("refuses a note that is %s", (_label, note) => {
     expect(noteCheck(note as SignedNoteFacts | null)).toBe("F2F_ATTESTATION_NOTE_INVALID");
   });
 
   it("refuses when the F2F has no recorded encounter date", () => {
-    expect(noteCheck(NOTE, null)).toBe("F2F_ATTESTATION_NOTE_INVALID");
+    expect(noteCheck(NOTE, { encounterDate: null })).toBe("F2F_ATTESTATION_NOTE_INVALID");
   });
+
+  it.each(["patient_home", null] as const)(
+    "needs a confirmed in-person note when the encounter location is %s",
+    (encounterLocation) => {
+      const inPerson = { ...NOTE, confirmedModality: "in_person" } as const;
+      expect(noteCheck(inPerson, { encounterLocation })).toBeUndefined();
+      expect(noteCheck(NOTE, { encounterLocation })).toBe("F2F_ATTESTATION_NOTE_INVALID");
+    },
+  );
 });
 
 describe("F2F attest — either the narrative or a linked signed note satisfies it", () => {
@@ -259,24 +293,14 @@ describe("F2F attest — either the narrative or a linked signed note satisfies 
     });
 
   it("a valid linked note attests with NO narrative", () => {
-    const t = attest(null, {
-      note: NOTE,
-      patientId: PATIENT,
-      performerUserId: PERFORMER,
-      encounterDate: "2026-09-20",
-    });
+    const t = attest(null, { ...MATCH, note: NOTE });
     expect(t.to).toBe("attested");
   });
 
   it("an invalid linked note refuses even with a long narrative alongside", () => {
     expect(
       code(() =>
-        attest("x".repeat(200), {
-          note: { ...NOTE, signerUserId: "someone-else" },
-          patientId: PATIENT,
-          performerUserId: PERFORMER,
-          encounterDate: "2026-09-20",
-        }),
+        attest("x".repeat(200), { ...MATCH, note: { ...NOTE, signerUserId: "someone-else" } }),
       ),
     ).toBe("F2F_ATTESTATION_NOTE_INVALID");
   });
@@ -293,12 +317,7 @@ describe("F2F attest — either the narrative or a linked signed note satisfies 
         transitionFaceToFace("completed", {
           type: "attest",
           narrative: null,
-          signedNote: {
-            note: NOTE,
-            patientId: PATIENT,
-            performerUserId: PERFORMER,
-            encounterDate: "2026-09-20",
-          },
+          signedNote: { ...MATCH, note: NOTE },
           performerIsActor: false,
         }),
       ),

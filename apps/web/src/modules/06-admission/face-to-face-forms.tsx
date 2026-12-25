@@ -8,6 +8,7 @@
 import { Button, LoadingSpinner, SelectField, TextAreaField, TextField } from "@chartwarden/ui";
 import type { FormEvent, JSX } from "react";
 import { useEffect, useState } from "react";
+import { useSession } from "../../shell/session";
 import { stateLabel } from "./admission-status";
 import {
   type ElectionCertificationApi,
@@ -54,7 +55,7 @@ const ERROR_MESSAGE: Record<string, string> = {
   F2F_TELEHEALTH_EVIDENCE_REQUIRED:
     "Some telehealth information is missing or invalid. Check every telehealth field, and that your profile has a name and the admission has a hospice provider.",
   F2F_ATTESTATION_NOTE_INVALID:
-    "That note cannot serve as the attestation: it must be signed by the face-to-face performer, for this patient, on the encounter date.",
+    "That note cannot serve as the attestation. It must be a signed face-to-face note linked to this encounter, by the performer, for this patient and date, with the matching visit modality, clinical findings and attestation.",
   F2F_ATTESTATION_SOURCE_REQUIRED: "Provide either a linked signed note or a written attestation.",
   F2F_ATTESTATION_TOO_SHORT: `A written attestation must be at least ${F2F_ATTESTATION_MIN_CHARS} characters.`,
   F2F_INVALID_PERFORMER:
@@ -214,6 +215,7 @@ export function F2fAttestationForm({
   version,
   patientId,
   encounterDate,
+  encounterLocation,
   performerUserId,
   onDone,
   onError,
@@ -223,6 +225,7 @@ export function F2fAttestationForm({
   version: number;
   patientId: string | null;
   encounterDate: string | null;
+  encounterLocation: F2fEncounterLocation | null;
   performerUserId: string | null;
   onDone: () => void;
   onError: (message: string) => void;
@@ -232,19 +235,27 @@ export function F2fAttestationForm({
   const [noteId, setNoteId] = useState("");
   const [narrative, setNarrative] = useState("");
   const [saving, setSaving] = useState(false);
+  const session = useSession();
+  const authorMembershipId =
+    session && session.userId === performerUserId ? (session.membershipId ?? null) : null;
 
   useEffect(() => {
     if (method !== "note" || !patientId || !encounterDate) return;
     let active = true;
     setNotes(undefined);
     api
-      .signedNotesOn(patientId, encounterDate, performerUserId)
+      .signedNotesOn(patientId, {
+        faceToFaceId,
+        location: encounterLocation,
+        serviceDate: encounterDate,
+        authorMembershipId,
+      })
       .then((rows) => active && setNotes(rows))
       .catch(() => active && setNotes(null));
     return () => {
       active = false;
     };
-  }, [api, method, patientId, encounterDate, performerUserId]);
+  }, [api, method, patientId, faceToFaceId, encounterLocation, encounterDate, authorMembershipId]);
 
   const narrativeLength = narrative.trim().length;
   const ready = method === "note" ? noteId !== "" : narrativeLength >= F2F_ATTESTATION_MIN_CHARS;
@@ -328,8 +339,8 @@ function NotePicker({
   if (notes.length === 0) {
     return (
       <p className="wx-action-hint">
-        No note signed by the performer on {formatDetailDate(encounterDate)}. Sign the visit note
-        first, or write the attestation.
+        No signed face-to-face note linked to this encounter on {formatDetailDate(encounterDate)}.
+        Write the attestation instead.
       </p>
     );
   }

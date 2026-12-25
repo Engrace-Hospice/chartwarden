@@ -153882,6 +153882,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt"
                         ],
@@ -154070,6 +154071,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -154799,6 +154810,7 @@
                     "version",
                     "authoredByUserId",
                     "isF2f",
+                    "faceToFaceEncounterId",
                     "signedAt",
                     "cosignedAt"
                   ],
@@ -154987,6 +154999,16 @@
                     },
                     "isF2f": {
                       "type": "boolean"
+                    },
+                    "faceToFaceEncounterId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "signedAt": {
                       "anyOf": [
@@ -164267,6 +164289,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt",
                           "cosign"
@@ -164456,6 +164479,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -165180,6 +165213,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt",
                           "closure"
@@ -165369,6 +165403,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -195303,6 +195347,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt"
                         ],
@@ -195491,6 +195536,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [

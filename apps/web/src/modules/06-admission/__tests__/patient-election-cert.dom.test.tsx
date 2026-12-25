@@ -14,6 +14,7 @@ const session: Session = {
   displayName: "Sarah Miller",
   roles: ["rn", "medical_director"],
   permissions: ["election.read"],
+  membershipId: "22222222-2222-4222-8222-222222222222",
 };
 
 function ok(data: unknown) {
@@ -180,23 +181,30 @@ function clientFor(
       }
 
       if (path === "/api/v1/encounters") {
+        // The one note that can attest this F2F row, then one of each kind that cannot.
         const note = {
           encounterType: "face_to_face",
           discipline: "md",
           serviceDate: "2027-03-20",
-          authoredByUserId: session.userId,
+          status: "signed",
+          signedAt: "2027-03-20T18:00:00Z",
+          authoredByUserId: session.membershipId,
+          faceToFaceEncounterId: "f2f-3",
+          visitModality: "video",
+          visitModalityConfirmed: true,
         };
         return ok({
           encounters: [
-            { ...note, id: "enc-signed", status: "signed", signedAt: "2027-03-20T18:00:00Z" },
+            { ...note, id: "enc-signed" },
             { ...note, id: "enc-draft", status: "draft", signedAt: null },
-            {
-              ...note,
-              id: "enc-other-author",
-              status: "signed",
-              signedAt: "2027-03-20T19:00:00Z",
-              authoredByUserId: "someone-else",
-            },
+            { ...note, id: "enc-other-author", authoredByUserId: "someone-else" },
+            { ...note, id: "enc-telephonic-type", encounterType: "telephonic" },
+            { ...note, id: "enc-idg", encounterType: "idg_followup" },
+            { ...note, id: "enc-unlinked", faceToFaceEncounterId: null },
+            { ...note, id: "enc-other-f2f", faceToFaceEncounterId: "f2f-9" },
+            { ...note, id: "enc-telephonic", visitModality: "telephonic" },
+            { ...note, id: "enc-unconfirmed", visitModalityConfirmed: false },
+            { ...note, id: "enc-other-date", serviceDate: "2027-03-19" },
           ],
         });
       }
@@ -460,7 +468,7 @@ describe("Patient Election & Certification workspace", () => {
     const noteSelect = (await within(rail).findByLabelText(
       /Signed visit note/,
     )) as HTMLSelectElement;
-    // Only the performer's SIGNED note on the encounter date is offered.
+    // Only the performer's signed, linked face-to-face video note on the encounter date is offered.
     expect(Array.from(noteSelect.options).map((o) => o.value)).toEqual(["", "enc-signed"]);
     fireEvent.change(noteSelect, { target: { value: "enc-signed" } });
     fireEvent.click(within(rail).getByRole("button", { name: "Attest face-to-face" }));

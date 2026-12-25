@@ -287,6 +287,8 @@ export interface EncounterView {
   readonly version: number;
   readonly authoredByUserId: string;
   readonly isF2f: boolean;
+  /** The M6 face-to-face row this note is linked to; null = none. */
+  readonly faceToFaceEncounterId: string | null;
   readonly signedAt: string | null;
   readonly cosignedAt: string | null;
   /** How the visit was delivered; null = unknown, never read as in person (migration 1510). */
@@ -901,6 +903,7 @@ const toView = (r: EncounterRecord): EncounterView => ({
   version: r.version,
   authoredByUserId: r.authoredByUserId,
   isF2f: r.isF2f,
+  faceToFaceEncounterId: r.faceToFaceEncounterId,
   signedAt: r.signedAt,
   cosignedAt: r.cosignedAt,
   visitModality: r.visitModality ?? null,

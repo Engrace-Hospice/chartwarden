@@ -5445,14 +5445,21 @@ export function createDbAdmissionRouteService(
             performer: F2F.performedByUserId,
             epId: F2F.electionPeriodId,
             encounterDate: F2F.encounterDate,
+            location: F2F.encounterLocation,
           })
           .from(F2F)
           .where(eq(F2F.id, id))
           .limit(1);
         if (!cur) throw new ResourceNotFoundError(id);
         assertVersion(id, Number(cur.version), ifVersion);
-        // GAP-022 / R-F2F-04 — run the real machine: narrative >= 100 chars (or, R-F2F-06, a note signed
-        // and dated by the performer on the encounter date for THIS patient) and the attester IS the
+        const [period] = await tx
+          .select({ admissionId: EP.admissionId })
+          .from(EP)
+          .where(eq(EP.id, cur.epId))
+          .limit(1);
+        if (!period) throw new ResourceNotFoundError(cur.epId);
+        // GAP-022 / R-F2F-04 — run the real machine: narrative >= 100 chars (or, R-F2F-06, a signed note that
+        // matches this F2F row, see `checkF2fSignedNote`) and the attester IS the
         // performer. No falsy-actor bypass: an empty actor id never equals the stored performer.
         transitionFaceToFace(cur.status as FaceToFaceState, {
           type: "attest",
@@ -5460,14 +5467,18 @@ export function createDbAdmissionRouteService(
           signedNote: signedNoteEncounterId
             ? {
                 note,
+                f2fId: id,
                 patientId: await patientForElectionPeriod(tx as DbClient, cur.epId),
+                admissionId: period.admissionId,
                 performerUserId: cur.performer,
                 encounterDate: cur.encounterDate as LocalDate | null,
+                encounterLocation: cur.location,
               }
             : null,
           performerIsActor: actorUserId !== "" && cur.performer === actorUserId,
         });
-        const attestedAt = now();
+        // A linked note's signature IS the attestation signature, so its time is the note's, not the linking time.
+        const attestedAt = note?.signedAt ? new Date(note.signedAt) : now();
         const r = firstOrThrow(
           await tx
             .update(F2F)
@@ -5489,38 +5500,31 @@ export function createDbAdmissionRouteService(
           "f2f not found",
         );
         // Close the recert F2F window on the owning admission (best-effort; no-op when none is open).
-        const [ep] = await tx
-          .select({ admissionId: EP.admissionId })
-          .from(EP)
-          .where(eq(EP.id, cur.epId))
-          .limit(1);
-        if (ep) {
-          await runEffects(
-            tx,
-            {
-              organizationId,
-              aggregateKind: "face_to_face_encounter",
-              aggregateId: id,
-              admissionId: ep.admissionId,
+        await runEffects(
+          tx,
+          {
+            organizationId,
+            aggregateKind: "face_to_face_encounter",
+            aggregateId: id,
+            admissionId: period.admissionId,
+          },
+          [
+            { kind: "close_window", window: "f2f_recert_30d_prior" },
+            { kind: "outbox", event: "m6.f2f.attested" },
+          ],
+          {
+            "m6.f2f.attested": {
+              f2fId: id,
+              electionPeriodId: cur.epId,
+              attestedAt: attestedAt.toISOString(),
+              // F-100 — the chart M22 files the rendered `f2f` document against.
+              patientId: await patientForAdmission(tx, period.admissionId),
+              ...(await renderPayloadFor(tx as DbClient, organizationId, { f2fId: id }, (ctx) =>
+                buildF2fRenderPayload(ctx, id),
+              )),
             },
-            [
-              { kind: "close_window", window: "f2f_recert_30d_prior" },
-              { kind: "outbox", event: "m6.f2f.attested" },
-            ],
-            {
-              "m6.f2f.attested": {
-                f2fId: id,
-                electionPeriodId: cur.epId,
-                attestedAt: attestedAt.toISOString(),
-                // F-100 — the chart M22 files the rendered `f2f` document against.
-                patientId: await patientForAdmission(tx, ep.admissionId),
-                ...(await renderPayloadFor(tx as DbClient, organizationId, { f2fId: id }, (ctx) =>
-                  buildF2fRenderPayload(ctx, id),
-                )),
-              },
-            },
-          );
-        }
+          },
+        );
         return { id: r.id, state: r.status, version: Number(r.version) };
       });
     },
