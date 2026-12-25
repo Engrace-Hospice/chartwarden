@@ -188,6 +188,15 @@ export async function ensureRecertF2f(
                     patientInMoratoriumArea: false,
                     hospiceUnderEnhancedOversight: false,
                     performerMedicareEnrolledOrOptedOut: true,
+                    audioVideoTwoWayRealTime: true,
+                    patientPresent: true,
+                    platformSource: "external" as const,
+                    patientLocation: { setting: "patient_home" as const, state: "OR" },
+                    // Synthetic, check-digit-valid NPI.
+                    performerNpi: "1234567893",
+                    performerEnrollmentBasis: "medicare_enrolled" as const,
+                    performerEnrollmentVerifiedOn: cal.today,
+                    oversightVerifiedOn: cal.today,
                   },
                 }
               : {}),

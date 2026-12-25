@@ -1,6 +1,6 @@
 // apps/web/src/modules/06-admission — the two FY2027 face-to-face write forms the F2F rail hosts:
 //   · Record completion (R-F2F-05, 42 CFR 418.22(a)(4)(ii)): encounter date + modality; a telehealth
-//     encounter asks the three (A)–(C) eligibility questions explicitly (no default answers).
+//     encounter also asks its eligibility and encounter facts (`face-to-face-telehealth-fields.tsx`).
 //   · Attest (R-F2F-06, § 418.22(b)(4)): "Link signed visit note" (an M8 note signed by the performer on the
 //     encounter date) or "Write attestation" (≥ 100 characters).
 // Kit fields + Button only; the server enforces every rule — the client only shapes the request and
@@ -14,9 +14,13 @@ import {
   type F2fEncounterLocation,
   FaceToFaceWriteError,
   type SignedVisitNote,
-  type TelehealthEligibility,
 } from "./election-certification-api";
 import { formatDetailDate } from "./election-certification-detail-ui";
+import {
+  EMPTY_TELEHEALTH_ANSWERS,
+  TelehealthEvidenceFields,
+  toTelehealthEligibility,
+} from "./face-to-face-telehealth-fields";
 
 /** The R-F2F-05 telehealth sunset (§ 418.22(a)(4)(ii) "through December 31, 2027"); server-enforced. */
 export const TELEHEALTH_F2F_ALLOWED_THROUGH = "2027-12-31";
@@ -41,23 +45,20 @@ const LOCATION_OPTIONS = [
   })),
 ];
 
-const YES_NO = [
-  { value: "", label: "Select" },
-  { value: "yes", label: "Yes" },
-  { value: "no", label: "No" },
-];
-
 /** Readable messages for the server's F2F refusal codes. */
 const ERROR_MESSAGE: Record<string, string> = {
   F2F_TELEHEALTH_NOT_PERMITTED:
     "Telehealth is not permitted for this face-to-face (42 CFR 418.22(a)(4)(ii)). Record an in-person encounter.",
   F2F_TELEHEALTH_ATTESTATION_REQUIRED:
     "Answer the three telehealth eligibility questions before recording a telehealth encounter.",
+  F2F_TELEHEALTH_EVIDENCE_REQUIRED:
+    "Some telehealth information is missing or invalid. Check every telehealth field, and that your profile has a name and the admission has a hospice provider.",
   F2F_ATTESTATION_NOTE_INVALID:
     "That note cannot serve as the attestation: it must be signed by the face-to-face performer, for this patient, on the encounter date.",
   F2F_ATTESTATION_SOURCE_REQUIRED: "Provide either a linked signed note or a written attestation.",
   F2F_ATTESTATION_TOO_SHORT: `A written attestation must be at least ${F2F_ATTESTATION_MIN_CHARS} characters.`,
-  F2F_INVALID_PERFORMER: "Only the clinician who performed the encounter can attest it.",
+  F2F_INVALID_PERFORMER:
+    "Only the clinician who performed the encounter can attest it, or record it as telehealth.",
   F2F_OUTSIDE_WINDOW: "The encounter date is outside the 30-day window before the benefit period.",
   F2F_ENCOUNTER_DATE_INVALID: "The encounter date cannot be in the future or implausibly old.",
   VERSION_MISMATCH: "This face-to-face changed since it was loaded. Close and reopen it.",
@@ -67,8 +68,6 @@ export function f2fErrorMessage(err: unknown, fallback: string): string {
   const code = err instanceof FaceToFaceWriteError ? err.code : null;
   return (code && ERROR_MESSAGE[code]) || fallback;
 }
-
-type YesNo = "" | "yes" | "no";
 
 /** R-F2F-05 — record the completed encounter with its modality. */
 export function F2fCompletionForm({
@@ -86,26 +85,18 @@ export function F2fCompletionForm({
 }): JSX.Element {
   const [encounterDate, setEncounterDate] = useState("");
   const [location, setLocation] = useState<F2fEncounterLocation | "">("");
-  const [moratorium, setMoratorium] = useState<YesNo>("");
-  const [oversight, setOversight] = useState<YesNo>("");
-  const [enrolled, setEnrolled] = useState<YesNo>("");
+  const [answers, setAnswers] = useState(EMPTY_TELEHEALTH_ANSWERS);
   const [saving, setSaving] = useState(false);
 
   const telehealth = location === "telehealth";
-  const eligibilityAnswered = moratorium !== "" && oversight !== "" && enrolled !== "";
-  const ready = encounterDate !== "" && location !== "" && (!telehealth || eligibilityAnswered);
+  const telehealthEligibility = telehealth ? toTelehealthEligibility(answers) : null;
+  const ready =
+    encounterDate !== "" && location !== "" && (!telehealth || telehealthEligibility !== null);
 
   async function submit(e: FormEvent): Promise<void> {
     e.preventDefault();
     if (!ready) return;
     setSaving(true);
-    const telehealthEligibility: TelehealthEligibility | undefined = telehealth
-      ? {
-          patientInMoratoriumArea: moratorium === "yes",
-          hospiceUnderEnhancedOversight: oversight === "yes",
-          performerMedicareEnrolledOrOptedOut: enrolled === "yes",
-        }
-      : undefined;
     try {
       await api.completeFaceToFace(faceToFaceId, {
         encounterDate,
@@ -138,36 +129,7 @@ export function F2fCompletionForm({
         hint={`Telehealth is allowed for recertification through ${formatDetailDate(TELEHEALTH_F2F_ALLOWED_THROUGH)}.`}
         onChange={(e) => setLocation(e.target.value as F2fEncounterLocation | "")}
       />
-      {telehealth ? (
-        <fieldset className="wx-f2f-attest-set">
-          <legend>Telehealth eligibility — 42 CFR 418.22(a)(4)(ii)(A)–(C)</legend>
-          <SelectField
-            label="Is the patient in a hospice enrollment-moratorium area?"
-            required
-            value={moratorium}
-            options={YES_NO}
-            onChange={(e) => setMoratorium(e.target.value as YesNo)}
-          />
-          <SelectField
-            label="Is the hospice under CMS enhanced oversight?"
-            required
-            value={oversight}
-            options={YES_NO}
-            onChange={(e) => setOversight(e.target.value as YesNo)}
-          />
-          <SelectField
-            label="Is the performer Medicare-enrolled or an opt-out practitioner?"
-            required
-            value={enrolled}
-            options={YES_NO}
-            onChange={(e) => setEnrolled(e.target.value as YesNo)}
-          />
-          <p className="wx-action-hint">
-            Your answers are recorded with the encounter. A “yes” to either of the first two, or a
-            “no” to the third, means the encounter must be in person.
-          </p>
-        </fieldset>
-      ) : null}
+      {telehealth ? <TelehealthEvidenceFields answers={answers} onChange={setAnswers} /> : null}
       <div className="wx-action-row is-end">
         <Button type="submit" disabled={!ready} loading={saving}>
           Record completion

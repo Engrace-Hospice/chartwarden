@@ -21,11 +21,19 @@ export type F2fEncounterLocation =
   | "hospital"
   | "telehealth";
 
-/** The § 418.22(a)(4)(ii)(A)–(C) facts the completing clinician attests for a telehealth F2F. */
+/** The § 418.22(a)(4)(ii) facts the performer attests for a telehealth F2F (the server requires them). */
 export interface TelehealthEligibility {
   patientInMoratoriumArea: boolean;
   hospiceUnderEnhancedOversight: boolean;
   performerMedicareEnrolledOrOptedOut: boolean;
+  audioVideoTwoWayRealTime?: boolean;
+  patientPresent?: boolean;
+  platformSource?: "external" | "chartwarden_room";
+  patientLocation?: { setting: "patient_home" | "alf" | "snf" | "ipu" | "hospital"; state: string };
+  performerNpi?: string;
+  performerEnrollmentBasis?: "medicare_enrolled" | "opted_out";
+  performerEnrollmentVerifiedOn?: string;
+  oversightVerifiedOn?: string;
 }
 
 export interface CompleteFaceToFaceInput {

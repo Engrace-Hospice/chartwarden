@@ -172081,6 +172081,85 @@
                       },
                       "performerMedicareEnrolledOrOptedOut": {
                         "type": "boolean"
+                      },
+                      "audioVideoTwoWayRealTime": {
+                        "type": "boolean"
+                      },
+                      "patientPresent": {
+                        "type": "boolean"
+                      },
+                      "platformSource": {
+                        "anyOf": [
+                          {
+                            "const": "external",
+                            "type": "string"
+                          },
+                          {
+                            "const": "chartwarden_room",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "patientLocation": {
+                        "type": "object",
+                        "required": [
+                          "setting",
+                          "state"
+                        ],
+                        "properties": {
+                          "setting": {
+                            "anyOf": [
+                              {
+                                "const": "patient_home",
+                                "type": "string"
+                              },
+                              {
+                                "const": "alf",
+                                "type": "string"
+                              },
+                              {
+                                "const": "snf",
+                                "type": "string"
+                              },
+                              {
+                                "const": "ipu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "hospital",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "state": {
+                            "pattern": "^[A-Z]{2}$",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "performerNpi": {
+                        "pattern": "^[0-9]{10}$",
+                        "type": "string"
+                      },
+                      "performerEnrollmentBasis": {
+                        "anyOf": [
+                          {
+                            "const": "medicare_enrolled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "opted_out",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "performerEnrollmentVerifiedOn": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "oversightVerifiedOn": {
+                        "format": "date",
+                        "type": "string"
                       }
                     }
                   },

@@ -339,7 +339,7 @@ describe("Patient Election & Certification workspace", () => {
     });
   });
 
-  it("records a telehealth completion with the (A)-(C) eligibility answers (R-F2F-05)", async () => {
+  it("records a telehealth completion only once every fact is answered (R-F2F-05)", async () => {
     const client = clientFor({ f2fState: "scheduled" });
     renderWorkspace(client);
     fireEvent.click(
@@ -357,9 +357,19 @@ describe("Patient Election & Certification workspace", () => {
     fireEvent.change(within(rail).getByLabelText(/enhanced oversight/), {
       target: { value: "no" },
     });
-    fireEvent.change(within(rail).getByLabelText(/Medicare-enrolled/), {
-      target: { value: "yes" },
-    });
+    const answer = (label: RegExp, value: string) =>
+      fireEvent.change(within(rail).getByLabelText(label), { target: { value } });
+    answer(/Medicare-enrolled/, "yes");
+    answer(/two-way, real-time audio and video/, "yes");
+    answer(/patient present/, "yes");
+    answer(/platform used/, "external");
+    answer(/Where was the patient/, "patient_home");
+    answer(/State the patient was in/, "or");
+    answer(/Oversight status verified on/, "2027-03-01");
+    answer(/Enrollment basis/, "medicare_enrolled");
+    answer(/Enrollment or opt-out verified on/, "2027-03-02");
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    answer(/Performer NPI/, "1234567893");
     expect((submit as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(submit);
 
@@ -373,6 +383,14 @@ describe("Patient Election & Certification workspace", () => {
             patientInMoratoriumArea: false,
             hospiceUnderEnhancedOversight: false,
             performerMedicareEnrolledOrOptedOut: true,
+            audioVideoTwoWayRealTime: true,
+            patientPresent: true,
+            platformSource: "external",
+            patientLocation: { setting: "patient_home", state: "OR" },
+            performerNpi: "1234567893",
+            oversightVerifiedOn: "2027-03-01",
+            performerEnrollmentBasis: "medicare_enrolled",
+            performerEnrollmentVerifiedOn: "2027-03-02",
           },
           ifVersion: 2,
         },

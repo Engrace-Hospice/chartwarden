@@ -1236,7 +1236,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
     "/api/v1/face-to-face/:id/complete",
     { preHandler: [F2F_COMPLETE, ABAC_F2F_CLINICIAN] },
     async (request) => {
-      const { organizationId } = actorOf(request);
+      const { organizationId, userId } = actorOf(request);
       const body = parse(F2fCompleteSchema, request.body);
       return service.completeF2f(
         organizationId,
@@ -1247,6 +1247,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
           encounterLocation: body.encounterLocation,
           telehealthEligibility: body.telehealthEligibility ?? null,
         },
+        userId,
       );
     },
   );

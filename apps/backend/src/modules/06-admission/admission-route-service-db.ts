@@ -113,6 +113,7 @@ import {
   pickOnePerPeriod,
 } from "./election-cert-picks";
 import { completeActiveElectionPeriod } from "./election-period-completion";
+import { readF2fTelehealthIdentities } from "./f2f-telehealth-identity";
 import {
   type AdmissionReadinessFacts,
   type AdmissionReadinessResult,
@@ -200,7 +201,10 @@ import {
   transitionElectionPeriod,
 } from "./state-machines/election-period";
 import { AdmissionStateError, ELECTION_STATEMENT_CONFLICT_MESSAGE } from "./state-machines/errors";
-import type { SignedNoteFacts } from "./state-machines/f2f-attestation-rules";
+import {
+  type SignedNoteFacts,
+  buildF2fTelehealthRecord,
+} from "./state-machines/f2f-attestation-rules";
 import { type FaceToFaceState, transitionFaceToFace } from "./state-machines/face-to-face";
 import { type LevelOfCareState, transitionLevelOfCare } from "./state-machines/level-of-care";
 import { TEXT_MINIMUMS } from "./state-machines/validation";
@@ -5299,13 +5303,15 @@ export function createDbAdmissionRouteService(
       ifVersion,
       encounterDate,
       modality,
+      actorUserId = "",
     ): Promise<MutationResult> {
-      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+      return withOrgContext(db, { organizationId, userId: actorUserId }, async (tx) => {
         const [cur] = await tx
           .select({
             status: F2F.status,
             version: F2F.version,
             role: F2F.performerRole,
+            performer: F2F.performedByUserId,
             override: F2F.windowOverride,
             epId: F2F.electionPeriodId, // F-100 — `m6.f2f.completed` requires it
           })
@@ -5320,10 +5326,9 @@ export function createDbAdmissionRouteService(
         // computed against today + 7, so `within_window` was true on every production write. Dates after the
         // period's first day are outside [start-30, start] (R-F2F-02; MBPM ch. 9 §20.1(5)(a)) and are refused unless a window override
         // (R-F2F-03, `overrideF2fWindow`, legal from `scheduled`) is already on file.
-        assertPlausibleEncounterDate(
-          encounterDate,
-          localDateOfInstant(now().toISOString(), DEFAULT_ORG_TZ),
-        );
+        const completedAt = now().toISOString();
+        const today = localDateOfInstant(completedAt, DEFAULT_ORG_TZ);
+        assertPlausibleEncounterDate(encounterDate, today);
         const windowStart = await resolvePeriodF2fWindowStart(tx as DbClient, cur.epId);
         const t = transitionFaceToFace(cur.status as FaceToFaceState, {
           type: "recordCompletion",
@@ -5336,10 +5341,23 @@ export function createDbAdmissionRouteService(
           telehealthEligibility: modality?.telehealthEligibility ?? null,
           exceptionDocumented: await periodHasF2fException(tx as DbClient, cur.epId),
         });
-        const isTelehealth = modality?.encounterLocation === "telehealth";
+        // Dated evidence, captured now and never recomputed. A transition refusal above keeps its own code.
         const telehealthEligibility =
-          isTelehealth && modality?.telehealthEligibility
-            ? { ...modality.telehealthEligibility, attestedAt: now().toISOString() }
+          modality?.encounterLocation === "telehealth"
+            ? buildF2fTelehealthRecord({
+                claim: modality.telehealthEligibility,
+                performerUserId: cur.performer,
+                actorUserId,
+                performerRole: cur.role,
+                ...(await readF2fTelehealthIdentities(
+                  tx as DbClient,
+                  foundationSites,
+                  organizationId,
+                  { electionPeriodId: cur.epId, performerUserId: cur.performer },
+                )),
+                today,
+                attestedAt: completedAt,
+              })
             : null;
         const withinWindow: boolean | null = t.effects.some(
           (e) => e.kind === "set_flag" && e.field === "within_window_unknown",

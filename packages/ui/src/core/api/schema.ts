@@ -73128,6 +73128,19 @@ export interface operations {
                         patientInMoratoriumArea: boolean;
                         hospiceUnderEnhancedOversight: boolean;
                         performerMedicareEnrolledOrOptedOut: boolean;
+                        audioVideoTwoWayRealTime?: boolean;
+                        patientPresent?: boolean;
+                        platformSource?: "external" | "chartwarden_room";
+                        patientLocation?: {
+                            setting: "patient_home" | "alf" | "snf" | "ipu" | "hospital";
+                            state: string;
+                        };
+                        performerNpi?: string;
+                        performerEnrollmentBasis?: "medicare_enrolled" | "opted_out";
+                        /** Format: date */
+                        performerEnrollmentVerifiedOn?: string;
+                        /** Format: date */
+                        oversightVerifiedOn?: string;
                     };
                     ifVersion: number;
                 };

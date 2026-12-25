@@ -74,6 +74,7 @@ export {
   TELEHEALTH_F2F_ALLOWED_THROUGH,
   TELEHEALTH_F2F_EXCLUSIONS_FROM,
   type TelehealthEligibilityAttestation,
+  buildF2fTelehealthRecord,
   checkF2fModality,
   checkF2fSignedNote,
 } from "./f2f-attestation-rules";
