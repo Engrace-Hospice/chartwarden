@@ -877,7 +877,11 @@ export function createDbAdmissionRouteService(
           })
           .from(EP)
           .where(and(eq(EP.admissionId, ctx.admissionId), ne(EP.status, "completed")));
-        const endedAt = isoDay(now());
+        // Organization-local, like `effective_at` at activation: a period cannot end before it starts.
+        const endedAt = localDateInTimeZone(
+          now(),
+          await organizationTimezone(tx, ctx.organizationId),
+        );
         for (const row of openPeriods) {
           // GAP-025: the shared helper completes the period AND publishes `m6.election.period_ended`
           // (the transition's own `outbox` effect used to be discarded here, so M23's revalidate
@@ -994,7 +998,7 @@ export function createDbAdmissionRouteService(
     return !!ep?.reason;
   }
 
-  /** A `Date` → the UTC `YYYY-MM-DD` string M6's `date` columns store. */
+  /** A `Date` → its UTC `YYYY-MM-DD` day. Not for dating an election: that is the organization's local day. */
   function isoDay(d: Date): string {
     return d.toISOString().slice(0, 10);
   }
@@ -1003,12 +1007,12 @@ export function createDbAdmissionRouteService(
    * The `election_period` window a `setActive` stamps: the day the period became effective plus the
    * INCLUSIVE last day 42 CFR 418.21(a) gives a period of that sequence (1–2 → 90 days, 3+ → 60).
    * Spread into the same `.set({...})` as `status`, so a period cannot go active without a window.
+   * `effectiveOn` is a calendar day, never an instant: the caller decides whose day it is.
    */
   function electionPeriodWindow(
-    effectiveAt: Date,
+    effectiveOn: string,
     sequenceNumber: number,
   ): { effectiveAt: string; scheduledEndAt: string } {
-    const effectiveOn = isoDay(effectiveAt);
     return {
       effectiveAt: effectiveOn,
       scheduledEndAt: electionPeriodScheduledEnd(
@@ -1472,13 +1476,16 @@ export function createDbAdmissionRouteService(
   /** FY2027 — the informational 42 CFR 418.24(c) checklist facts (never blocking; see activation-gate.ts). */
   async function addendumReadinessFacts(
     tx: DbClient,
+    organizationId: string,
     admissionId: string,
     activated: boolean,
   ): Promise<NonNullable<AdmissionReadinessFacts["electionAddendum"]>> {
     const addendumFacts = await loadAddendumAdmissionFacts(tx, admissionId);
     const effective = addendumFacts?.electionEffectiveDate ?? null;
-    // Before activation the effective date is not set; activation dates it today, so judge by today.
-    const required = addendumRequiredForElection(effective ?? isoDay(now()));
+    // Before activation the effective date is not set; activation dates it today (organization-local).
+    const required = addendumRequiredForElection(
+      effective ?? localDateInTimeZone(now(), await organizationTimezone(tx, organizationId)),
+    );
     const [latest] = await listAddendumVersions(tx, admissionId);
     const windows = await openAddendumWindows(tx, admissionId);
     return {
@@ -1678,7 +1685,12 @@ export function createDbAdmissionRouteService(
         })(),
       },
       admissionRecommendation: { recorded: adm.recommendedByUserId !== null },
-      electionAddendum: await addendumReadinessFacts(tx, admissionId, !!adm.activatedAt),
+      electionAddendum: await addendumReadinessFacts(
+        tx,
+        organizationId,
+        admissionId,
+        !!adm.activatedAt,
+      ),
     };
     return evaluateAdmissionReadiness(facts);
   }
@@ -4425,6 +4437,12 @@ export function createDbAdmissionRouteService(
         // D9 — the inherited period was inserted `active` (dated from `priorElectionStartDate`) by
         // `transferIn`; it must not be re-run through `setActive` (illegal from `active`) nor re-dated.
         if (facts.periodId && !facts.inheritedPeriod) {
+          // M6 D8 — the election is dated by the ORGANIZATION-LOCAL calendar day of activation. The UTC day
+          // is already tomorrow every US evening.
+          const electionDay = localDateInTimeZone(
+            activatedAt,
+            await organizationTimezone(tx as DbClient, organizationId),
+          );
           // §2.3.2 `setActive`. R-AC-01 (`computeActivationGate`, above) has already refused an
           // admission missing its signed election / NOR / CTI signatures, so these guards are the
           // machine's own restatement of that for the PERIOD — plus the recert F2F rule, which the
@@ -4441,7 +4459,7 @@ export function createDbAdmissionRouteService(
                   ? await hasAttestedF2f(tx as DbClient, facts.periodId)
                   : true,
               f2fExceptionDocumented: facts.f2fExceptionDocumented,
-              effectiveAt: isoDay(activatedAt),
+              effectiveAt: electionDay,
             });
           }
           await tx
@@ -4454,7 +4472,7 @@ export function createDbAdmissionRouteService(
               // filters `isNotNull(effective_at)`) returned an empty list for every admission on the
               // platform, and HCI indicator 1's denominator, which selects election periods by
               // `effective_at`, was permanently zero.
-              ...electionPeriodWindow(activatedAt, facts.periodSequence),
+              ...electionPeriodWindow(electionDay, facts.periodSequence),
               version: sql`${EP.version} + 1`,
             })
             .where(and(eq(EP.id, facts.periodId), ne(EP.status, "active")));
@@ -4691,7 +4709,12 @@ export function createDbAdmissionRouteService(
             })
             .where(and(eq(EP.id, cur.electionPeriodId), ne(EP.status, transition.to)));
 
-        const signedAt = new Date().toISOString().slice(0, 10);
+        // Organization-local, like the period's effective date at activation: an election cannot read as
+        // effective before it was signed (42 CFR 418.24).
+        const signedAt = localDateInTimeZone(
+          now(),
+          await organizationTimezone(tx as DbClient, organizationId),
+        );
         const [r] = await tx
           .update(ES)
           .set({
@@ -6042,8 +6065,9 @@ export function createDbAdmissionRouteService(
         // W-DC-03 / D9 — inherit the carried sequence as the ACTIVE period (no CTI required from us) and
         // open the next PENDING period (our CTI required). The sequence counter never restarts.
         const plan = planTransferIn(input);
+        // An entered calendar date, not an instant: no time zone applies.
         const inheritedWindow = electionPeriodWindow(
-          new Date(`${input.priorElectionStartDate}T00:00:00.000Z`),
+          isoDay(new Date(`${input.priorElectionStartDate}T00:00:00.000Z`)),
           plan.inherited.sequence,
         );
         const inheritedPeriod = firstOrThrow(

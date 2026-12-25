@@ -36,7 +36,7 @@ import {
 import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ActiveOrgEnumerator } from "../src/bootstrap/active-org-enumerator";
 import { createOutboxDispatcher } from "../src/bootstrap/outbox-dispatcher";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
@@ -184,7 +184,11 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
   }
 
   /** The §418.24 chain through the REAL write service, to an ACTIVE admission. */
-  async function activeAdmission(org: string, patientId: string): Promise<string> {
+  async function activeAdmission(
+    org: string,
+    patientId: string,
+    beforeActivate?: (admissionId: string) => Promise<void>,
+  ): Promise<string> {
     // Main's intake: triage → qualify → accept (+ admission details) — see _m6-admit.ts.
     const { admissionId } = await admitViaQualifiedReferral(svc, admin, {
       hospicePhysicianId: MD,
@@ -218,6 +222,7 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
       USER,
     );
     await svc.signCtiHospiceMd(org, cti.id, cti.version, USER);
+    await beforeActivate?.(admissionId);
     await svc.activateAdmission(org, admissionId, nor.version);
     return admissionId;
   }
@@ -1921,4 +1926,174 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     );
     expect(await noeRow(id)).toMatchObject({ state: "READY", external_filing_status: "pending" });
   }, 60_000);
+
+  // ── #1429: the election date is the organization's local calendar day of activation, never the UTC day ──────
+  // ORG_A sets no zone (America/New_York). Only `Date` is faked, around the admission chain; the database keeps its clock.
+
+  /** An admission activated at `instant`: its stored election dates, its drafted NOE and its addendum window. */
+  async function electionDatedAt(instant: string, org = ORG_A) {
+    let addendumBefore: string | undefined;
+    let admissionId: string;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instant));
+    try {
+      admissionId = await activeAdmission(org, randomUUID(), async (id) => {
+        const readiness = await svc.getAdmissionReadiness(org, id);
+        addendumBefore = readiness?.requirements.find(
+          (r) => r.code === "election_addendum",
+        )?.status;
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    for (let i = 0; i < 10 && (await noesFor(admissionId)).length === 0; i++) {
+      await dispatcher.tick();
+    }
+    const [noe] = await noesFor(admissionId);
+    const { rows: periods } = await admin.query(
+      `SELECT p.effective_at::text AS effective, p.scheduled_end_at::text AS ends, s.signed_at::text AS signed
+         FROM election_period p JOIN election_statement s ON s.election_period_id=p.id
+        WHERE p.admission_id=$1 ORDER BY p.sequence_number`,
+      [admissionId],
+    );
+    const { rows: addenda } = await admin.query(
+      `SELECT a.triggered_at, a.due_at, w.must_complete_by
+         FROM election_addendum a
+         JOIN compliance_window w ON w.admission_id=a.admission_id AND w.window_kind='election_addendum_initial'
+        WHERE a.admission_id=$1`,
+      [admissionId],
+    );
+    return {
+      signed: periods[0].signed as string,
+      effective: periods[0].effective as string,
+      ends: periods[0].ends as string,
+      noeDate: noe.election_effective_date as string,
+      noeTarget: noe.window_target_at as string,
+      controlDate: (noe.noe_control_number as string).split("-")[1],
+      addendumBefore,
+      addenda,
+    };
+  }
+
+  it.each([
+    // when, instant, election date, period end, NOE window target
+    [
+      "Jan 15 22:00 EST, UTC already Jan 16",
+      "2026-01-16T03:00:00Z",
+      "2026-01-15",
+      "2026-04-14",
+      "2026-01-20",
+    ],
+    [
+      "Jan 15 13:00 EST, both days agree",
+      "2026-01-15T18:00:00Z",
+      "2026-01-15",
+      "2026-04-14",
+      "2026-01-20",
+    ],
+    [
+      "Mar 8 23:30 EDT, the spring-forward day",
+      "2026-03-09T03:30:00Z",
+      "2026-03-08",
+      "2026-06-05",
+      "2026-03-13",
+    ],
+    [
+      "Mar 9 00:30 EDT, where a fixed EST offset still says Mar 8",
+      "2026-03-09T04:30:00Z",
+      "2026-03-09",
+      "2026-06-06",
+      "2026-03-14",
+    ],
+    [
+      "Sep 30 22:00 EDT, the day before the addendum is mandatory",
+      "2026-10-01T02:00:00Z",
+      "2026-09-30",
+      "2026-12-28",
+      "2026-10-05",
+    ],
+  ])(
+    "dates the election by the organization's local day: %s",
+    async (_when, instant, day, ends, target) => {
+      expect(await electionDatedAt(instant)).toEqual({
+        signed: day,
+        effective: day,
+        ends,
+        noeDate: day,
+        noeTarget: target,
+        controlDate: day.slice(2).replaceAll("-", ""),
+        addendumBefore: "not_applicable",
+        addenda: [],
+      });
+    },
+  );
+
+  it("Nov 1 23:30 EST, the fall-back day: the addendum window runs from the local day too", async () => {
+    const got = await electionDatedAt("2026-11-02T04:30:00Z");
+    expect(got).toMatchObject({
+      signed: "2026-11-01",
+      effective: "2026-11-01",
+      ends: "2027-01-29",
+      noeDate: "2026-11-01",
+      noeTarget: "2026-11-06",
+      controlDate: "261101",
+      addendumBefore: "pending",
+    });
+    // Five calendar days after Nov 1, at the end of that day in New York.
+    const due = new Date("2026-11-07T04:59:59.999Z");
+    expect(got.addenda).toEqual([
+      { triggered_at: new Date("2026-11-01T00:00:00.000Z"), due_at: due, must_complete_by: due },
+    ]);
+  });
+
+  it("takes the zone from the organization's setting", async () => {
+    await admin.query(
+      `UPDATE organization SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{org_timezone}', '"America/Los_Angeles"')
+        WHERE id=$1`,
+      [ORG_B],
+    );
+    try {
+      // Jan 15 22:30 in Los Angeles; already Jan 16 in New York and in UTC.
+      expect(await electionDatedAt("2026-01-16T06:30:00Z", ORG_B)).toMatchObject({
+        signed: "2026-01-15",
+        effective: "2026-01-15",
+        noeDate: "2026-01-15",
+      });
+    } finally {
+      await admin.query(
+        "UPDATE organization SET settings = settings - 'org_timezone' WHERE id=$1",
+        [ORG_B],
+      );
+    }
+  });
+
+  it("an evening election can be recorded as filed outside the same evening", async () => {
+    // Jan 15 22:00 EST, already Jan 16 in UTC: Jan 15 is both the election date and today in Eastern.
+    const instant = new Date("2026-01-16T03:00:00Z");
+    let admissionId: string;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(instant);
+    try {
+      admissionId = await activeAdmission(ORG_A, randomUUID());
+    } finally {
+      vi.useRealTimers();
+    }
+    for (let i = 0; i < 10 && (await noesFor(admissionId)).length === 0; i++) {
+      await dispatcher.tick();
+    }
+    const [noe] = await noesFor(admissionId);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(instant);
+    try {
+      await externalFilingService(true).service.recordNoeExternalFiling(actorOf(ORG_A), noe.id, {
+        filedOn: "2026-01-15",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await noeRow(noe.id)).toMatchObject({
+      external_filing_status: "filed",
+      filed_on: "2026-01-15",
+    });
+  });
 });

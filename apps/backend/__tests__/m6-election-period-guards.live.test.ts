@@ -24,7 +24,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
 import { runElectionPeriodAutoEndCron } from "../src/modules/06-admission/jobs/cron-workers";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
@@ -321,6 +321,87 @@ describe.skipIf(!DB_URL)("F-062 — the election-period guards, LIVE Postgres", 
       expect(rows.rows.filter((r) => r.status === "pending")).toHaveLength(1);
       void byId;
     });
+  });
+
+  // #1429 — `actual_end_at` is dated like `effective_at`: the organization's local day. Only `Date` is faked.
+  describe("the end date a discharge stamps", () => {
+    it.each([
+      // when, organization zone, instant, local day, the next period's expected start (scheduled end + 1)
+      [
+        "Jan 15 22:00 EST, UTC already Jan 16",
+        "America/New_York",
+        "2026-01-16T03:00:00Z",
+        "2026-01-15",
+        "2026-04-15",
+      ],
+      [
+        "Jan 15 13:00 EST, both days agree",
+        "America/New_York",
+        "2026-01-15T18:00:00Z",
+        "2026-01-15",
+        "2026-04-15",
+      ],
+      [
+        "Mar 8 23:30 EDT, the spring-forward day",
+        "America/New_York",
+        "2026-03-09T03:30:00Z",
+        "2026-03-08",
+        "2026-06-06",
+      ],
+      [
+        "Jan 16 08:00 in Guam, UTC still Jan 15",
+        "Pacific/Guam",
+        "2026-01-15T22:00:00Z",
+        "2026-01-16",
+        "2026-04-16",
+      ],
+    ])(
+      "starts and ends on the organization's local day: %s",
+      async (_when, zone, instant, day, nextStart) => {
+        await admin.query(
+          "UPDATE organization SET settings = jsonb_build_object('org_timezone', $2::text) WHERE id=$1",
+          [ORG_A, zone],
+        );
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date(instant));
+        try {
+          const a = await activate();
+          const next = await svc.createElectionPeriod(ORG_A, a.admissionId);
+          const contiguity = await admin.query(
+            `SELECT n.expected_start::text AS "nextStart", (n.expected_start - p.scheduled_end_at) AS gap
+               FROM election_period n JOIN election_period p ON p.id=$2 WHERE n.id=$1`,
+            [next.id, a.periodId],
+          );
+          expect(contiguity.rows[0]).toEqual({ nextStart, gap: 1 });
+          await svc.discharge(
+            ORG_A,
+            a.admissionId,
+            {
+              reason: "moved_out_of_service_area",
+              dischargeDate: day,
+              narrative: "relocated out of the service area",
+              dischargeOrder: dischargeOrderBy(MD, day),
+            },
+            USER,
+          );
+          const { rows } = await admin.query(
+            `SELECT effective_at::text AS "start", actual_end_at::text AS "end"
+               FROM election_period WHERE id=$1`,
+            [a.periodId],
+          );
+          expect(rows[0]).toEqual({ start: day, end: day });
+          const ended = await admin.query(
+            `SELECT payload->>'endDate' AS "end" FROM outbox_event
+              WHERE event_type='m6.election.period_ended' AND payload->>'admissionId'=$1`,
+            [a.admissionId],
+          );
+          expect(ended.rows).toEqual([{ end: day }]);
+        } finally {
+          vi.useRealTimers();
+          await admin.query("UPDATE organization SET settings = '{}'::jsonb WHERE id=$1", [ORG_A]);
+        }
+      },
+    );
   });
 
   describe("R-F2F-04 — 42 CFR 418.22(a)(4), the recert face-to-face", () => {
