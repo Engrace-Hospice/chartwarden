@@ -345,9 +345,34 @@ export function registerPortalAdminRoutes(app: FastifyInstance, deps: PortalRout
     async (request) => {
       const actor = actorOf(request);
       const { id } = request.params as { id: string };
+      // The vendor stops first. Unconfirmed = 503 and the visit keeps saying it is being recorded.
+      const room = await store.telehealthRoomFacts(actor.organizationId, id);
+      if (room?.vendorRecordingId) {
+        try {
+          if (!deps.telehealth || !deps.roomCipher) throw new Error("no vendor bound");
+          const vendorRoomId = await deps.roomCipher.decrypt(
+            actor.organizationId,
+            "vendor_room_id",
+            room.vendorRoomIdCipher,
+          );
+          await deps.telehealth.stopRecording(vendorRoomId, room.vendorRecordingId);
+        } catch (error) {
+          request.log.warn(
+            { telehealthVisitId: id, error: error instanceof Error ? error.name : "unknown" },
+            "m31.halt-recording: recording stop not confirmed",
+          );
+          throw new ChartWardenError(
+            "TELEHEALTH_VENDOR_UNAVAILABLE",
+            "the telehealth vendor is unavailable: the recording could not be stopped",
+            503,
+          );
+        }
+      }
       await store.updateTelehealthLifecycle(actor.organizationId, actor.userId, id, {
         recordingEnabled: false,
         recordingRequested: false, // CHECK telehealth_visit_recording_requires_enabled
+        // Only an id this request stopped is cleared: one written since the read stays.
+        ...(room?.vendorRecordingId ? { vendorRecordingId: null } : {}),
       });
       return { ok: true };
     },

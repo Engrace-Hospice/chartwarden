@@ -252,8 +252,9 @@ jobs:
           # full replay + raised lock limit this job already provides. Had no runner.
           - { name: "M4 nested audit redaction", script: "test:audit:nested-redaction:live" }
           - { name: "M4 audit credential scrub", script: "test:audit:credential-scrub:live" }
+    # Container names are unique per run, job and matrix row, so jobs on runners that share a Docker daemon never touch each other's.
     env:
-      CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
+      PG_CONTAINER: chartwarden-ci-pg-rls-live-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Bun
@@ -289,22 +290,25 @@ jobs:
       - name: Start Postgres (production's Postgres image; raised lock limit)
         run: |
           docker build -q -t chartwarden-postgres:ci deploy/production/postgres >/dev/null
-          docker run -d --name chartwarden-ci-pg \
+          docker run -d --name "$PG_CONTAINER" \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=chartwarden_test \
-            -p 5432:5432 chartwarden-postgres:ci \
+            -p 127.0.0.1::5432 chartwarden-postgres:ci \
             -c max_locks_per_transaction=4096
+          # Docker picks the host port, so jobs on runners that share a host do not need the same one.
+          addr="$(docker port "$PG_CONTAINER" 5432/tcp)"
+          echo "CHARTWARDEN_TEST_DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_test" >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            docker exec chartwarden-ci-pg pg_isready -h 127.0.0.1 -U postgres -d chartwarden_test && exit 0
+            docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d chartwarden_test && exit 0
             sleep 1
           done
-          echo "Postgres did not become ready" >&2; docker logs chartwarden-ci-pg; exit 1
+          echo "Postgres did not become ready" >&2; docker logs "$PG_CONTAINER"; exit 1
       - name: ${{ matrix.suite.name }} — cross-tenant isolation proof (real Postgres + real RLS)
         run: bun run ${{ matrix.suite.script }}
 
       - name: Cleanup Postgres container
         if: always()
         run: |
-          docker rm -f chartwarden-ci-pg 2>/dev/null || true
+          docker rm -f "$PG_CONTAINER" 2>/dev/null || true
 
   lifecycle-live:
     # GAP-086: the per-module read/write LIFECYCLE suites had scripts in package.json and no runner
@@ -626,7 +630,7 @@ jobs:
               scripts:
                 "test:m13:emar-crons:live test:m14:read:live test:m14:write:live
                 test:m14:clinical-event-consumers:live test:m14:enrichment:live
-                test:m14:last-meeting:live",
+                test:m14:last-meeting:live test:emar-idg:eraser:live",
             }
           - {
               name: "G017 — M17 Scheduling",
@@ -2524,6 +2528,11 @@ jobs:
                 "test:m31:portal-telehealth-authz:live test:m30:phi-scope:live
                 test:m33:export-render:live test:m33:scheduled-jobs:live",
             }
+          - {
+              name: "G101 — M27/M30/M33 offboarding erasers",
+              members: ["M27/M30/M33 offboarding erasers"],
+              scripts: "test:offboarding:erasers:live",
+            }
           # ── M33 read path ──
           # F-044 / F-059: the dashboard READ path (catalog → dashboard → tile manifest → tile → metric
           # seam) and the D8 `reportable_scope` narrowing. Five of its eight assertions fail on the
@@ -2565,15 +2574,14 @@ jobs:
       valkey:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          - 6379
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
     env:
-      CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
-      CHARTWARDEN_TEST_REDIS_URL: redis://localhost:6379
+      PG_CONTAINER: chartwarden-ci-pg-lifecycle-live-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Bun
@@ -2587,15 +2595,19 @@ jobs:
       - name: Start Postgres (production's Postgres image; raised lock limit)
         run: |
           docker build -q -t chartwarden-postgres:ci deploy/production/postgres >/dev/null
-          docker run -d --name chartwarden-ci-pg-lifecycle \
+          docker run -d --name "$PG_CONTAINER" \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=chartwarden_test \
-            -p 5432:5432 chartwarden-postgres:ci \
+            -p 127.0.0.1::5432 chartwarden-postgres:ci \
             -c max_locks_per_transaction=4096
+          # Docker picks both host ports, so jobs on runners that share a host do not need the same ones.
+          addr="$(docker port "$PG_CONTAINER" 5432/tcp)"
+          echo "CHARTWARDEN_TEST_DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_test" >> "$GITHUB_ENV"
+          echo "CHARTWARDEN_TEST_REDIS_URL=redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}" >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            docker exec chartwarden-ci-pg-lifecycle pg_isready -h 127.0.0.1 -U postgres -d chartwarden_test && exit 0
+            docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d chartwarden_test && exit 0
             sleep 1
           done
-          echo "Postgres did not become ready" >&2; docker logs chartwarden-ci-pg-lifecycle; exit 1
+          echo "Postgres did not become ready" >&2; docker logs "$PG_CONTAINER"; exit 1
       # A suite that self-skips is a FAILURE here, not a pass: skipping silently is exactly the state this
       # job exists to end. `--passWithNoTests=false` is vitest's default, but the describe-level
       # `skipIf(!DB_URL)` would still exit 0 with every case skipped, so assert the variable is set first.
@@ -2616,7 +2628,7 @@ jobs:
         shell: bash
         env:
           SUITE_SCRIPTS: ${{ matrix.suite.scripts }}
-          LIFECYCLE_PG_CONTAINER: chartwarden-ci-pg-lifecycle
+          LIFECYCLE_PG_CONTAINER: ${{ env.PG_CONTAINER }}
         run: |
           test -n "$CHARTWARDEN_TEST_DATABASE_URL" || { echo "CHARTWARDEN_TEST_DATABASE_URL unset — the suites would silently skip" >&2; exit 1; }
           test -n "$CHARTWARDEN_TEST_REDIS_URL" || { echo "CHARTWARDEN_TEST_REDIS_URL unset — the four BullMQ suites would silently skip" >&2; exit 1; }
@@ -2654,7 +2666,7 @@ jobs:
       - name: Cleanup lifecycle containers
         if: always()
         run: |
-          docker rm -f chartwarden-ci-pg-lifecycle 2>/dev/null || true
+          docker rm -f "$PG_CONTAINER" 2>/dev/null || true
 
   migration-gate:
     # TASK-040E (OPS-016): scripts/db/migrate.ts is the real production migration path. This job
@@ -2665,8 +2677,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, ci]
     timeout-minutes: 60
     env:
-      CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_migration_gate
-      DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_migration_gate
+      PG_CONTAINER: chartwarden-ci-pg-migration-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Bun
@@ -2681,15 +2692,18 @@ jobs:
       - name: Start Postgres (production's Postgres image; raised lock limit)
         run: |
           docker build -q -t chartwarden-postgres:ci deploy/production/postgres >/dev/null
-          docker run -d --name chartwarden-ci-pg-migrate \
+          docker run -d --name "$PG_CONTAINER" \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=chartwarden_migration_gate \
-            -p 5432:5432 chartwarden-postgres:ci \
+            -p 127.0.0.1::5432 chartwarden-postgres:ci \
             -c max_locks_per_transaction=4096
+          addr="$(docker port "$PG_CONTAINER" 5432/tcp)"
+          echo "CHARTWARDEN_TEST_DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_migration_gate" >> "$GITHUB_ENV"
+          echo "DATABASE_ADMIN_URL=postgresql://postgres:postgres@$addr/chartwarden_migration_gate" >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            docker exec chartwarden-ci-pg-migrate pg_isready -h 127.0.0.1 -U postgres -d chartwarden_migration_gate && exit 0
+            docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d chartwarden_migration_gate && exit 0
             sleep 1
           done
-          echo "Postgres did not become ready" >&2; docker logs chartwarden-ci-pg-migrate; exit 1
+          echo "Postgres did not become ready" >&2; docker logs "$PG_CONTAINER"; exit 1
       - name: scripts/db/migrate.ts — live proof (full apply, idempotent re-run, --strict drift gate)
         run: bun run test:db:migrate:live
 
@@ -2708,7 +2722,7 @@ jobs:
 
       - name: Verify --strict --schema-only fails the pipeline on checksum drift (not just warns)
         run: |
-          docker exec chartwarden-ci-pg-migrate psql -U postgres -d chartwarden_migration_gate -c \
+          docker exec "$PG_CONTAINER" psql -U postgres -d chartwarden_migration_gate -c \
             "UPDATE _chartwarden_migration SET checksum = 'deliberately-corrupted' WHERE filename = (SELECT filename FROM _chartwarden_migration ORDER BY filename LIMIT 1);"
           if bun run db:migrate:deploy; then
             echo "expected --strict to fail on checksum drift, but it exited 0" >&2
@@ -2719,14 +2733,14 @@ jobs:
       - name: Cleanup migration Postgres
         if: always()
         run: |
-          docker rm -f chartwarden-ci-pg-migrate 2>/dev/null || true
+          docker rm -f "$PG_CONTAINER" 2>/dev/null || true
 
   auth-live:
     name: Better Auth live (Postgres) — schema reconciliation + sign-in (AUTH-T06)
     runs-on: [self-hosted, Linux, X64, ci]
     timeout-minutes: 60
     env:
-      CHARTWARDEN_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_test
+      PG_CONTAINER: chartwarden-ci-pg-auth-live-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
       BETTER_AUTH_SECRET: ci-test-secret-at-least-32-characters-long
       BETTER_AUTH_URL: http://localhost:3000
       # 32-byte base64 test key for the 2FA at-rest encryption (ADR-0034). Decodes to 32 bytes.
@@ -2751,15 +2765,17 @@ jobs:
       - name: Start Postgres (production's Postgres image; raised lock limit)
         run: |
           docker build -q -t chartwarden-postgres:ci deploy/production/postgres >/dev/null
-          docker run -d --name chartwarden-ci-pg \
+          docker run -d --name "$PG_CONTAINER" \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=chartwarden_test \
-            -p 5432:5432 chartwarden-postgres:ci \
+            -p 127.0.0.1::5432 chartwarden-postgres:ci \
             -c max_locks_per_transaction=4096
+          addr="$(docker port "$PG_CONTAINER" 5432/tcp)"
+          echo "CHARTWARDEN_TEST_DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_test" >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            docker exec chartwarden-ci-pg pg_isready -h 127.0.0.1 -U postgres -d chartwarden_test && exit 0
+            docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d chartwarden_test && exit 0
             sleep 1
           done
-          echo "Postgres did not become ready" >&2; docker logs chartwarden-ci-pg; exit 1
+          echo "Postgres did not become ready" >&2; docker logs "$PG_CONTAINER"; exit 1
       # F-025 (#59): `packages/db/__tests__/client.live.test.ts` (AUTH-T01 / ADR-0033) had no script
       # and no runner. Its own header names this lane — "the dedicated auth/live CI lane that runs
       # this end-to-end lands at AUTH-T06" — so it goes here rather than into a Postgres matrix row.
@@ -2782,7 +2798,7 @@ jobs:
       - name: Cleanup auth Postgres
         if: always()
         run: |
-          docker rm -f chartwarden-ci-pg 2>/dev/null || true
+          docker rm -f "$PG_CONTAINER" 2>/dev/null || true
 
   outbox-boot:
     # F-020 (issue #49): the backend refused to START in the documented production configuration —
@@ -2798,10 +2814,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, ci]
     timeout-minutes: 60
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_boot
-      DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_boot
-      PROVISION_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_boot
-      DATABASE_PLATFORM_URL: postgresql://chartwarden_platform_login:ci-platform-password-0123456789@localhost:5432/chartwarden_boot
+      PG_CONTAINER: chartwarden-ci-pg-outbox-boot-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
       CHARTWARDEN_PLATFORM_PASSWORD: ci-platform-password-0123456789
       BETTER_AUTH_SECRET: ci-test-secret-at-least-32-characters-long
       BETTER_AUTH_URL: http://localhost:3999
@@ -2818,15 +2831,22 @@ jobs:
       - name: Start Postgres (production's Postgres image; raised lock limit)
         run: |
           docker build -q -t chartwarden-postgres:ci deploy/production/postgres >/dev/null
-          docker run -d --name chartwarden-ci-pg-boot \
+          docker run -d --name "$PG_CONTAINER" \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=chartwarden_boot \
-            -p 5432:5432 chartwarden-postgres:ci \
+            -p 127.0.0.1::5432 chartwarden-postgres:ci \
             -c max_locks_per_transaction=4096
+          addr="$(docker port "$PG_CONTAINER" 5432/tcp)"
+          {
+            echo "DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_boot"
+            echo "DATABASE_ADMIN_URL=postgresql://postgres:postgres@$addr/chartwarden_boot"
+            echo "PROVISION_DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_boot"
+            echo "DATABASE_PLATFORM_URL=postgresql://chartwarden_platform_login:$CHARTWARDEN_PLATFORM_PASSWORD@$addr/chartwarden_boot"
+          } >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            docker exec chartwarden-ci-pg-boot pg_isready -h 127.0.0.1 -U postgres -d chartwarden_boot && exit 0
+            docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d chartwarden_boot && exit 0
             sleep 1
           done
-          echo "Postgres did not become ready" >&2; docker logs chartwarden-ci-pg-boot; exit 1
+          echo "Postgres did not become ready" >&2; docker logs "$PG_CONTAINER"; exit 1
       - name: Migrate
         run: bun run db:migrate
       # The platform login is a REAL provisioned role (carrier + BYPASSRLS), not a superuser alias —
@@ -2839,7 +2859,7 @@ jobs:
       - name: Cleanup outbox Postgres
         if: always()
         run: |
-          docker rm -f chartwarden-ci-pg-boot 2>/dev/null || true
+          docker rm -f "$PG_CONTAINER" 2>/dev/null || true
 
   # #41 — the ONLY live suite gated on CHARTWARDEN_TEST_REDIS_URL rather than CHARTWARDEN_TEST_DATABASE_URL,
   # which is a second reason it went unnoticed: it needs no Postgres at all, so it fitted none of the
@@ -2855,14 +2875,12 @@ jobs:
       valkey:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          - 6379
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
-    env:
-      CHARTWARDEN_TEST_REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v7
       - name: Install Bun
@@ -2871,6 +2889,8 @@ jobs:
           bun-version: "1.3.5"
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
+      - name: Point the suite at the assigned Valkey port
+        run: echo "CHARTWARDEN_TEST_REDIS_URL=redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}" >> "$GITHUB_ENV"
       - name: Shared fixed-window counter across two clients (real Valkey)
         run: bun run test:rate-limit-store:live
 
@@ -2987,16 +3007,15 @@ jobs:
       valkey:
         image: valkey/valkey:8-alpine
         ports:
-          - 6379:6379
+          - 6379
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 30
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_e2e
-      DATABASE_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_e2e
-      REDIS_URL: redis://localhost:6379
+      PG_CONTAINER: chartwarden-ci-pg-e2e-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
+      RUSTFS_CONTAINER: chartwarden-ci-rustfs-e2e-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
       BETTER_AUTH_SECRET: ci-test-secret-at-least-32-characters-long
       BETTER_AUTH_URL: http://localhost:3000
       TWO_FACTOR_ENCRYPTION_KEY: Y2ktMmZhLXRlc3Qta2V5LTAxMjM0NTY3ODlhYmNkZWY=
@@ -3055,9 +3074,7 @@ jobs:
       # gain, not a cost: `outbox-boot` proves the platform-credential branch STARTS, and this now runs
       # the product across it — the relay, the audited active-org enumerator and the platform crons are
       # live for the whole suite rather than a branch nothing but a boot check has taken.
-      PROVISION_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chartwarden_e2e
       CHARTWARDEN_PLATFORM_PASSWORD: ci-platform-password-0123456789
-      DATABASE_PLATFORM_URL: postgresql://chartwarden_platform_login:ci-platform-password-0123456789@localhost:5432/chartwarden_e2e
       # A throwaway 32-byte test KEK. It wraps DEKs minted by this run's seed and nothing else; a real
       # deployment's lives in its secret manager (ADR-0045).
       M34_TENANT_KEK: kek-1:Y2ktdGVuYW50LWtlay10ZXN0LTAxMjM0NTY3ODlhYmM=
@@ -3069,7 +3086,6 @@ jobs:
       M24_LAUNCH_GATEWAY_ENABLED: "true"
       # Document upload (documents.spec) needs the S3 adapter (RustFS here): without OBJECT_STORE_* the upload route answers
       # 503 DEGRADED and the SPA drops to its maintenance page. The adapter creates its own buckets.
-      OBJECT_STORE_ENDPOINT: http://localhost:9000
       OBJECT_STORE_ACCESS_KEY: chartwarden
       OBJECT_STORE_SECRET_KEY: chartwarden-object-store-ci-secret
       OBJECT_STORE_REGION: us-east-1
@@ -3095,29 +3111,40 @@ jobs:
       - name: Start Postgres (production's Postgres image; raised lock limit)
         run: |
           docker build -q -t chartwarden-postgres:ci deploy/production/postgres >/dev/null
-          docker run -d --name chartwarden-ci-pg-e2e \
+          docker run -d --name "$PG_CONTAINER" \
             -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=chartwarden_e2e \
-            -p 5432:5432 chartwarden-postgres:ci \
+            -p 127.0.0.1::5432 chartwarden-postgres:ci \
             -c max_locks_per_transaction=4096
+          # Docker picks the host ports, so jobs on runners that share a host do not need the same ones.
+          addr="$(docker port "$PG_CONTAINER" 5432/tcp)"
+          {
+            echo "DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_e2e"
+            echo "DATABASE_ADMIN_URL=postgresql://postgres:postgres@$addr/chartwarden_e2e"
+            echo "PROVISION_DATABASE_URL=postgresql://postgres:postgres@$addr/chartwarden_e2e"
+            echo "DATABASE_PLATFORM_URL=postgresql://chartwarden_platform_login:$CHARTWARDEN_PLATFORM_PASSWORD@$addr/chartwarden_e2e"
+            echo "REDIS_URL=redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}"
+          } >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            docker exec chartwarden-ci-pg-e2e pg_isready -h 127.0.0.1 -U postgres -d chartwarden_e2e && exit 0
+            docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d chartwarden_e2e && exit 0
             sleep 1
           done
-          echo "Postgres did not become ready" >&2; docker logs chartwarden-ci-pg-e2e; exit 1
+          echo "Postgres did not become ready" >&2; docker logs "$PG_CONTAINER"; exit 1
       # `docker run`, not a `services:` container, so the readiness wait below can print the store's logs.
       # RustFS replaced MinIO as the local/CI object store (the dev stack runs the same image).
       - name: Start RustFS (document storage)
         run: |
-          docker run -d --name chartwarden-ci-rustfs-e2e \
+          docker run -d --name "$RUSTFS_CONTAINER" \
             -e RUSTFS_ACCESS_KEY=chartwarden -e RUSTFS_SECRET_KEY=chartwarden-object-store-ci-secret \
             -e RUSTFS_VOLUMES=/data -e RUSTFS_CONSOLE_ENABLE=false \
             -e RUSTFS_CORS_ALLOWED_ORIGINS=http://localhost:5173 \
-            -p 9000:9000 rustfs/rustfs:1.0.4
+            -p 127.0.0.1::9000 rustfs/rustfs:1.0.4
+          addr="$(docker port "$RUSTFS_CONTAINER" 9000/tcp)"
+          echo "OBJECT_STORE_ENDPOINT=http://$addr" >> "$GITHUB_ENV"
           for i in $(seq 1 60); do
-            curl -sf http://localhost:9000/health/ready > /dev/null && exit 0
+            curl -sf "http://$addr/health/ready" > /dev/null && exit 0
             sleep 1
           done
-          echo "RustFS did not become ready" >&2; docker logs chartwarden-ci-rustfs-e2e; exit 1
+          echo "RustFS did not become ready" >&2; docker logs "$RUSTFS_CONTAINER"; exit 1
       # No `--with-deps`: it shells out to `sudo apt-get`, and the self-hosted runner user has no
       # passwordless sudo, so the job used to die here in ~20s ("sudo: a password is required") before a
       # single spec ran. The browser download itself needs no root.
@@ -3218,5 +3245,5 @@ jobs:
       - name: Cleanup E2E containers
         if: always()
         run: |
-          docker rm -f chartwarden-ci-pg-e2e 2>/dev/null || true
-          docker rm -fv chartwarden-ci-rustfs-e2e 2>/dev/null || true
+          docker rm -f "$PG_CONTAINER" 2>/dev/null || true
+          docker rm -fv "$RUSTFS_CONTAINER" 2>/dev/null || true

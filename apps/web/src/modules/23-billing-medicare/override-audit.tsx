@@ -26,6 +26,7 @@ import type { JSX } from "react";
 // mono identifiers, tabular-nums, CSS-var tokens only; tones resolve through billing-status.ts (§6.6).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { statusLabel, validationSeverityTone } from "./billing-status";
+import { type OverrideRow, toCsv } from "./override-audit-csv";
 
 interface ClaimSummary {
   claimId: string;
@@ -63,50 +64,11 @@ interface ValidationRunDetailView extends ValidationRunView {
   results: ValidationResultView[];
 }
 
-// One flattened audit row — a single applied override, keyed back to its claim. No PHI.
-interface OverrideRow {
-  claimId: string;
-  claimControlNumber: string;
-  ruleKey: string;
-  severity: string;
-  overrideRoleApplied: string;
-  overrideMembershipId: string;
-  reason: string;
-  appliedAt: string;
-}
-
 // The claims list query is marked `never` in openapi (route query schema isn't emitted); build + cast it.
 function claimsInit(cursor: string | null): unknown {
   const query: Record<string, string | number> = { limit: 50 };
   if (cursor) query.cursor = cursor;
   return { params: { query } };
-}
-
-function toCsv(rows: OverrideRow[]): string {
-  const head = [
-    "Claim control #",
-    "Rule key",
-    "Severity",
-    "Override role",
-    "Actor membership",
-    "Reason",
-    "Applied at",
-  ];
-  const esc = (v: string): string => `"${v.replace(/"/g, '""')}"`;
-  const lines = rows.map((r) =>
-    [
-      r.claimControlNumber,
-      r.ruleKey,
-      r.severity,
-      r.overrideRoleApplied,
-      r.overrideMembershipId,
-      r.reason,
-      r.appliedAt,
-    ]
-      .map((c) => esc(String(c)))
-      .join(","),
-  );
-  return [head.map(esc).join(","), ...lines].join("\r\n");
 }
 
 export function OverrideAudit(): JSX.Element {

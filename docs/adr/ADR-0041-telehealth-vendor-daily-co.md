@@ -1,8 +1,9 @@
 # ADR-0041 — Telehealth video vendor: Daily.co default behind the `TelehealthProvider` port
 
-- **Status:** **Accepted** — ratifies the as-built state (2026-08-14). Closes architecture §21
-  open-decision register item **ADR-003** (telehealth video vendor), which M31 shipped against
-  while the register still read "open".
+- **Status:** **Accepted**, superseded in part (decision 1, default vendor) by the self-hosted media
+  service decision of 2026-12-23; decisions 2 and 3 stand. It ratified the as-built state
+  (2026-08-14) and closed architecture §21 open-decision register item **ADR-003** (telehealth video
+  vendor).
 - **Date:** 2026-08-14
 - **Phase:** post-build decision record (M31 Portal/Telehealth is merged).
 - **Related:** M31 spec D1 (the shipped decision this ADR ratifies);
@@ -38,3 +39,12 @@ and interface-conformant scaffolds for the alternatives (`src/scaffold-adapters.
   instead of "pending ADR-003".
 - Swapping or adding a vendor is an adapter behind the existing port plus a BAA — not a new
   architecture decision, unless the port shape itself must change.
+
+## Amendment 2026-12-23
+
+The target media service is self-hosted LiveKit inside the ChartWarden boundary. LiveKit Cloud (any
+cloud-hosted LiveKit endpoint) is not authorized for production or for any patient information.
+Daily.co remains behind the same port. Neither may create rooms or tokens without the vendor
+authorization gate: a recorded agreement in force for every party that carries the media, an explicit
+deployment switch, an authorized endpoint and the platform-global switch. No self-hosted adapter is
+built or enabled by this amendment.

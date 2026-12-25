@@ -135,6 +135,7 @@ import {
   createDrizzleFeatureFlagAdmin,
   createDrizzleFeatureFlagReader,
   createDrizzleFeatureFlagScopeLoader,
+  readPlatformGlobalFlag,
 } from "./bootstrap/feature-flag-store";
 // F-166 (#248) — M13's `m12.medication_order.active` materializer needs the order's location timezone.
 import { buildFoundationSiteReader } from "./bootstrap/foundation-site-reader";
@@ -1743,6 +1744,7 @@ import {
 } from "./modules/30-quality/index";
 import {
   M31_OUTBOX_EVENTS,
+  TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
   bindM31EventEmitter,
   buildDailyTelehealthAdapter,
   buildDrizzlePortalStore,
@@ -1770,9 +1772,11 @@ import {
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
+  registerM31VendorSwitchOffWorker,
   scheduleM31LateJoinWatchdogJob,
   scheduleM31PostDischargeGraceJob,
   scheduleM31SignatureReminderJob,
+  scheduleM31VendorSwitchOffJob,
   wireM31Tenancy,
 } from "./modules/31-portal/jobs/index";
 import { buildM31EncounterSignedTelehealthConsumer } from "./modules/31-portal/outbox-consumers/m8-encounter-signed-telehealth";
@@ -3567,12 +3571,13 @@ export function wireModuleErasers(
       : {},
   );
   registerEmarErasers(eraseDb ? { store: createDrizzleEmarEraseStore(eraseDb) } : {}); // M13 — `emar_record`
-  // M15-T06 — `discipline_plan_record` (per-PATIENT destruction-cert callback; scrubs the version
-  // `state_snapshot` + assessment `data` jsonb FIRST, deletes the discipline subtree, tombstones the plan
-  // roots for FK integrity; the workforce-scoped volunteer gate/ledger/hour rows survive, §8.5). The
-  // Drizzle store binds when a DB client is present; without one the slice's in-memory store stands.
+  // M15-T06 — `discipline_plan_record` (per-PATIENT destruction-cert callback; in one transaction scrubs the
+  // version `state_snapshot` + assessment `data` jsonb, deletes the discipline subtree and tombstones the plan
+  // roots for FK integrity; the workforce-scoped volunteer gate/ledger/hour rows survive, §8.5). Bound over
+  // `eraseDb` (migration 1632 grants the destruction role what it runs); without a DB client the slice's
+  // in-memory store stands.
   registerDisciplinePlanErasers(
-    deps.db ? { store: createDrizzleDisciplinePlanEraseStore(deps.db) } : {},
+    eraseDb ? { store: createDrizzleDisciplinePlanEraseStore(eraseDb) } : {},
   );
   // M16-T06 — `bereavement_record` (per-DECEDENT destruction-cert callback; shreds the contact channel
   // ciphers + the contact-log notes + the risk `risk_factors_jsonb` FIRST, deletes the survivor subtree,
@@ -5185,6 +5190,19 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m32Events = createM32EventEmitter(bindCallerModule(txOutboxPublisher, "m32"));
   let m31Warn: (message: string, context: Record<string, string>) => void = (message, context) =>
     console.warn(message, context);
+  // The platform-global video switch: that row only, never a tenant's. The nil org id is just the RLS
+  // context the read needs. Shared by the per-call gate and the sweep that ends open visits.
+  const telehealthPlatformSwitchEnabled = async (): Promise<boolean> =>
+    dbHandle
+      ? (
+          await readPlatformGlobalFlag(
+            dbHandle.db,
+            "00000000-0000-0000-0000-000000000000",
+            TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+          )
+        ).enabled
+      : false;
+  let telehealthAdapter: ReturnType<typeof buildDailyTelehealthAdapter>;
   const m31Events = dbHandle
     ? createM31EventEmitter({
         db: dbHandle.db,
@@ -9907,9 +9925,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           // M31 (Patient/Family Portal & Telehealth) — mount the forty-seven §4.1 routes over the Drizzle
           // store (the three owned tables) + the injected video adapter. GAP-051: the Daily.co adapter
-          // is bound from TELEHEALTH_DAILY_* config (see telehealth/vendor-adapter.ts); with any of the three secrets
-          // missing it stays UNBOUND (a fail-closed NOOP: join/record 503, webhooks 401) rather than reaching a
-          // vendor with a half-configured key. Every lay READ route composes the upstream portal-summary seams and fails
+          // is bound from TELEHEALTH_DAILY_* config and only when the vendor use is authorized (see
+          // telehealth/vendor-adapter.ts); otherwise it stays UNBOUND (a fail-closed NOOP: join/record 503, webhooks
+          // 401). Each call that opens media re-checks. Every lay READ route composes the upstream portal-summary seams and fails
           // CLOSED; the owned-table reads/writes (accounts, grants, telehealth lifecycle) are live over RLS.
           // The reason cipher seals the operator's suspend/reinstate reason (#117); it composes over the
           // SAME M34 key ring M39's consent notes use, which is live on a DB boot (`registerLiveM34Seams`);
@@ -9965,6 +9983,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             },
             nowIso: () => new Date().toISOString(),
           });
+          telehealthAdapter = buildDailyTelehealthAdapter(process.env, {
+            platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+            log: (fields, message) => app.log.warn(fields, message),
+          });
           mountM31Routes(app, {
             signing: {
               store: buildPortalSignatureStore(dbHandle.db, m31Events ?? undefined),
@@ -10013,7 +10035,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 ),
               },
             },
-            telehealth: buildDailyTelehealthAdapter(process.env),
+            telehealth: telehealthAdapter,
             provisioning: portalProvisioning,
             bereavementOptOut: {
               async optOut({ organizationId, userId, portalAccountId }) {
@@ -13214,6 +13236,39 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       app.addHook("onClose", async () => {
         await m31LateJoinWatchdogWorker.close();
       });
+      // While the platform video switch is off, end open video visits and recordings at the vendor.
+      const m31VendorSwitchOffWorker = registerM31VendorSwitchOffWorker({
+        connection: queueConnection,
+        db: dbHandle.db,
+        events: m31Events,
+        // Every status: a suspended or closed agency's room has to be closed too.
+        activeOrgs: buildActiveOrgEnumerator({
+          platformDb: platformDbHandle?.db,
+          auditBypass: m34PlatformBypassAuditor,
+          jobId: M31_PLATFORM_JOB_ID,
+          reason: "M31 video switch-off sweep fan-out (organization enumeration)",
+          statuses: ["created", "active", "suspended", "closed"],
+        }),
+        platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+        vendor: telehealthAdapter,
+        roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+          scheme: m31PortalSealScheme,
+        }),
+        warn: (message, context) => app.log.warn(context, message),
+      });
+      // A pass that fails outright leaves visits open: it has to page, not just retry.
+      attachDlqAlertsToAll([m31VendorSwitchOffWorker], "m31");
+      app.addHook("onClose", async () => {
+        await m31VendorSwitchOffWorker.close();
+      });
+      try {
+        const m31VendorSwitchOffQueue = await scheduleM31VendorSwitchOffJob(queueConnection);
+        app.addHook("onClose", async () => {
+          await m31VendorSwitchOffQueue.close();
+        });
+      } catch (err) {
+        app.log.error(err, "M31 video switch-off cron schedule registration failed");
+      }
       // ADR-0107 D7 - the daily reminder for signature requests still waiting; stamps the cadence and emits the event a push consumer follows.
       const m31SignatureReminderWorker = registerM31SignatureReminderWorker({
         connection: queueConnection,
