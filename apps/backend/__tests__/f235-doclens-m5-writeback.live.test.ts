@@ -308,7 +308,8 @@ describe.skipIf(!DB_URL)("F-235 — DocLens → M5 demographics writeback — LI
     expect(commits).toHaveLength(1);
     const wire = JSON.stringify(commits[0]?.payload);
     expect(wire).not.toContain("Morphine");
-    expect(wire).not.toContain("0177");
+    expect(wire).not.toContain("503-555-0177");
+    expect(wire).not.toContain("5035550177");
     expect(wire).not.toContain("Byron");
     expect(commits[0]?.payload).toMatchObject({
       extractionCommitId: review.id,

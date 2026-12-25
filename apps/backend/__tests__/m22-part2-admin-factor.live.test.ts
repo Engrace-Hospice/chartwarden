@@ -530,7 +530,7 @@ describe.skipIf(!DB_URL)(
       for (const res of [await workspaceOf(cookie), await imageOf(cookie)]) {
         expect(res.statusCode).toBe(403);
         expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
-        expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938/);
+        expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938-04-12|04\/12\/1938/);
       }
       // Sampled per session: the first refusal is the row; the second route in the same window adds none.
       const refusals = await settledAuditRows("m2.auth.mfa_enrolment_refused", u.userId, 1);
@@ -561,7 +561,7 @@ describe.skipIf(!DB_URL)(
       for (const res of [await workspaceOf(cookie), await imageOf(cookie)]) {
         expect(res.statusCode).toBe(403);
         expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
-        expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938/);
+        expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938-04-12|04\/12\/1938/);
       }
       await noAuditRows("intake_review_workspace.viewed", u.userId);
       await noAuditRows("intake_page_image.viewed", u.userId);
@@ -622,7 +622,7 @@ describe.skipIf(!DB_URL)(
         );
         for (const res of [await workspaceOf(cookie), await imageOf(cookie)]) {
           expect(res.statusCode).toBe(500);
-          expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938/);
+          expect(res.body).not.toMatch(/Methadone|Doclens|Penicillin|1938-04-12|04\/12\/1938/);
           expect(res.headers["content-type"]).not.toBe("image/png");
         }
         await noAuditRows("intake_review_workspace.viewed", u.userId);

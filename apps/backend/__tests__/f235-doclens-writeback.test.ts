@@ -200,7 +200,7 @@ describe("F-235 — extraction_candidate value cipher", () => {
 
   it("round-trips, survives a key rotation, and refuses another tenant's ciphertext", async () => {
     const env = await cipher.encrypt("org-a", "503-555-0100");
-    expect(env).not.toContain("503");
+    expect(env).not.toContain("503-555-0100");
     active = "k2";
     expect(await cipher.decrypt("org-a", env)).toBe("503-555-0100");
     await expect(cipher.decrypt("org-b", env)).rejects.toThrow();

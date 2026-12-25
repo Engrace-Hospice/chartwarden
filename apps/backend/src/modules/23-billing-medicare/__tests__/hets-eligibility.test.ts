@@ -100,7 +100,9 @@ describe("buildHetsEligibilityPort", () => {
     expect(result.correlationId).toMatch(/^[0-9a-f]{30}$/);
     expect(result.staleAt.getTime() - NOW.getTime()).toBe(ELIGIBILITY_FRESHNESS_DAYS * 86_400_000);
     expect(JSON.stringify(result)).not.toContain(MBI);
-    expect(JSON.stringify(result)).not.toContain("1940");
+    // The random hex correlationId is left out: it can hold "1940" by chance.
+    const { correlationId: _random, ...fixed } = result;
+    expect(JSON.stringify(fixed)).not.toContain("1940");
   });
 
   it("flags an open election at another hospice", async () => {

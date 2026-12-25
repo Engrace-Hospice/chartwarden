@@ -49,7 +49,7 @@ describe("createBereavementCipher", () => {
     const cipher = createBereavementCipher(keyProvider());
     const blob = await cipher.encrypt(ORG, "bereaved_contact.phone", "+1 555 010 0199");
     expect(blob.startsWith("v1.7.")).toBe(true);
-    expect(blob).not.toContain("555");
+    expect(blob).not.toContain("+1 555 010 0199");
     expect(await cipher.decrypt(ORG, "bereaved_contact.phone", blob)).toBe("+1 555 010 0199");
   });
 
