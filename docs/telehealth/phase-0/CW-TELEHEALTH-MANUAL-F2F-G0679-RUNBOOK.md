@@ -2,7 +2,7 @@
 
 > **In person only for now.** No video platform is approved. Every recertification face-to-face is in person; the telehealth steps apply only after a platform is approved and the runbook is revised and signed again. Chosen platform: self-hosted LiveKit, not yet active.
 
-**Status:** DRAFT for approval by the clinical director and the billing lead. Not in force until both sign section 9.
+**Status:** Draft revision; in force only when signed (section 9)
 **Applies to:** recertification face-to-face encounters conducted by video with service dates from January 1, 2027 through December 31, 2027.
 **Why this exists:** from January 1, 2027 every telehealth recertification face-to-face must be reported on the hospice claim with HCPCS G0679. ChartWarden's automated path is not approved for production. Until it is, this manual process is the control.
 **Prepared:** 2026-12-23. Items in [brackets] must be filled in by the owner before approval. Each **open decision** must be answered before approval.
@@ -171,7 +171,7 @@ Add the G0679 line manually from the log, following the rule above and the MAC's
 | E5 | Encounter outside the 30-day window, performer not eligible, or any check in section 2 failed after the fact | Compliance reviews before certification and before billing |
 | E6 | Claim returned by the MAC for the G0679 line | Do not resubmit with changed values on a guess. Record the return reason; billing lead contacts the MAC |
 | E7 | Claim already submitted and a G0679 line was missing or wrong | Correct through the MAC's adjustment process; record both claim identifiers in the log |
-| E8 | ChartWarden is rolled back to an earlier release, or a video vendor or media service is switched off | Use the approved external platform or an in-person encounter. After a rollback, do not complete telehealth face-to-face records in ChartWarden until engineering confirms; log the encounter here. Hold every claim needing a G0679 line. Review each record entered during the affected period before billing |
+| E8 | ChartWarden is rolled back to an earlier release, or a video vendor or media service is switched off | Do not complete telehealth face-to-face records; use an in-person encounter. After a rollback, do not complete telehealth face-to-face records in ChartWarden until engineering confirms. Hold every claim needing a G0679 line. Review each record entered during the affected period before billing |
 
 ---
 
