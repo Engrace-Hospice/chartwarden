@@ -163,6 +163,15 @@ export const M23_OUTBOX_SUBSCRIPTIONS: Readonly<Record<string, M23TopicSubscript
         },
       ],
     },
+    "m6.f2f.entered_in_error": {
+      status: "live",
+      effects: [
+        {
+          kind: "revalidate",
+          note: "An F2F was entered in error in M6 — re-validate open claims so `f2f_correction_hold` holds them. Nothing is voided or resubmitted.",
+        },
+      ],
+    },
     "m6.loc.changed": {
       status: "live",
       effects: [

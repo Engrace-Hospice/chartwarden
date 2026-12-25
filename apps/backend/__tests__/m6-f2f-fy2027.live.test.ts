@@ -18,12 +18,25 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  createInMemoryEffectivePermissionStore,
+  registerAbacRegistry,
+  registerEffectivePermissionResolver,
+  resetAuthorizationContract,
+  resetRbacEngine,
+} from "@chartwarden/auth";
 import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { buildServer } from "../src/bootstrap/index";
+import { registerAdmissionAbacPredicates } from "../src/modules/06-admission/abac-predicates";
+import {
+  createDbAdmissionAbacResolver,
+  createDbAdmissionRouteService,
+} from "../src/modules/06-admission/admission-route-service-db";
 import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
 import { orgToday } from "../src/modules/06-admission/readmission-service-db";
+import { registerAdmissionRoutes } from "../src/modules/06-admission/routes/admission-routes";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { claimAssemblyRangeContextForOrg } from "../src/modules/06-admission/seams/drizzle-store";
 import {
@@ -479,6 +492,357 @@ describe.skipIf(!DB_URL)(
         await expect(
           svc.attestF2f(ORG_A, c.f2fId, c.version, USER, F2F_ATTESTATION_NARRATIVE, note),
         ).rejects.toMatchObject({ code: "F2F_ATTESTATION_SOURCE_REQUIRED" });
+      });
+    });
+
+    describe("correction — a face-to-face entered in error", () => {
+      const REASON = "Recorded against the wrong patient; the visit did not happen.";
+
+      async function completed() {
+        const p = await pending3();
+        await setStart(p.periodId, dayOffset(10));
+        const f = await schedule(p.periodId);
+        const done = await completeTelehealth(f);
+        return { ...p, f2fId: f.id, version: done.version };
+      }
+      async function attested() {
+        const c = await completed();
+        const signed = await svc.attestF2f(
+          ORG_A,
+          c.f2fId,
+          c.version,
+          USER,
+          F2F_ATTESTATION_NARRATIVE,
+        );
+        return { ...c, version: signed.version };
+      }
+      const request = (id: string, createReplacement = true, org: string = ORG_A) =>
+        svc.requestF2fCorrection(org, id, { reason: REASON, createReplacement }, USER);
+      const approve = (id: string, version: number, actor: string = MD, org: string = ORG_A) =>
+        svc.approveF2fCorrection(org, id, version, actor);
+      const snapshot = async (id: string) =>
+        (
+          await admin.query(
+            `SELECT to_jsonb(f) - 'status' - 'version' - 'updated_at' - 'document_id' AS j
+               FROM face_to_face_encounter f WHERE id=$1`,
+            [id],
+          )
+        ).rows[0].j;
+      const rowsFor = async (periodId: string) =>
+        (
+          await admin.query(
+            `SELECT id, status::text FROM face_to_face_encounter
+              WHERE election_period_id=$1 ORDER BY created_at, id`,
+            [periodId],
+          )
+        ).rows as { id: string; status: string }[];
+      const projected = async (patientId: string) =>
+        (
+          await claimAssemblyRangeContextForOrg(handle.db, ORG_A, patientId, {
+            from: dayOffset(-5),
+            to: dayOffset(0),
+          })
+        )?.faceToFace.find((x) => x.electionPeriodSequence === 3);
+
+      it("keeps the original unchanged, links the replacement, audits it and counts only the replacement", async () => {
+        const c = await attested();
+        const before = await snapshot(c.f2fId);
+        await request(c.f2fId);
+        // A request alone changes nothing.
+        expect((await f2fRow(c.f2fId)).status).toBe("attested");
+
+        const r = await approve(c.f2fId, c.version);
+        expect(r.state).toBe("entered_in_error");
+        const replacementId = r.replacementId as string;
+        expect(await snapshot(c.f2fId)).toEqual(before);
+        expect(await rowsFor(c.periodId)).toEqual([
+          { id: c.f2fId, status: "entered_in_error" },
+          { id: replacementId, status: "scheduled" },
+        ]);
+
+        // Both stay readable, with who, why and when.
+        expect(await svc.getF2f(ORG_A, c.f2fId)).toMatchObject({
+          state: "entered_in_error",
+          correction: {
+            reason: REASON,
+            requestedByUserId: USER,
+            approvedByUserId: MD,
+            replacementFaceToFaceId: replacementId,
+          },
+        });
+        expect(await svc.getF2f(ORG_A, replacementId)).toMatchObject({
+          state: "scheduled",
+          correctsFaceToFaceId: c.f2fId,
+        });
+        const audit = await admin.query(
+          `SELECT event_type, actor_user_id FROM audit_event
+            WHERE event_type LIKE 'f2f.correction_%' AND organization_id=$1
+              AND resource_id IN (SELECT id FROM face_to_face_correction
+                                   WHERE face_to_face_encounter_id=$2)
+            ORDER BY event_type`,
+          [ORG_A, c.f2fId],
+        );
+        expect(audit.rows).toEqual([
+          { event_type: "f2f.correction_insert", actor_user_id: USER },
+          { event_type: "f2f.correction_update", actor_user_id: MD },
+        ]);
+
+        // Held until the replacement is attested, then only the replacement counts.
+        expect(await projected(c.patientId)).toMatchObject({
+          attested: false,
+          correctionHold: true,
+        });
+        const replacement = await svc.getF2f(ORG_A, replacementId);
+        const done = await completeTelehealth({
+          id: replacementId,
+          version: replacement?.version as number,
+        });
+        await svc.attestF2f(ORG_A, replacementId, done.version, USER, F2F_ATTESTATION_NARRATIVE);
+        expect(await projected(c.patientId)).toMatchObject({ attested: true });
+        expect((await projected(c.patientId))?.correctionHold).toBeUndefined();
+      });
+
+      it("holds the claim when the record is not replaced", async () => {
+        const c = await attested();
+        await request(c.f2fId, false);
+        expect((await approve(c.f2fId, c.version)).replacementId).toBeNull();
+        expect(await projected(c.patientId)).toEqual({
+          electionPeriodSequence: 3,
+          attested: false,
+          encounterDate: null,
+          modality: null,
+          correctionHold: true,
+          correctedTelehealthDates: [dayOffset(-1)],
+        });
+        // The patient screen shows the period with no face-to-face, so a new one can be scheduled.
+        const screen = await svc.getPatientElectionCertification(ORG_A, c.patientId);
+        expect(screen.periods.find((x) => x.sequenceNumber === 3)?.faceToFace).toBeNull();
+      });
+
+      it("does not hold a period that needs no face-to-face, only remembers the corrected date", async () => {
+        const p = await pending3();
+        await setStart(p.p2Id, dayOffset(10));
+        const f = await schedule(p.p2Id);
+        const done = await completeTelehealth(f);
+        await request(f.id, false);
+        await approve(f.id, done.version);
+        const range = await claimAssemblyRangeContextForOrg(handle.db, ORG_A, p.patientId, {
+          from: dayOffset(-5),
+          to: dayOffset(0),
+        });
+        const second = range?.faceToFace.find((x) => x.electionPeriodSequence === 2);
+        expect(second?.correctedTelehealthDates).toEqual([dayOffset(-1)]);
+        expect(second?.correctionHold).toBeUndefined();
+      });
+
+      it("the database refuses a correction inserted already approved", async () => {
+        const c = await attested();
+        await expect(
+          admin.query(
+            `INSERT INTO face_to_face_correction
+               (organization_id, provider_entity_id, location_id, face_to_face_encounter_id, reason,
+                create_replacement, requested_by_user_id, approved_by_user_id, approved_at)
+             SELECT organization_id, provider_entity_id, location_id, id, $2, false, $3, $4, now()
+               FROM face_to_face_encounter WHERE id=$1`,
+            [c.f2fId, REASON, USER, MD],
+          ),
+        ).rejects.toThrow(/must start as a request/);
+      });
+
+      it("refuses a second request, a second approval and the requester approving their own", async () => {
+        const c = await attested();
+        await expect(approve(c.f2fId, c.version)).rejects.toMatchObject({
+          code: "F2F_CORRECTION_NOT_REQUESTED",
+          statusCode: 422,
+        });
+        await request(c.f2fId);
+        await expect(request(c.f2fId)).rejects.toMatchObject({
+          code: "F2F_CORRECTION_EXISTS",
+          statusCode: 409,
+        });
+        await expect(approve(c.f2fId, c.version, USER)).rejects.toMatchObject({
+          code: "F2F_CORRECTION_SECOND_PERSON",
+          statusCode: 422,
+        });
+        await approve(c.f2fId, c.version);
+        await expect(approve(c.f2fId, c.version + 1)).rejects.toMatchObject({
+          code: "ILLEGAL_TRANSITION",
+        });
+        await expect(request(c.f2fId)).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+      });
+
+      it("refuses the clinician who performed the encounter as approver", async () => {
+        const c = await attested(); // performed by USER
+        await svc.requestF2fCorrection(
+          ORG_A,
+          c.f2fId,
+          { reason: REASON, createReplacement: true },
+          ATTENDING,
+        );
+        await expect(approve(c.f2fId, c.version, USER)).rejects.toMatchObject({
+          code: "F2F_CORRECTION_SECOND_PERSON",
+          statusCode: 422,
+        });
+        await expect(
+          admin.query(
+            `UPDATE face_to_face_correction SET approved_by_user_id=$2, approved_at=now()
+              WHERE face_to_face_encounter_id=$1`,
+            [c.f2fId, USER],
+          ),
+        ).rejects.toThrow(/performed the encounter/);
+        expect((await f2fRow(c.f2fId)).status).toBe("attested");
+        expect(await rowsFor(c.periodId)).toHaveLength(1);
+      });
+
+      it("lets the privacy officer read the record over HTTP, audited, and only in their tenant", async () => {
+        const c = await attested();
+        // The grant an existing tenant gets: migration 1634 applied over its privacy officer role.
+        const role = (
+          await admin.query(
+            `INSERT INTO role (organization_id, key, name, category)
+             VALUES ($1, 'hipaa_privacy_officer', 'Privacy Officer', 'compliance_quality')
+             RETURNING id`,
+            [ORG_A],
+          )
+        ).rows[0];
+        await admin.query(
+          readFileSync(join(MIGRATIONS_DIR, "1634_m6_f2f_correction_permissions.sql"), "utf8"),
+        );
+        const granted = (
+          await admin.query(
+            "SELECT permission_key FROM role_permission WHERE role_id=$1 ORDER BY 1",
+            [role.id],
+          )
+        ).rows.map((r) => r.permission_key as string);
+        expect(granted).toEqual(["f2f.correct", "f2f.read"]);
+
+        resetAuthorizationContract();
+        resetRbacEngine();
+        registerEffectivePermissionResolver(
+          createInMemoryEffectivePermissionStore(
+            [ORG_A, ORG_B].map((orgId) => ({
+              orgId,
+              userId: ATTENDING,
+              grants: [
+                {
+                  roleKey: "hipaa_privacy_officer",
+                  enabled: true,
+                  expiresAt: null,
+                  permissionKeys: granted,
+                },
+              ],
+            })),
+          ).store,
+        );
+        registerAbacRegistry();
+        registerAdmissionAbacPredicates({ resolver: createDbAdmissionAbacResolver(handle.db) });
+        const app = buildServer({
+          db: handle.db,
+          security: { rateLimitEnabled: false },
+          authenticate: (request) => {
+            request.context.userId = ATTENDING;
+            request.context.organizationId = String(request.headers["x-test-org"]);
+            request.context.roles = ["hipaa_privacy_officer"];
+          },
+        });
+        registerAdmissionRoutes(app, { service: svc });
+        const read = (org: string) =>
+          app.inject({
+            method: "GET",
+            url: `/api/v1/face-to-face/${c.f2fId}`,
+            headers: { "x-test-org": org },
+          });
+        const events = async () =>
+          (
+            await admin.query(
+              `SELECT organization_id, actor_user_id FROM audit_event
+                WHERE resource_kind='face_to_face' AND resource_id=$1 AND event_type LIKE '%view%'`,
+              [c.f2fId],
+            )
+          ).rows;
+        try {
+          expect((await read(ORG_B)).statusCode).toBe(404);
+          expect(await events()).toEqual([]);
+          const ok = await read(ORG_A);
+          expect(ok.statusCode).toBe(200);
+          expect(ok.json().state).toBe("attested");
+          expect(await events()).toEqual([{ organization_id: ORG_A, actor_user_id: ATTENDING }]);
+        } finally {
+          await app.close();
+          resetAuthorizationContract();
+          resetRbacEngine();
+        }
+      });
+
+      it("refuses a scheduled record", async () => {
+        const p = await pending3();
+        await setStart(p.periodId, dayOffset(10));
+        const f = await schedule(p.periodId);
+        await expect(request(f.id)).rejects.toMatchObject({
+          code: "ILLEGAL_TRANSITION",
+          statusCode: 409,
+        });
+      });
+
+      it("another tenant finds nothing and writes nothing", async () => {
+        const c = await attested();
+        await expect(request(c.f2fId, true, ORG_B)).rejects.toMatchObject({ statusCode: 404 });
+        await request(c.f2fId);
+        await expect(approve(c.f2fId, c.version, MD, ORG_B)).rejects.toMatchObject({
+          statusCode: 404,
+        });
+        expect(await svc.getF2f(ORG_B, c.f2fId)).toBeNull();
+        expect((await f2fRow(c.f2fId)).status).toBe("attested");
+        expect(await rowsFor(c.periodId)).toHaveLength(1);
+      });
+
+      it("two approvals at once leave one replacement", async () => {
+        const c = await attested();
+        await request(c.f2fId);
+        const results = await Promise.allSettled([
+          approve(c.f2fId, c.version, MD),
+          approve(c.f2fId, c.version, ATTENDING),
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+        expect(await rowsFor(c.periodId)).toHaveLength(2);
+      });
+
+      it("an approval racing an attestation leaves one consistent record", async () => {
+        const c = await completed();
+        await request(c.f2fId);
+        const [approval] = await Promise.allSettled([
+          approve(c.f2fId, c.version),
+          svc.attestF2f(ORG_A, c.f2fId, c.version, USER, F2F_ATTESTATION_NARRATIVE),
+        ]);
+        // Whichever wins the version check, the loser writes nothing.
+        const rows = await rowsFor(c.periodId);
+        expect(rows).toHaveLength(approval.status === "fulfilled" ? 2 : 1);
+        expect(rows.find((r) => r.id === c.f2fId)?.status).toBe(
+          approval.status === "fulfilled" ? "entered_in_error" : "attested",
+        );
+      });
+
+      it("the database refuses an unapproved mark, a rewritten request and an edit after the mark", async () => {
+        const c = await attested();
+        const mark = () =>
+          admin.query("UPDATE face_to_face_encounter SET status='entered_in_error' WHERE id=$1", [
+            c.f2fId,
+          ]);
+        await expect(mark()).rejects.toThrow(/needs an approved correction/);
+        await request(c.f2fId);
+        await expect(mark()).rejects.toThrow(/needs an approved correction/);
+        await expect(
+          admin.query(
+            "UPDATE face_to_face_correction SET reason=$2 WHERE face_to_face_encounter_id=$1",
+            [c.f2fId, "A different reason written after the fact."],
+          ),
+        ).rejects.toThrow(/append-only/);
+        await approve(c.f2fId, c.version);
+        await expect(
+          admin.query("UPDATE face_to_face_encounter SET encounter_date=NULL WHERE id=$1", [
+            c.f2fId,
+          ]),
+        ).rejects.toThrow(/cannot be changed/);
       });
     });
 

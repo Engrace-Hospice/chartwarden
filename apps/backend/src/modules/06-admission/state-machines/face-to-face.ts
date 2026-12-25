@@ -27,7 +27,7 @@ export interface F2fSignedNoteAttestation {
 }
 
 /** The §2.3.4 F2F states. */
-export type FaceToFaceState = "scheduled" | "completed" | "attested";
+export type FaceToFaceState = "scheduled" | "completed" | "attested" | "entered_in_error";
 
 /** The §2.3.4 F2F events. */
 export type FaceToFaceEvent =
@@ -70,6 +70,8 @@ export const FACE_TO_FACE_GRAPH: Readonly<
   scheduled: ["recordCompletion", "requestWindowOverride"],
   completed: ["requestWindowOverride", "attest"],
   attested: [],
+  // Terminal. Reached only through the two-person correction, never through this machine.
+  entered_in_error: [],
 };
 
 /** Apply an F2F event (§2.3.4). */

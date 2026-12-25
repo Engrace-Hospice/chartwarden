@@ -172174,6 +172174,110 @@
         }
       }
     },
+    "/api/v1/face-to-face/{id}/correction": {
+      "post": {
+        "operationId": "postApiV1FacetofaceByIdCorrection",
+        "tags": [
+          "06-admission"
+        ],
+        "summary": "Ask for a face-to-face to be marked entered in error (privacy officer)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "createReplacement"
+                ],
+                "properties": {
+                  "reason": {
+                    "minLength": 20,
+                    "maxLength": 1000,
+                    "pattern": "^\\s*\\S[\\s\\S]{18,}\\S\\s*$",
+                    "type": "string"
+                  },
+                  "createReplacement": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-to-face/{id}/correction/approve": {
+      "post": {
+        "operationId": "postApiV1FacetofaceByIdCorrectionApprove",
+        "tags": [
+          "06-admission"
+        ],
+        "summary": "Second-person approval of a face-to-face correction (doctor, not an administrator)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ifVersion"
+                ],
+                "properties": {
+                  "ifVersion": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/face-to-face/{id}/override-window": {
       "post": {
         "operationId": "postApiV1FacetofaceByIdOverridewindow",

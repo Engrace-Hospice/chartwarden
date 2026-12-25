@@ -276,6 +276,8 @@ import {
   ElectionVoidSchema,
   F2fAttestSchema,
   F2fCompleteSchema,
+  F2fCorrectionApproveSchema,
+  F2fCorrectionSchema,
   F2fDetailResponseSchema,
   F2fOverrideWindowSchema,
   F2fScheduleSchema,
@@ -5527,6 +5529,14 @@ Object.assign(ROUTE_ENRICHMENTS, {
   "POST /api/v1/face-to-face/:id/override-window": {
     summary: "Override the F2F timing window (privileged)",
     body: F2fOverrideWindowSchema,
+  },
+  "POST /api/v1/face-to-face/:id/correction": {
+    summary: "Ask for a face-to-face to be marked entered in error (privacy officer)",
+    body: F2fCorrectionSchema,
+  },
+  "POST /api/v1/face-to-face/:id/correction/approve": {
+    summary: "Second-person approval of a face-to-face correction (doctor, not an administrator)",
+    body: F2fCorrectionApproveSchema,
   },
   // Level of care (routes 33–35)
   "POST /api/v1/admissions/:id/level-of-care": {
