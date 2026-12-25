@@ -18,12 +18,25 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  createInMemoryEffectivePermissionStore,
+  registerAbacRegistry,
+  registerEffectivePermissionResolver,
+  resetAuthorizationContract,
+  resetRbacEngine,
+} from "@chartwarden/auth";
 import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { buildServer } from "../src/bootstrap/index";
+import { registerAdmissionAbacPredicates } from "../src/modules/06-admission/abac-predicates";
+import {
+  createDbAdmissionAbacResolver,
+  createDbAdmissionRouteService,
+} from "../src/modules/06-admission/admission-route-service-db";
 import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
 import { orgToday } from "../src/modules/06-admission/readmission-service-db";
+import { registerAdmissionRoutes } from "../src/modules/06-admission/routes/admission-routes";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { claimAssemblyRangeContextForOrg } from "../src/modules/06-admission/seams/drizzle-store";
 import {
@@ -640,6 +653,109 @@ describe.skipIf(!DB_URL)(
           code: "ILLEGAL_TRANSITION",
         });
         await expect(request(c.f2fId)).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+      });
+
+      it("refuses the clinician who performed the encounter as approver", async () => {
+        const c = await attested(); // performed by USER
+        await svc.requestF2fCorrection(
+          ORG_A,
+          c.f2fId,
+          { reason: REASON, createReplacement: true },
+          ATTENDING,
+        );
+        await expect(approve(c.f2fId, c.version, USER)).rejects.toMatchObject({
+          code: "F2F_CORRECTION_SECOND_PERSON",
+          statusCode: 422,
+        });
+        await expect(
+          admin.query(
+            `UPDATE face_to_face_correction SET approved_by_user_id=$2, approved_at=now()
+              WHERE face_to_face_encounter_id=$1`,
+            [c.f2fId, USER],
+          ),
+        ).rejects.toThrow(/performed the encounter/);
+        expect((await f2fRow(c.f2fId)).status).toBe("attested");
+        expect(await rowsFor(c.periodId)).toHaveLength(1);
+      });
+
+      it("lets the privacy officer read the record over HTTP, audited, and only in their tenant", async () => {
+        const c = await attested();
+        // The grant an existing tenant gets: migration 1634 applied over its privacy officer role.
+        const role = (
+          await admin.query(
+            `INSERT INTO role (organization_id, key, name, category)
+             VALUES ($1, 'hipaa_privacy_officer', 'Privacy Officer', 'compliance_quality')
+             RETURNING id`,
+            [ORG_A],
+          )
+        ).rows[0];
+        await admin.query(
+          readFileSync(join(MIGRATIONS_DIR, "1634_m6_f2f_correction_permissions.sql"), "utf8"),
+        );
+        const granted = (
+          await admin.query(
+            "SELECT permission_key FROM role_permission WHERE role_id=$1 ORDER BY 1",
+            [role.id],
+          )
+        ).rows.map((r) => r.permission_key as string);
+        expect(granted).toEqual(["f2f.correct", "f2f.read"]);
+
+        resetAuthorizationContract();
+        resetRbacEngine();
+        registerEffectivePermissionResolver(
+          createInMemoryEffectivePermissionStore(
+            [ORG_A, ORG_B].map((orgId) => ({
+              orgId,
+              userId: ATTENDING,
+              grants: [
+                {
+                  roleKey: "hipaa_privacy_officer",
+                  enabled: true,
+                  expiresAt: null,
+                  permissionKeys: granted,
+                },
+              ],
+            })),
+          ).store,
+        );
+        registerAbacRegistry();
+        registerAdmissionAbacPredicates({ resolver: createDbAdmissionAbacResolver(handle.db) });
+        const app = buildServer({
+          db: handle.db,
+          security: { rateLimitEnabled: false },
+          authenticate: (request) => {
+            request.context.userId = ATTENDING;
+            request.context.organizationId = String(request.headers["x-test-org"]);
+            request.context.roles = ["hipaa_privacy_officer"];
+          },
+        });
+        registerAdmissionRoutes(app, { service: svc });
+        const read = (org: string) =>
+          app.inject({
+            method: "GET",
+            url: `/api/v1/face-to-face/${c.f2fId}`,
+            headers: { "x-test-org": org },
+          });
+        const events = async () =>
+          (
+            await admin.query(
+              `SELECT organization_id, actor_user_id FROM audit_event
+                WHERE resource_kind='face_to_face' AND resource_id=$1 AND event_type LIKE '%view%'`,
+              [c.f2fId],
+            )
+          ).rows;
+        try {
+          expect((await read(ORG_B)).statusCode).toBe(404);
+          expect(await events()).toEqual([]);
+          const ok = await read(ORG_A);
+          expect(ok.statusCode).toBe(200);
+          expect(ok.json().state).toBe("attested");
+          expect(await events()).toEqual([{ organization_id: ORG_A, actor_user_id: ATTENDING }]);
+        } finally {
+          await app.close();
+          resetAuthorizationContract();
+          resetRbacEngine();
+        }
       });
 
       it("refuses a scheduled record", async () => {

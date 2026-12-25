@@ -17,7 +17,8 @@ const REASON_MIN_CHARS = 20;
 
 const ERROR_MESSAGE: Record<string, string> = {
   F2F_CORRECTION_EXISTS: "A correction has already been requested for this face-to-face.",
-  F2F_CORRECTION_SECOND_PERSON: "A second person has to approve the correction.",
+  F2F_CORRECTION_SECOND_PERSON:
+    "The approver must be someone other than the requester and the clinician who performed the encounter.",
   VERSION_MISMATCH: "This face-to-face changed since it was loaded. Close and reopen it.",
 };
 

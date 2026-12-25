@@ -583,8 +583,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     description: "§164.530(a) privacy official.",
     floor: SYSTEM_LOCKED_FLOORS.hipaa_privacy_officer,
     // WP 5.6 (ADR-0055 D9): the second role that countersigns a sole officer's self-approved message redaction (migration 1165).
-    // Migration 1634: asks for a face-to-face entered in error to be marked; a doctor approves.
-    grants: ["messaging.redact.countersign", "f2f.correct"],
+    // Migration 1634: asks for a face-to-face entered in error to be marked; a doctor approves. `f2f.read` is the
+    // read of the record being corrected (audited); it opens no write.
+    grants: ["messaging.redact.countersign", "f2f.correct", "f2f.read"],
   },
   {
     key: "hipaa_security_officer",

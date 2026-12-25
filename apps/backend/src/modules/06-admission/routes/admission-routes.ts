@@ -308,6 +308,21 @@ const admissionScope = (
     }),
   }) as PreHandler;
 
+// The privacy officer has no care relationship, and reads the record it is asked to correct (tenant isolation is RLS;
+// the read is audited). Named first, so its check does not depend on the caseload.
+const F2F_RECORD_READ_SCOPE = requireAnyAbac(
+  "f2f.read",
+  [M6_ROLE_PREDICATE_NAMES.f2fCorrect, "admission.scope"],
+  {
+    notFoundOnDeny: true,
+    getTarget: (request) => ({
+      ...(typeof request.params === "object" && request.params ? request.params : {}),
+      resourceKind: "f2f",
+      access: admissionScopeAccessOf("f2f.read"),
+    }),
+  },
+) as PreHandler;
+
 /**
  * GAP-020 — §7.5 per-chart scope for the PATIENT-keyed routes (`:patientId` path param, or `patientId`
  * in the POST /admissions body). `caseload_or_scope` is M7's predicate, bound BY NAME (no import edge,
@@ -1232,7 +1247,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
   app.get(
     "/api/v1/face-to-face/:id",
     {
-      preHandler: [F2F_READ, admissionScope("f2f.read", "f2f")],
+      preHandler: [F2F_READ, F2F_RECORD_READ_SCOPE],
       config: {
         auditRead: { resourceKind: "face_to_face", resourceIdParam: "id" },
       },

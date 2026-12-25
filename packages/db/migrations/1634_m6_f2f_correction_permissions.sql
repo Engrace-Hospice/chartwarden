@@ -18,6 +18,14 @@ SELECT r."organization_id", r."id", 'f2f.correct'
    AND r."organization_id" IS NOT NULL
 ON CONFLICT ("role_id", "permission_key") DO NOTHING;--> statement-breakpoint
 
+-- The privacy officer reads the record it asks to correct (read only; every read is audited).
+INSERT INTO "role_permission" ("organization_id", "role_id", "permission_key")
+SELECT r."organization_id", r."id", 'f2f.read'
+  FROM "role" r
+ WHERE r."key" = 'hipaa_privacy_officer'
+   AND r."organization_id" IS NOT NULL
+ON CONFLICT ("role_id", "permission_key") DO NOTHING;--> statement-breakpoint
+
 INSERT INTO "role_permission" ("organization_id", "role_id", "permission_key")
 SELECT r."organization_id", r."id", 'f2f.correct_approve'
   FROM "role" r

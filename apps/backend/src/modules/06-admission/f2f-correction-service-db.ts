@@ -88,10 +88,11 @@ export async function approveF2fCorrectionDb(
         "F2F_CORRECTION_NOT_REQUESTED",
         "no correction has been requested for this face-to-face encounter",
       );
-    if (correction.requestedByUserId === actorUserId)
+    // `performed_by_user_id` is NOT NULL, so there is always a performer to compare against.
+    if (correction.requestedByUserId === actorUserId || cur.performedByUserId === actorUserId)
       throw new AdmissionStateError(
         "F2F_CORRECTION_SECOND_PERSON",
-        "a different person from the requester must approve the correction",
+        "the approver must be neither the requester nor the clinician who performed the encounter",
       );
     const [period] = await tx
       .select({ admissionId: EP.admissionId, patientId: ADM.patientId })

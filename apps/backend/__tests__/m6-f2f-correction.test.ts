@@ -1,4 +1,5 @@
 // M6 — face-to-face correction: the pure rules (state machine, representative pick, the two role predicates).
+import { ROLE_TEMPLATES } from "@chartwarden/auth";
 import { describe, expect, it } from "vitest";
 import { buildAdmissionAbacPredicates } from "../src/modules/06-admission/abac-predicates";
 import { pickFaceToFace } from "../src/modules/06-admission/certification/adequacy";
@@ -41,6 +42,12 @@ describe("face-to-face entered in error", () => {
 });
 
 describe("face-to-face correction roles", () => {
+  it("lets the privacy officer read face-to-face records and nothing more on them", () => {
+    const officer = ROLE_TEMPLATES.find((r) => r.key === "hipaa_privacy_officer");
+    const held = [...(officer?.floor ?? []), ...(officer?.grants ?? [])];
+    expect(held.filter((k) => k.startsWith("f2f.")).sort()).toEqual(["f2f.correct", "f2f.read"]);
+  });
+
   it("only the privacy officer requests", async () => {
     expect(await can("f2f.is_privacy_officer", ["hipaa_privacy_officer"])).toBe(true);
     for (const role of ["org_admin", "administrator", "medical_director", "compliance_officer"])

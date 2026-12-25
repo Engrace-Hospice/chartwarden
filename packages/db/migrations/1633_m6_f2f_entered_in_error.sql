@@ -91,6 +91,14 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
+  IF NEW.approved_by_user_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.face_to_face_encounter f
+                      WHERE f.id = NEW.face_to_face_encounter_id
+                        AND f.performed_by_user_id <> NEW.approved_by_user_id)
+  THEN
+    RAISE EXCEPTION 'the approver must not be the clinician who performed the encounter'
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF OLD.approved_at IS NOT NULL
      OR (to_jsonb(NEW) - 'approved_by_user_id' - 'approved_at' - 'replacement_face_to_face_encounter_id')
         IS DISTINCT FROM

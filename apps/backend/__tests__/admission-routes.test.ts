@@ -112,7 +112,7 @@ const PERMISSION_SEED = [
     ],
   },
   // Administrators hold both correction keys (role assignment needs them); the role predicates still refuse them.
-  { userId: "po_1", permissions: ["f2f.correct"] },
+  { userId: "po_1", permissions: ["f2f.correct", "f2f.read"] },
   {
     userId: "md_2",
     permissions: ["f2f.attest", "discharge.for_cause", "discharge.cosign_for_cause"],
@@ -1038,6 +1038,22 @@ describe("M6-T06 — admission routes (§4.1–4.2, §4.5 gating)", () => {
     const adminDoctor = { ...MD, "x-test-roles": "medical_director,org_admin" };
     expect(await status(adminDoctor, "/approve", { ifVersion: 1 })).toBe(403);
     expect(await status(MD, "/approve", { ifVersion: 1 })).toBe(200);
+    await app.close();
+  });
+
+  it("f2f read — the privacy officer reads a record with no care relationship, and writes nothing", async () => {
+    const { app } = makeServer({ caseloadPatientIds: async () => [] });
+    const headers = { ...RN, "x-test-user": "po_1", "x-test-roles": "hipaa_privacy_officer" };
+    const url = `/api/v1/face-to-face/${F2F}`;
+
+    expect((await app.inject({ method: "GET", url, headers })).statusCode).toBe(200);
+    for (const [path, payload] of [
+      ["/complete", { encounterDate: "2026-09-01", encounterLocation: "ipu", ifVersion: 1 }],
+      ["/attest", { attestationNarrative: LONG_NARRATIVE, ifVersion: 1 }],
+    ] as const) {
+      const write = await app.inject({ method: "POST", url: url + path, headers, payload });
+      expect(write.statusCode).toBe(403);
+    }
     await app.close();
   });
 
