@@ -36,8 +36,6 @@ describe("effectivePermissionKeys", () => {
     expect([...FULL_CATALOG_EXCLUDED_KEYS].sort()).toEqual([
       "encounter.closure_override",
       // Migration 1634: the two halves of a face-to-face correction.
-      "f2f.correct",
-      "f2f.correct_approve",
       "messaging.redact.approve",
       "messaging.redact.request",
       "messaging.review",

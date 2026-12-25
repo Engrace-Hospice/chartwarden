@@ -172216,6 +172216,7 @@
                   "reason": {
                     "minLength": 20,
                     "maxLength": 1000,
+                    "pattern": "^\\s*\\S[\\s\\S]{18,}\\S\\s*$",
                     "type": "string"
                   },
                   "createReplacement": {

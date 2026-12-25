@@ -264,6 +264,8 @@ export interface FaceToFaceSnapshot {
   readonly modality: F2fModality | null;
   /** A record this period relied on was entered in error and nothing attested replaces it yet. */
   readonly correctionHold?: boolean;
+  /** Encounter dates of this period's telehealth records that were entered in error. */
+  readonly correctedTelehealthDates?: readonly string[];
 }
 
 /** A level-of-care period within the claim range (M6 `LevelOfCareReader`). */

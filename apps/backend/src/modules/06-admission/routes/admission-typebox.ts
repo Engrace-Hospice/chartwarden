@@ -497,7 +497,12 @@ export const F2fOverrideWindowSchema = Type.Object({
 });
 
 export const F2fCorrectionSchema = Type.Object({
-  reason: Reason(20, 1000),
+  // 20 characters not counting surrounding spaces (the database check trims).
+  reason: Type.String({
+    minLength: 20,
+    maxLength: 1000,
+    pattern: "^\\s*\\S[\\s\\S]{18,}\\S\\s*$",
+  }),
   createReplacement: Type.Boolean(),
 });
 

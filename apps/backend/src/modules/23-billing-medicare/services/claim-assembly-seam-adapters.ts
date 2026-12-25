@@ -246,6 +246,7 @@ export interface M6ClaimRangeReader {
       /** FY2027 (CR 14495) — drives the G0679 telehealth-F2F claim line. */
       readonly modality: "in_person" | "telehealth" | null;
       readonly correctionHold?: boolean;
+      readonly correctedTelehealthDates?: readonly string[];
     }[];
     readonly levelOfCarePeriods: readonly {
       readonly levelOfCarePeriodId: string;

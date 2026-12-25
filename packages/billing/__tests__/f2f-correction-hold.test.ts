@@ -28,6 +28,23 @@ describe("f2f_correction_hold", () => {
     expect(run([]).passed).toBe(true);
   });
 
+  it("holds a claim that still carries the corrected telehealth encounter's G0679 line", () => {
+    const replaced: FaceToFaceSnapshot = {
+      electionPeriodSequence: 3,
+      attested: true,
+      encounterDate: "2027-02-10",
+      modality: "in_person",
+      correctedTelehealthDates: ["2027-02-03"],
+    };
+    const context = passingContext();
+    const line = { ...context.lines[0]!, hcpcs: "G0679", serviceDate: "2027-02-03" };
+    const check = (lines: typeof context.lines) =>
+      f2fCorrectionHold.check({ ...context, lines, faceToFace: [replaced] }, {});
+
+    expect(check([line]).passed).toBe(false);
+    expect(check(context.lines).passed).toBe(true); // re-assembled without it
+  });
+
   it("is registered, regulatory and not overridable", () => {
     expect(createDefaultBillingRegistry().getRule("f2f_correction_hold")).toBeDefined();
     expect(f2fCorrectionHold.regulatoryRequired).toBe(true);

@@ -111,6 +111,7 @@ const PERMISSION_SEED = [
       "discharge.cosign_for_cause",
     ],
   },
+  // Administrators hold both correction keys (role assignment needs them); the role predicates still refuse them.
   { userId: "po_1", permissions: ["f2f.correct"] },
   {
     userId: "md_2",

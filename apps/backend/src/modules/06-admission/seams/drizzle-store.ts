@@ -329,6 +329,8 @@ export interface ClaimRangeFaceToFace {
   readonly modality: "in_person" | "telehealth" | null;
   /** A record this period relied on was entered in error and nothing attested replaces it yet. */
   readonly correctionHold?: boolean;
+  /** Encounter dates of this period's telehealth records that were entered in error. */
+  readonly correctedTelehealthDates?: readonly string[];
 }
 
 export interface ClaimRangeLevelOfCarePeriod {
@@ -616,13 +618,17 @@ export async function claimAssemblyRangeContextForOrg(
         const held =
           pick?.status !== "attested" &&
           rows.some((r) => r.status === "entered_in_error" && (overlaps || inRange(r)));
-        if (!held && (!pick || (!overlaps && !inRange(pick)))) continue;
+        const corrected = rows
+          .filter((r) => r.status === "entered_in_error" && inRange(r))
+          .map((r) => localDateN(r.encounterDate)!);
+        if (!held && corrected.length === 0 && (!pick || (!overlaps && !inRange(pick)))) continue;
         faceToFace.push({
           electionPeriodSequence: sequenceOf.get(periodId)!,
           attested: pick?.status === "attested",
           encounterDate: pick ? localDateN(pick.encounterDate) : null,
           modality: pick ? f2fModalityOf(pick.encounterLocation) : null,
           ...(held ? { correctionHold: true } : {}),
+          ...(corrected.length > 0 ? { correctedTelehealthDates: corrected } : {}),
         });
       }
     }

@@ -147,8 +147,8 @@ export function F2fCorrectionCard({
             Create a replacement to fill in
           </label>
           <p className="wx-action-hint">
-            The record is not edited or deleted. Claims that need it are held until a replacement is
-            attested.
+            Give a reason of at least {REASON_MIN_CHARS} characters. The record is not edited or
+            deleted. Claims that need it are held until a replacement is attested.
           </p>
           <Button type="submit" disabled={saving || reason.trim().length < REASON_MIN_CHARS}>
             Request correction

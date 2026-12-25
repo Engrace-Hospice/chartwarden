@@ -599,7 +599,25 @@ describe.skipIf(!DB_URL)(
           encounterDate: null,
           modality: null,
           correctionHold: true,
+          correctedTelehealthDates: [dayOffset(-1)],
         });
+        // The patient screen shows the period with no face-to-face, so a new one can be scheduled.
+        const screen = await svc.getPatientElectionCertification(ORG_A, c.patientId);
+        expect(screen.periods.find((x) => x.sequenceNumber === 3)?.faceToFace).toBeNull();
+      });
+
+      it("the database refuses a correction inserted already approved", async () => {
+        const c = await attested();
+        await expect(
+          admin.query(
+            `INSERT INTO face_to_face_correction
+               (organization_id, provider_entity_id, location_id, face_to_face_encounter_id, reason,
+                create_replacement, requested_by_user_id, approved_by_user_id, approved_at)
+             SELECT organization_id, provider_entity_id, location_id, id, $2, false, $3, $4, now()
+               FROM face_to_face_encounter WHERE id=$1`,
+            [c.f2fId, REASON, USER, MD],
+          ),
+        ).rejects.toThrow(/must start as a request/);
       });
 
       it("refuses a second request, a second approval and the requester approving their own", async () => {

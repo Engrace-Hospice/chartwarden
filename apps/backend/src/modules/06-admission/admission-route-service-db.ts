@@ -2437,7 +2437,9 @@ export function createDbAdmissionRouteService(
                 version: F2F.version,
               })
               .from(F2F)
-              .where(inArray(F2F.electionPeriodId, periodIds))
+              .where(
+                and(inArray(F2F.electionPeriodId, periodIds), ne(F2F.status, "entered_in_error")),
+              )
           : [];
         // One row per period, deterministically: a period can hold voided CTIs beside the live one
         // (`cti_period_active_idx` is partial) and scheduled/completed F2Fs beside the attested one, and

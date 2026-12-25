@@ -77,9 +77,20 @@ ALTER FUNCTION audit_phi_write_face_to_face_correction() OWNER TO chartwarden_au
 CREATE TRIGGER "trg_audit_face_to_face_correction"
   AFTER INSERT OR UPDATE OR DELETE ON face_to_face_correction
   FOR EACH ROW EXECUTE FUNCTION audit_phi_write_face_to_face_correction();--> statement-breakpoint
--- A request is fixed once made; an approved correction never changes again.
+-- A request starts unapproved, on a record of its own organization; it is fixed once made, and an approved
+-- correction never changes again.
 CREATE FUNCTION face_to_face_correction_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.approved_at IS NOT NULL OR NEW.approved_by_user_id IS NOT NULL
+       OR NEW.replacement_face_to_face_encounter_id IS NOT NULL
+       OR NOT EXISTS (SELECT 1 FROM public.face_to_face_encounter f
+                       WHERE f.id = NEW.face_to_face_encounter_id AND f.organization_id = NEW.organization_id)
+    THEN
+      RAISE EXCEPTION 'face_to_face_correction must start as a request' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF OLD.approved_at IS NOT NULL
      OR (to_jsonb(NEW) - 'approved_by_user_id' - 'approved_at' - 'replacement_face_to_face_encounter_id')
         IS DISTINCT FROM
@@ -89,7 +100,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;--> statement-breakpoint
-CREATE TRIGGER "face_to_face_correction_guard" BEFORE UPDATE ON "face_to_face_correction"
+CREATE TRIGGER "face_to_face_correction_guard" BEFORE INSERT OR UPDATE ON "face_to_face_correction"
   FOR EACH ROW EXECUTE FUNCTION face_to_face_correction_guard();--> statement-breakpoint
 -- The mark needs an approved correction and changes nothing else; a marked row is frozen (only M22's back-reference to the
 -- already-rendered document may still land).
