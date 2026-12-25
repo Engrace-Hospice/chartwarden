@@ -11685,7 +11685,8 @@ Object.assign(ROUTE_ENRICHMENTS, {
     response: M34TenantStatusAckSchema,
   },
   "POST /api/v1/platform/tenants/:orgSlug/shred": {
-    summary: "Execute the cryptographic shred (enqueues tenant.shred; passkey-2min + co-signer)",
+    summary:
+      "Execute the cryptographic shred (enqueues tenant.shred; passkey-2min + co-signer). 409 SHRED_ERASER_SET_NOT_READY unless every erase class is proven",
     body: M34ShredTenantRequest,
     response: M34TenantJobAckSchema,
   },

@@ -187,13 +187,13 @@ export interface ShredAuditPort {
     destructionCertId: string;
     refusedRowsByModule: readonly RefusedRowsByModule[];
   }): Promise<void>;
-  /** Phase 2 could not be shown to have emptied the tenant's storage; the key was NOT destroyed. Record the
-   *  blocked run with its reason at `severity=critical`. */
+  /** The run was refused before any erasure, or Phase 2 could not be shown to have emptied the tenant's storage;
+   *  the key was NOT destroyed. Record the blocked run with its reason at `severity=critical`. */
   recordDestructionBlocked(entry: {
     orgId: string;
     actorMembershipId: string;
     destructionCertId: string;
-    reasonCode: ShredBlockedReason;
+    reasonCode: ShredBlockedReason | "eraser_set_not_ready";
     remainingEntries: number | null;
   }): Promise<void>;
 }
@@ -280,6 +280,8 @@ export interface ShredWorkerPorts {
     destructionCertId: string;
     actorMembershipId: string;
   }): Promise<void>;
+  /** Throws unless every erase class is proven. Asked before anything is erased or destroyed, replays included. */
+  assertEraserSetReady(orgId: string): Promise<void>;
 }
 
 /** The `tenant.shred` job payload (§7.2 step 4 — keyed on `tenant_account_id` for idempotent replay, §2.6).
@@ -331,7 +333,9 @@ export class ShredKeyRingMissing extends Error {
  *
  * Order (the §3.5 authoritative sequence):
  *   preflight — assert the certificate is approved + no legal hold references the org,
- *   Phase 1   — fire every M4-registered module eraseFn; log `module_erasers_complete` with the receipts,
+ *   readiness — unless the key is already destroyed, assert every erase class is proven; otherwise record
+ *               `data.destruction_blocked` and throw with nothing further erased,
+ *   Phase 1  — fire every M4-registered module eraseFn; log `module_erasers_complete` with the receipts,
  *   gate      — if ANY eraseFn refused (`refused_part_two_retention`, M4 D8): record the refusal on the cert,
  *               log `dek_destruction_aborted_part_two_retention`, re-defer the tenant to `retained`, write the
  *               critical `data.destruction_deferred` audit event, and RETURN (the DEK survives — M34-F08),
@@ -412,6 +416,24 @@ export async function runTenantShred(job: ShredJob, ports: ShredWorkerPorts): Pr
     destructionCertId: job.destructionCertId,
     actorMembershipId: job.actorMembershipId,
   });
+
+  // Asked on replays too, until the key is gone: a refused run erases and destroys nothing further. After that
+  // only the certificate is left to file. The ring is read as well as the marker, because the key is destroyed on
+  // its own transaction and the marker can roll back with the job.
+  if (!done.has(SHRED_PHASES.deksZeroized) && ring.destroyedAt === null) {
+    try {
+      await ports.assertEraserSetReady(job.orgId);
+    } catch (error) {
+      await ports.audit.recordDestructionBlocked({
+        orgId: job.orgId,
+        actorMembershipId: job.actorMembershipId,
+        destructionCertId: job.destructionCertId,
+        reasonCode: "eraser_set_not_ready",
+        remainingEntries: null,
+      });
+      throw error;
+    }
+  }
 
   // ── Phase 1: fire every M4-registered module eraseFn through the destruction-cert callback registry ──────
   // Skipped on replay once `module_erasers_complete` is present; the receipts are recovered from that log row

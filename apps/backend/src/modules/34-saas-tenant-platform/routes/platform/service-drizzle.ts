@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 // repo/seam separately). SAFETY: the shred command requires `status='destruction_pending'` and enqueues
 // `tenant.shred` (whose worker calls the `m34_destroy_tenant_key_ring` SECURITY DEFINER fn + M4 destruction-
 // cert registry — never this request thread); this adapter never nulls DEK ciphertext directly.
-import { auditPlatformEvent } from "@chartwarden/audit";
+import { audit, auditPlatformEvent } from "@chartwarden/audit";
 import { type DbClient, schema } from "@chartwarden/db";
 import type { AlertEmitter } from "@chartwarden/messaging";
 import {
@@ -45,7 +45,11 @@ import {
   startSupportSession,
   transitionTenant,
 } from "@chartwarden/saas-tenant-platform";
-import { type PlatformBypassAuditor, withPlatformContext } from "@chartwarden/tenancy";
+import {
+  type PlatformBypassAuditor,
+  getRequestContext,
+  withPlatformContext,
+} from "@chartwarden/tenancy";
 import { ChartWardenError, NotFoundError } from "@chartwarden/types";
 import { and, desc, eq, gt, isNotNull, isNull, lt, lte, not, or, sql } from "drizzle-orm";
 import type { OnboardingBaaDocumentPort } from "../../../../bootstrap/onboarding-baa-document-port";
@@ -61,6 +65,7 @@ import type { SupportSessionPorts } from "../../jobs/support-session-ports";
 import { voidPendingGoLiveForDataChange } from "../../onboarding/go-live-void";
 import type { OnboardingProgress } from "../../onboarding/progress";
 import type { WizardActivation } from "../../onboarding/wizard-store-drizzle";
+import { assertTenantShredEraserSetReady } from "../../shred-eraser-adapter";
 import {
   type CursorPage,
   PLATFORM_CURSOR_SCOPE,
@@ -801,6 +806,32 @@ export function createDrizzleTenantPlatformBackend(deps: DrizzleTenantPlatformDe
             "shred requires status='destruction_pending'",
             409,
           );
+        }
+        // Refuse before queueing: a failed job would block this certificate id. The worker asks again.
+        try {
+          assertTenantShredEraserSetReady();
+        } catch (error) {
+          // On the base pool, so it commits although this transaction rolls back with the refusal.
+          const request = getRequestContext();
+          await audit(
+            deps.platformDb,
+            {
+              organizationId: account.organizationId,
+              userId: request?.userId || null,
+              actorKind: "user",
+              actorRole: "platform_ops",
+              correlationId: request?.correlationId ?? randomUUID(),
+            },
+            {
+              eventType: "data.destruction_blocked",
+              resourceKind: "destruction_certificate",
+              resourceId: args.destructionCertificateId,
+              outcome: "failure",
+              severity: "critical",
+              context: { actorMembershipId, reasonCode: "eraser_set_not_ready" },
+            },
+          );
+          throw error;
         }
         // SAFETY: never destroy ciphertext here. Enqueue the tenant.shred worker (which calls the
         // m34_destroy_tenant_key_ring SECURITY DEFINER fn via M4's destruction-cert registry).

@@ -55,6 +55,7 @@ import {
   resetRbacEngine,
 } from "@chartwarden/auth";
 import type { DbClient } from "@chartwarden/db";
+import { registerPlatformJob, resetPlatformJobRegistry } from "@chartwarden/tenancy";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
@@ -77,6 +78,7 @@ import {
   memoryTask,
   mountTenantPlatformRoutes,
 } from "../src/modules/34-saas-tenant-platform/index";
+import { createDrizzleTenantPlatformBackend } from "../src/modules/34-saas-tenant-platform/routes/platform/service-drizzle";
 // `TenantRouteSeed` is only exported from the tenant-routes barrel, not re-exported at the module root
 // (unlike `TenantPlatformRouteSeed`, which the root index re-exports for the platform-ops surface).
 import type { TenantRouteSeed } from "../src/modules/34-saas-tenant-platform/routes/tenant/index";
@@ -214,6 +216,9 @@ function makeServer(
     tenantBaseDomain?: string | null;
     slugAvailabilityRateLimit?: RouteRateLimit;
     extraTenants?: TenantPlatformRouteSeed["tenants"];
+    requestShred?: ReturnType<
+      typeof createInMemoryTenantPlatformBackend
+    >["service"]["requestShred"];
   } = {},
 ) {
   const platformSeed: TenantPlatformRouteSeed = {
@@ -382,7 +387,12 @@ function makeServer(
 
   const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
   mountTenantPlatformRoutes(app, STUB_DB, {
-    platform: { service: platform.service },
+    // The same object unless overridden: tests spy on `platform.service`.
+    platform: {
+      service: options.requestShred
+        ? { ...platform.service, requestShred: options.requestShred }
+        : platform.service,
+    },
     tenant: { service: tenant.service },
     onboarding: { wizard },
     ...(options.tenantBaseDomain !== undefined
@@ -874,6 +884,61 @@ describe("M34-saas-tenant-platform-inject — tenant slug availability", () => {
         failMode: "open",
       });
     });
+  });
+});
+
+// ── the shred refusal, through the real route and the production service ─────────────────────────────
+describe("M34-saas-tenant-platform-inject — tenant shred eraser-set refusal", () => {
+  afterEach(() => resetPlatformJobRegistry());
+
+  it("answers 409 SHRED_ERASER_SET_NOT_READY and adds no job", async () => {
+    registerPlatformJob("m34.platform_ops");
+    // The service reads the organization by slug, then its tenant account.
+    const rows = [
+      [{ id: ORG, slug: "destroying-corp" }],
+      [{ id: TENANT_DESTROY_ID, organizationId: ORG, status: "destruction_pending" }],
+    ];
+    const tx = {
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => rows.shift() }) }) }),
+    };
+    const enqueue = vi.fn();
+    const audited = vi.fn();
+    const { service } = createDrizzleTenantPlatformBackend({
+      // `insert` on the base pool, not on `tx`: the row must survive the transaction the refusal rolls back.
+      platformDb: {
+        transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
+        insert: () => ({ values: async (row: unknown) => audited(row) }),
+      },
+      enqueue: { enqueue },
+      auditBypass: async () => undefined,
+      platformJobId: "m34.platform_ops",
+    } as never);
+    const { app } = makeServer({ requestShred: service.requestShred });
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/tenants/destroying-corp/shred",
+      headers: PLATFORM_OPS_STEPUP,
+      payload: {
+        transitionReason: "retention window elapsed, cert approved",
+        destructionCertificateId: DESTRUCTION_CERT_ID,
+      },
+    });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("SHRED_ERASER_SET_NOT_READY");
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(audited).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        organizationId: ORG,
+        eventType: "data.destruction_blocked",
+        resourceId: DESTRUCTION_CERT_ID,
+        outcome: "failure",
+        severity: "critical",
+        context: expect.objectContaining({ reasonCode: "eraser_set_not_ready" }),
+      }),
+    );
+    await app.close();
   });
 });
 
