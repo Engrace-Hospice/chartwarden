@@ -324,6 +324,11 @@ describe.skipIf(!DB_URL)(
           attestedByUserId: USER,
         });
         expect(typeof row.te?.attestedAt).toBe("string");
+        const audit = await admin.query(
+          "SELECT actor_user_id FROM audit_event WHERE resource_id = $1 AND event_type = 'f2f.update'",
+          [f.id],
+        );
+        expect(audit.rows).toEqual([{ actor_user_id: USER }]);
 
         // D: captured at completion, never recomputed.
         const rename = async (user: string, hospice: string) => {

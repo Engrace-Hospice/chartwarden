@@ -65,8 +65,10 @@ const ERROR_MESSAGE: Record<string, string> = {
 };
 
 export function f2fErrorMessage(err: unknown, fallback: string): string {
-  const code = err instanceof FaceToFaceWriteError ? err.code : null;
-  return (code && ERROR_MESSAGE[code]) || fallback;
+  if (!(err instanceof FaceToFaceWriteError) || !err.code) return fallback;
+  // This refusal's server message names the missing or invalid item.
+  if (err.code === "F2F_TELEHEALTH_EVIDENCE_REQUIRED" && err.detail) return err.detail;
+  return ERROR_MESSAGE[err.code] || fallback;
 }
 
 /** R-F2F-05 — record the completed encounter with its modality. */

@@ -1271,6 +1271,8 @@ describe("M6-T06 — admission routes (§4.1–4.2, §4.5 gating)", () => {
       });
     expect((await complete(telehealthEligibility)).statusCode).toBe(200);
     expect(seen[0]?.[4]).toEqual({ encounterLocation: "telehealth", telehealthEligibility });
+    // The service refuses a telehealth completion unless this is the performer.
+    expect(seen[0]?.[5]).toBe("rn_1");
     const bad = await complete({ ...telehealthEligibility, platformSource: "phone" });
     expect(bad.statusCode).toBeGreaterThanOrEqual(400);
     expect(seen).toHaveLength(1);

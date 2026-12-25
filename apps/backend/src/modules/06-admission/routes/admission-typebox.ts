@@ -476,7 +476,7 @@ export const F2fTelehealthEligibilitySchema = Type.Object({
 export const F2fCompleteSchema = Type.Object({
   encounterDate: Type.String({ format: "date" }),
   encounterLocation: F2fEncounterLocationSchema,
-  /** Required when `encounterLocation` is `telehealth` and the encounter is on/after 2026-01-31. */
+  /** Required when `encounterLocation` is `telehealth`, with every evidence field. */
   telehealthEligibility: Type.Optional(F2fTelehealthEligibilitySchema),
   ifVersion: Version(),
 });

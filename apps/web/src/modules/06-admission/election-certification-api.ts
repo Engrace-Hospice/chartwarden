@@ -89,9 +89,18 @@ export interface ElectionCertificationApi {
 
 /** The server's machine-readable error code, when the envelope carries one. */
 export class FaceToFaceWriteError extends Error {
-  constructor(readonly code: string | null) {
+  constructor(
+    readonly code: string | null,
+    /** The server's message, kept only where it names the refused item (never a value). */
+    readonly detail: string | null = null,
+  ) {
     super(code ?? "F2F_WRITE_FAILED");
   }
+}
+
+function errorDetail(error: unknown): string | null {
+  const message = (error as { error?: { message?: unknown } } | undefined)?.error?.message;
+  return typeof message === "string" ? message : null;
 }
 
 function errorCode(error: unknown): string | null {
@@ -136,7 +145,7 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
         params: { path: { id } },
         body: input,
       });
-      if (error) throw new FaceToFaceWriteError(errorCode(error));
+      if (error) throw new FaceToFaceWriteError(errorCode(error), errorDetail(error));
     },
 
     async attestFaceToFace(id, input) {

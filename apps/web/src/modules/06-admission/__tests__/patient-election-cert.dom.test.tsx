@@ -365,9 +365,9 @@ describe("Patient Election & Certification workspace", () => {
     answer(/platform used/, "external");
     answer(/Where was the patient/, "patient_home");
     answer(/State the patient was in/, "or");
-    answer(/Oversight status verified on/, "2027-03-01");
+    answer(/Oversight status verified on/, "2026-03-01");
     answer(/Enrollment basis/, "medicare_enrolled");
-    answer(/Enrollment or opt-out verified on/, "2027-03-02");
+    answer(/Enrollment or opt-out verified on/, "2026-03-02");
     expect((submit as HTMLButtonElement).disabled).toBe(true);
     answer(/Performer NPI/, "1234567893");
     expect((submit as HTMLButtonElement).disabled).toBe(false);
@@ -388,9 +388,9 @@ describe("Patient Election & Certification workspace", () => {
             platformSource: "external",
             patientLocation: { setting: "patient_home", state: "OR" },
             performerNpi: "1234567893",
-            oversightVerifiedOn: "2027-03-01",
+            oversightVerifiedOn: "2026-03-01",
             performerEnrollmentBasis: "medicare_enrolled",
-            performerEnrollmentVerifiedOn: "2027-03-02",
+            performerEnrollmentVerifiedOn: "2026-03-02",
           },
           ifVersion: 2,
         },

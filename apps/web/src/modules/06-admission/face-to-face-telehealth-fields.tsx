@@ -3,6 +3,7 @@
 // has a default, and the server enforces every rule.
 import { SelectField, TextField } from "@chartwarden/ui";
 import type { JSX } from "react";
+import { todayInput } from "./election-addendum-format";
 import type { TelehealthEligibility } from "./election-certification-api";
 
 type YesNo = "" | "yes" | "no";
@@ -129,6 +130,11 @@ export function TelehealthEvidenceFields({
           required
           maxLength={2}
           value={answers.state}
+          error={
+            answers.state.length === 2 && !/^[A-Z]{2}$/.test(answers.state)
+              ? "Use the two-letter code."
+              : undefined
+          }
           onChange={(e) => onChange({ ...answers, state: e.target.value.toUpperCase() })}
         />
       </fieldset>
@@ -147,6 +153,7 @@ export function TelehealthEvidenceFields({
         <TextField
           label="Oversight status verified on"
           type="date"
+          max={todayInput()}
           {...field("oversightVerifiedOn")}
         />
         <SelectField
@@ -160,6 +167,7 @@ export function TelehealthEvidenceFields({
             <TextField
               label="Enrollment or opt-out verified on"
               type="date"
+              max={todayInput()}
               {...field("enrollmentVerifiedOn")}
             />
           </>
@@ -169,11 +177,13 @@ export function TelehealthEvidenceFields({
           hint="10 digits. Only the clinician who performed the encounter can record it."
           inputMode="numeric"
           maxLength={10}
+          error={/\D/.test(answers.performerNpi) ? "Digits only." : undefined}
           {...field("performerNpi")}
         />
         <p className="wx-action-hint">
-          Your answers are recorded with the encounter. A “yes” to either of the first two, or a
-          “no” to the third, means the encounter must be in person.
+          Your answers are recorded with the encounter. A “yes” for the moratorium area or enhanced
+          oversight, or a “no” for Medicare enrollment or opt-out, means the encounter must be in
+          person.
         </p>
       </fieldset>
     </>
