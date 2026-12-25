@@ -39,8 +39,9 @@ matrix already classifies the **Backend API**, **PostgreSQL primary (read+write)
 
 - **Use:** password breach feedback during credential set / reset (spec §5.2 "live policy + breach
   feedback"). Only a SHA-1 prefix leaves the boundary; the full hash and password never do.
-- **Degraded mode:** **fails open** — on HIBP unavailability the breach check is skipped and the
-  password policy still enforces length/complexity. A breach lookup never blocks login or enrollment.
+- **Degraded mode:** **fails closed** — when HIBP cannot be reached or answers with an error, the new
+  password is not accepted: sign-up, password change/reset and administrative credential set-up are
+  refused until the check succeeds. Sign-in with an existing password makes no breach lookup.
 
 ### 2.2 Consumed via Module 36 (Notifications) — not M2-owned
 

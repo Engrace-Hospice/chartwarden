@@ -43,6 +43,9 @@
  *
  * What this does NOT prove (it stays in the register row): the Rust code itself, the compose topology and the signed image,
  * the production secret, and behaviour on the real production stack.
+ *
+ * The password breach check is incidental here, so its outbound request is answered in-process and the suite does not depend
+ * on that service. `test:auth:live` (AUTH-T06) still calls the real one.
  */
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -71,7 +74,7 @@ import { type DbClient, createDbClient } from "@chartwarden/db";
 import { registerPlatformJob, resetPlatformJobRegistry } from "@chartwarden/tenancy";
 import type { FastifyInstance } from "fastify";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildActiveOrgEnumerator } from "../src/bootstrap/active-org-enumerator";
 import { buildServer, createSessionAuthenticate } from "../src/bootstrap/index";
 import {
@@ -161,6 +164,19 @@ describe.skipIf(!DB_URL)(
     const closers: (() => Promise<void>)[] = [];
     const allLogLines: LogLine[] = [];
     const secretsSeen: string[] = [];
+    let breachCheckDown = false;
+    let fetchSpy: { mockRestore(): void } | undefined;
+
+    /** Answers the breach-check request ("no match", or a network failure); every other request goes out unchanged. */
+    function stubBreachCheck() {
+      const realFetch = globalThis.fetch;
+      fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.hostname !== "api.pwnedpasswords.com") return realFetch(input, init);
+        if (breachCheckDown) throw new TypeError("fetch failed");
+        return new Response(`${"0".repeat(35)}:0`);
+      });
+    }
 
     // ── composition ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -423,6 +439,7 @@ describe.skipIf(!DB_URL)(
     }
 
     beforeAll(async () => {
+      stubBreachCheck();
       process.env.BETTER_AUTH_SECRET ??= "test-secret-at-least-32-characters-long-xx";
       dir = mkdtempSync(join(tmpdir(), "cw-ac07-"));
       socket = join(dir, "s.sock");
@@ -488,6 +505,7 @@ describe.skipIf(!DB_URL)(
     }, 300_000);
 
     afterAll(async () => {
+      fetchSpy?.mockRestore();
       for (const close of closers.splice(0)) await close().catch(() => undefined);
       await standIn?.close().catch(() => undefined);
       realServer?.kill("SIGTERM");
@@ -1165,6 +1183,22 @@ describe.skipIf(!DB_URL)(
           await admin.query("DELETE FROM role WHERE id=$1", [roleIds[`${ORG_A}:superadmin`]]);
         }
       }, 120_000);
+    });
+
+    // ── the breach check itself ───────────────────────────────────────────────────────────────────────────────
+
+    it("a sign-up is refused, and writes no user, when the breach-check request throws", async () => {
+      const email = `breach-${randomUUID().slice(0, 8)}@rust-bridge.test`;
+      const password = `Wx9$${randomUUID()}Qz!`;
+      breachCheckDown = true;
+      try {
+        await expect(
+          auth.api.signUpEmail({ body: { email, password, name: "breach" } }),
+        ).rejects.toThrow("Failed to check password");
+      } finally {
+        breachCheckDown = false;
+      }
+      expect((await admin.query(`SELECT 1 FROM "user" WHERE email=$1`, [email])).rows).toEqual([]);
     });
 
     // ── 5. no content in logs; the real composition root fails closed ────────────────────────────────────────

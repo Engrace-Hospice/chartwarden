@@ -24,7 +24,7 @@
     "@chartwarden/types": "workspace:*",
     "bullmq": "^5.81.6",
     "cron-parser": "^5.10.7",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "ioredis": "5.11.1",
     "pino": "^10.4.0",
     "prom-client": "^15.1.3",

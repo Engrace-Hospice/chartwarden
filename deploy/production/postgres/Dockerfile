@@ -16,7 +16,7 @@
 #
 # Bump: refresh the base digest (`crane digest cgr.dev/chainguard/wolfi-base:latest`) and the package pins
 # (`apk add -s <pkgs>` in that base shows the versions it resolves); Wolfi keeps old versions, so pins stay buildable.
-FROM cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd
+FROM cgr.dev/chainguard/wolfi-base@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc
 
 ARG GLIBC_VERSION=2.44
 ARG PG_VERSION=18.6-r7

@@ -30,7 +30,9 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
 import { runElectionPeriodAutoEndCron } from "../src/modules/06-admission/jobs/cron-workers";
+import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
@@ -67,8 +69,8 @@ const DRAFT = {
 const SIGN = { signingPatientName: "Pat Patient", signingRole: "patient" } as const;
 const OVERRIDE_REASON = "Documented hospitalisation delayed the visit past the window.";
 
-const dayOffset = (offset: number): string =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+// Days from the ORG's today: the service refuses a future encounter by its local day, not UTC's.
+const dayOffset = (offset: number): string => addCalendarDays(orgToday(), offset);
 
 describe.skipIf(!DB_URL)("F-226 — F2F real dates — LIVE Postgres (chartwarden_app role)", () => {
   let admin: Client;

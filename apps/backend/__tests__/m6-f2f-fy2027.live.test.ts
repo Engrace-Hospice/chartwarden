@@ -22,6 +22,8 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
+import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { claimAssemblyRangeContextForOrg } from "../src/modules/06-admission/seams/drizzle-store";
 import { signedEncounterNoteForOrg } from "../src/modules/08-encounters/seams/drizzle-store";
@@ -59,8 +61,8 @@ const DRAFT = {
 } as const;
 const SIGN = { signingPatientName: "Pat Patient", signingRole: "patient" } as const;
 
-const dayOffset = (offset: number): string =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+// Days from the ORG's today: the service refuses a future encounter by its local day, not UTC's.
+const dayOffset = (offset: number): string => addCalendarDays(orgToday(), offset);
 
 describe.skipIf(!DB_URL)(
   "FY2027 R-F2F-05/06 + CR 14495 range facts — LIVE Postgres (chartwarden_app role)",

@@ -35,6 +35,7 @@ import {
   runF2fWindowMissedScanCron,
   runRecertDueNotifyCron,
 } from "../src/modules/06-admission/jobs/cron-workers";
+import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
@@ -509,7 +510,7 @@ describe.skipIf(!DB_URL)("S03 CTI + recertification — LIVE (chartwarden_app)",
         d: string | null;
         attestation_signed_at: Date | null;
       };
-    const today = () => new Date().toISOString().slice(0, 10);
+    const today = () => orgToday(); // the service refuses an encounter after ITS local day, not UTC's
 
     it("refuses with no F2F and with merely scheduled / completed ones; the CTI stays drafted, the period pending", async () => {
       const a = await activate();

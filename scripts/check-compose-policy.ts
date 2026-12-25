@@ -729,6 +729,8 @@ export function checkBackendEnvContract(
  * and never a silent drop.
  */
 export const APP_ENV_NOT_DELIVERED: Readonly<Record<string, string>> = {
+  TELEHEALTH_SYNTHETIC_ONLY:
+    "declares a development or test run that holds no PHI; production must never receive it",
   DEV: "Vite import.meta.env flag in shared UI code, not a process variable",
   MODE: "Vite import.meta.env flag in shared UI code, not a process variable",
   NODE_ENV:

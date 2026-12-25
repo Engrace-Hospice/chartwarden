@@ -592,12 +592,12 @@ Each section follows the same shape: **Purpose · Direction & protocol · Endpoi
 - **Rate-limit posture:** NPPES public-API throttling; adapter paces + caches aggressively (provider data is slow-changing).
 - **Failure handling:** Tier 4; validation rule degrades to `warn` with cached data when NPPES is unreachable.
 
-### 6.21 Telehealth Video — Daily.co (Module 31; decided — ADR-0041)
+### 6.21 Telehealth Video — self-hosted LiveKit target, Daily.co legacy adapter (Module 31; decided — ADR-0041)
 
-- **Purpose:** Video visits embedded in scheduling; audio-only fallback. Vendor-pluggable behind `packages/telehealth-client`; default **Daily.co (ADR-0041)** with Twilio Video / native WebRTC as interface-conformant scaffolds.
+- **Purpose:** Video visits embedded in scheduling; audio-only fallback. Vendor-pluggable behind `packages/telehealth-client`. The decided target media service is **self-hosted LiveKit** (ADR-0041, amended 2026-12-23; not built or enabled). **Daily.co** remains as the legacy adapter behind the same port; Twilio Video / native WebRTC are interface-conformant scaffolds. LiveKit Cloud is excluded for production and for any patient information.
 - **Direction & protocol:** Bidirectional REST (room/token creation) + WebRTC media + webhooks (room events).
 - **Credential model:** Platform or per-tenant (finalized at tenant onboarding per ADR-0041) API key; short-lived room tokens minted per visit.
-- **BAA / PHI:** Video stream is PHI; BAA required (gated on ADR-003 vendor selection).
+- **BAA / PHI:** Video stream is PHI; a BAA is required with every party that carries the media (ADR-0041).
 - **Sandbox vs prod:** Vendor sandbox; synthetic visits.
 - **Webhooks (inbound):** Room lifecycle (joined/left/ended); signature-verified, idempotent.
 - **Retry/idempotency:** Room creation idempotent per `telehealth_visit_id`.
@@ -707,7 +707,7 @@ The per-integration input to CHARTWARDEN_DR_BCP §2 vendor-outage response. "Deg
 |Print/mail vendor|4|Statement/letter mailing|Queue render+mail; retry within SLA|(internal; mailing-lag alert)|
 |Fax/email ingest|3|Inbound document ingest|Vendor re-sends; manual upload unaffected|(no user-visible block)|
 |External triage vendor|2|After-hours triage|Fall back to on-call supervisor + tenant emergency number (ADR-0009 degraded fallback)|"After-hours triage degraded — calls routed to on-call supervisor"|
-|HIBP|4|Password breach check|Accept password, flag for async re-check (M02-F10)|(silent; no block on password set)|
+|HIBP|4|Password breach check|Fail closed: sign-up and password change, reset or set are refused until the check succeeds; sign-in unaffected|"Failed to check password. Please try again later."|
 |Outbound HL7 ORM (labs)|3|Lab order transmission|Order queues; M11 lab-transmission retry; results path unaffected|(no care block; transmission-lag alert)|
 |MAC / esMD / QIC filing channels|2|Nothing is transmitted today|Filing is made outside ChartWarden; the attempt is `needs_manual` with a guided checklist, and a missing receipt raises the nightly `submission.proof_missing` alert|"Electronic channel not configured. Use guided manual submission."|
 
@@ -764,7 +764,7 @@ the consuming module ships:
 |ADR|Affects|This catalog section|Decision needed|
 |---|-------|---------------------|----------------|
 |ADR-001|Stripe plan model (per-seat / per-patient-month / hybrid)|§6.11|Determines usage-metering wiring|
-|ADR-003|Telehealth vendor — **RESOLVED (ADR-0041): Daily.co default**|§6.21|Remaining: BAA execution + credential scope at onboarding|
+|ADR-003|Telehealth vendor — **RESOLVED (ADR-0041, amended 2026-12-23): self-hosted LiveKit target, Daily.co legacy adapter**|§6.21|Remaining: BAA execution + credential scope at onboarding|
 |ADR-005|CAHPS vendor default|§6.8|Sets the default partner + BAA|
 |ADR-006|EPCS certification timeline|§6.1|Enables controlled-substance prescribing path|
 |ADR-007|Routing provider (Mapbox vs OSRM self-hosted)|§6.22|Decides whether patient addresses leave the perimeter + BAA need|
