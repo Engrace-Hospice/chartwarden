@@ -2528,6 +2528,11 @@ jobs:
                 "test:m31:portal-telehealth-authz:live test:m30:phi-scope:live
                 test:m33:export-render:live test:m33:scheduled-jobs:live",
             }
+          - {
+              name: "G101 — M27/M30/M33 offboarding erasers",
+              members: ["M27/M30/M33 offboarding erasers"],
+              scripts: "test:offboarding:erasers:live",
+            }
           # ── M33 read path ──
           # F-044 / F-059: the dashboard READ path (catalog → dashboard → tile manifest → tile → metric
           # seam) and the D8 `reportable_scope` narrowing. Five of its eight assertions fail on the

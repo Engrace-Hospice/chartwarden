@@ -464,6 +464,7 @@
     "test:m8:note-closure:live": "vitest run apps/backend/__tests__/m8-note-closure.live.test.ts",
     "test:m8:findings:live": "vitest run apps/backend/__tests__/m8-findings.live.test.ts",
     "test:m7:change-proposals:live": "vitest run apps/backend/__tests__/m7-change-proposals.live.test.ts",
+    "test:offboarding:erasers:live": "vitest run apps/backend/__tests__/offboarding-erasers.live.test.ts",
     "test:m8:eraser:live": "vitest run apps/backend/__tests__/m8-encounter-eraser.live.test.ts",
     "test:m1:slug-alias:live": "vitest run packages/db/migrations/__tests__/m1-organization-slug-alias.live.test.ts",
     "test:m1:tenant-host:live": "vitest run apps/backend/__tests__/m1-tenant-host.live.test.ts",
