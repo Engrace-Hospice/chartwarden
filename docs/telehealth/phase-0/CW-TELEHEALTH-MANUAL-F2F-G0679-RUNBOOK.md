@@ -1,5 +1,7 @@
 # Manual Runbook — Telehealth Recertification Face-to-Face and G0679 Reconciliation
 
+> **In person only for now.** No video platform is approved. Every recertification face-to-face is in person; the telehealth steps apply only after a platform is approved and the runbook is revised and signed again. Chosen platform: self-hosted LiveKit, not yet active.
+
 **Status:** DRAFT for approval by the clinical director and the billing lead. Not in force until both sign section 9.
 **Applies to:** recertification face-to-face encounters conducted by video with service dates from January 1, 2027 through December 31, 2027.
 **Why this exists:** from January 1, 2027 every telehealth recertification face-to-face must be reported on the hospice claim with HCPCS G0679. ChartWarden's automated path is not approved for production. Until it is, this manual process is the control.
@@ -35,11 +37,11 @@ A telehealth face-to-face is allowed only if **every** line is satisfied. If any
 | 1 | The encounter is solely for hospice recertification | Purpose stated when scheduling |
 | 2 | The patient is entering a third or later benefit period, and the encounter date is no more than 30 calendar days before that period starts | Benefit period dates in the chart |
 | 3 | The encounter date is on or before December 31, 2027 | Calendar |
-| 4 | The patient is not in an area where a hospice enrollment moratorium bars telehealth | Current CMS position (moratorium FAQ, question 15, revised 12/21/2026): the nationwide moratorium does not remove this option for a hospice that is already enrolled. **Open decision with the owner:** does compliance confirm this interpretation in writing, and does any other area restriction apply to our service area? Until answered, the check is "not sure": schedule in person |
+| 4 | The patient is not in an area where a hospice enrollment moratorium bars telehealth | Current CMS position (moratorium FAQ, question 15, revised 12/21/2026): the nationwide moratorium does not remove this option for a hospice that is already enrolled. To "Is the patient in a hospice enrollment-moratorium area?" answer **No** for the CMS nationwide moratorium alone; **Yes** if CMS has named a moratorium for the patient's specific area; if unsure, ask Compliance |
 | 5 | The hospice is not under CMS enhanced oversight | [Compliance confirms and dates the check; re-check monthly] |
 | 6 | The performer is enrolled in Medicare, or is a valid opt-out practitioner | [Clinical lead verifies in PECOS or the opt-out record; write the date verified in the log] |
 | 7 | The encounter will be two-way, real-time **audio and video** with the patient | Audio-only does not qualify |
-| 8 | The video platform is approved for patient information | Approved platform: [name]. Agreement confirmed by [privacy officer] on [date]. Never LiveKit Cloud. **Open decision with the owner:** which external video platform is approved, and on what executed agreement? |
+| 8 | The video platform is approved for patient information | None approved. Chosen: self-hosted LiveKit, not yet active. Never LiveKit Cloud. Until approved, schedule in person. |
 
 ---
 
@@ -76,11 +78,11 @@ Use the face-to-face record on the patient's Election and Certification screen.
 - Write in the log who answered the eligibility questions.
 - Complete the **Attest** step. Signing a clinical note does not attest the face-to-face.
 
-**Open decision with the owner:** may anyone other than the performer complete a telehealth face-to-face record? Until answered, the performer completes it.
+Only the performer completes and attests a telehealth face-to-face.
 
 1. **Schedule** the face-to-face for the benefit period, naming the performer.
 2. **Complete** it: enter the actual encounter date; choose location **Telehealth**; answer the three eligibility questions.
-   - For the question "Is the patient in a hospice enrollment-moratorium area?": **open decision with the owner:** what answer must staff give while the nationwide moratorium is in effect, and who approves that instruction? Do not guess; until answered, schedule in person.
+   - For the question "Is the patient in a hospice enrollment-moratorium area?": answer **No** for the CMS nationwide moratorium alone; **Yes** if CMS has named a moratorium for the patient's specific area; if unsure, ask Compliance.
    - Check the location and date before completing. If either is wrong afterwards, tell the clinical lead; the correction is made under section 1, and billing excludes the mistaken record.
 3. **Attest** it. The performer must do this personally, signed in as themselves.
    - **Use the written attestation** (at least 100 characters), and include every item in 4.1.
