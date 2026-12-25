@@ -1,6 +1,6 @@
 // The M13 eMAR, M14 IDG and M15 discipline-plan record erasers: orchestration over their in-memory stores (what is
 // counted on the destruction certificate, what boundary reaches the store, what order the steps run in). The Drizzle
-// stores of M13 and M14 are proven on real Postgres in m13-m14-eraser.live.test.ts.
+// stores of all three are proven on real Postgres in m13-m14-eraser.live.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import {
   createDrizzleEmarEraseStore,
@@ -137,20 +137,26 @@ describe("M15 discipline_plan_record eraser", () => {
     });
   });
 
-  it("scrubs PHI payloads before the delete pass, so a failed delete leaves them unreadable", async () => {
-    const calls: string[] = [];
+  it("hands the certificate boundary, or else now, to one atomic store call", async () => {
+    const { store } = createInMemoryDisciplinePlanEraseStore();
+    const spy = vi.spyOn(store, "erasePatient");
+    await eraseDisciplinePlanRecord(ORG, PATIENT, store, { now: () => NOW });
+    await eraseDisciplinePlanRecord(ORG, PATIENT, store, {
+      now: () => NOW,
+      retentionAsOf: CERT_BOUNDARY,
+    });
+    expect(spy.mock.calls).toEqual([
+      [ORG, PATIENT, NOW],
+      [ORG, PATIENT, CERT_BOUNDARY],
+    ]);
+  });
+
+  it("surfaces a failed erase", async () => {
     const run = eraseDisciplinePlanRecord(ORG, PATIENT, {
-      lockPatient: async () => void calls.push("lock"),
-      scrubPayloads: async () => {
-        calls.push("scrub");
-        return 1;
-      },
-      erasePatientRecords: async () => {
-        calls.push("delete");
+      erasePatient: async () => {
         throw new Error("permission denied");
       },
     });
     await expect(run).rejects.toThrow("permission denied");
-    expect(calls).toEqual(["lock", "scrub", "delete"]);
   });
 });

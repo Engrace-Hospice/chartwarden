@@ -14,10 +14,12 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
 import {
   buildM6WorkerDeps,
   runF2fWindowMissedScanCron,
 } from "../src/modules/06-admission/jobs/cron-workers";
+import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 import { admitViaQualifiedReferral, registerM5IntakeSeams } from "./_m6-admit";
@@ -271,7 +273,7 @@ describe.skipIf(!DB_URL)("M6 compliance-window write lifecycle — LIVE Postgres
         "UPDATE election_period SET expected_start = current_date + 10 WHERE id=$1",
         [period3Id],
       );
-      const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+      const yesterday = addCalendarDays(orgToday(), -1); // the ORG's day, as the service reads it
       const done = await svc.completeF2f(ORG_A, f2f.id, f2f.version, yesterday);
       const attested = await svc.attestF2f(
         ORG_A,
