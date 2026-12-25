@@ -66,6 +66,8 @@ import {
   ElectionVoidSchema,
   F2fAttestSchema,
   F2fCompleteSchema,
+  F2fCorrectionApproveSchema,
+  F2fCorrectionSchema,
   F2fOverrideWindowSchema,
   F2fScheduleSchema,
   IdParamsSchema,
@@ -230,6 +232,8 @@ const F2F_READ = P("f2f.read");
 const F2F_COMPLETE = P("f2f.complete");
 const F2F_ATTEST = P("f2f.attest");
 const F2F_WINDOW_OVERRIDE = P("f2f.window_override");
+const F2F_CORRECT = P("f2f.correct");
+const F2F_CORRECT_APPROVE = P("f2f.correct_approve");
 const LOC_READ = P("loc.read");
 const LOC_CHANGE = P("loc.change");
 const REVOCATION_CREATE = P("revocation.create");
@@ -247,6 +251,14 @@ const ABAC_F2F_ATTEST = requireAbac("f2f.attest", M6_ROLE_PREDICATE_NAMES.f2fAtt
 const ABAC_F2F_OVERRIDE = requireAbac(
   "f2f.window_override",
   M6_ROLE_PREDICATE_NAMES.f2fWindowOverride,
+) as PreHandler;
+const ABAC_F2F_CORRECT = requireAbac(
+  "f2f.correct",
+  M6_ROLE_PREDICATE_NAMES.f2fCorrect,
+) as PreHandler;
+const ABAC_F2F_CORRECT_APPROVE = requireAbac(
+  "f2f.correct_approve",
+  M6_ROLE_PREDICATE_NAMES.f2fCorrectApprove,
 ) as PreHandler;
 // 42 CFR 418.26(b) — the cosigner must be in the discharge-order signer set for THIS discharge's date/chart.
 const ABAC_DISCHARGE_ORDER_SIGNER = requireAbac(
@@ -1282,6 +1294,35 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
         body.ifVersion,
         userId,
       );
+    },
+  );
+
+  // Correction of a face-to-face entered in error: two routes, two people. The requester (privacy officer) holds no
+  // admission scope by design; the approving doctor is also held to the ordinary admission scope.
+  app.post(
+    "/api/v1/face-to-face/:id/correction",
+    { preHandler: [F2F_CORRECT, ABAC_F2F_CORRECT] },
+    async (request, reply) => {
+      const { organizationId, userId } = actorOf(request);
+      const body = parse(F2fCorrectionSchema, request.body);
+      const res = await service.requestF2fCorrection(organizationId, idOf(request), body, userId);
+      return reply.code(201).send(res);
+    },
+  );
+
+  app.post(
+    "/api/v1/face-to-face/:id/correction/approve",
+    {
+      preHandler: [
+        F2F_CORRECT_APPROVE,
+        ABAC_F2F_CORRECT_APPROVE,
+        admissionScope("f2f.correct_approve", "f2f"),
+      ],
+    },
+    async (request) => {
+      const { organizationId, userId } = actorOf(request);
+      const body = parse(F2fCorrectionApproveSchema, request.body);
+      return service.approveF2fCorrection(organizationId, idOf(request), body.ifVersion, userId);
     },
   );
 

@@ -327,6 +327,8 @@ export interface ClaimRangeFaceToFace {
   readonly encounterDate: string | null;
   /** FY2027 (CR 14495) — `telehealth` / `in_person` from `encounter_location`; `null` when not recorded. */
   readonly modality: "in_person" | "telehealth" | null;
+  /** A record this period relied on was entered in error and nothing attested replaces it yet. */
+  readonly correctionHold?: boolean;
 }
 
 export interface ClaimRangeLevelOfCarePeriod {
@@ -600,20 +602,27 @@ export async function claimAssemblyRangeContextForOrg(
       )) {
         const rows = f2fRows.filter((r) => r.electionPeriodId === periodId);
         const pick = pickFaceToFace(rows); // F-217 — shared with the adequacy predicate
-        if (!pick) continue;
-        const encounterDate = localDateN(pick.encounterDate);
-        const modality = f2fModalityOf(pick.encounterLocation);
-        const telehealthInRange =
-          modality === "telehealth" &&
-          encounterDate !== null &&
-          encounterDate >= range.from &&
-          encounterDate <= range.to;
-        if (!overlappingSet.has(periodId) && !telehealthInRange) continue;
+        const inRange = (r: (typeof rows)[number]): boolean => {
+          const on = localDateN(r.encounterDate);
+          return (
+            f2fModalityOf(r.encounterLocation) === "telehealth" &&
+            on !== null &&
+            on >= range.from &&
+            on <= range.to
+          );
+        };
+        // A record entered in error holds the claim that would have used it, until an attested row replaces it.
+        const overlaps = overlappingSet.has(periodId);
+        const held =
+          pick?.status !== "attested" &&
+          rows.some((r) => r.status === "entered_in_error" && (overlaps || inRange(r)));
+        if (!held && (!pick || (!overlaps && !inRange(pick)))) continue;
         faceToFace.push({
           electionPeriodSequence: sequenceOf.get(periodId)!,
-          attested: pick.status === "attested",
-          encounterDate,
-          modality,
+          attested: pick?.status === "attested",
+          encounterDate: pick ? localDateN(pick.encounterDate) : null,
+          modality: pick ? f2fModalityOf(pick.encounterLocation) : null,
+          ...(held ? { correctionHold: true } : {}),
         });
       }
     }

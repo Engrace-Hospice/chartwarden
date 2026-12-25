@@ -649,6 +649,28 @@ export interface Page<T> {
 }
 
 /** A summary row for the list routes (state + version + the resource's create instant). */
+export interface F2fCorrectionRequest {
+  readonly reason: string;
+  readonly createReplacement: boolean;
+}
+
+export interface F2fCorrectionApproval extends MutationResult {
+  readonly replacementId: string | null;
+}
+
+export interface F2fCorrectionFacts {
+  readonly correction: {
+    readonly reason: string;
+    readonly createReplacement: boolean;
+    readonly requestedByUserId: string;
+    readonly requestedAt: string;
+    readonly approvedByUserId: string | null;
+    readonly approvedAt: string | null;
+    readonly replacementFaceToFaceId: string | null;
+  } | null;
+  readonly correctsFaceToFaceId: string | null;
+}
+
 export interface SummaryRow {
   readonly id: string;
   readonly state: string;
@@ -1208,6 +1230,20 @@ export interface AdmissionRouteService {
     ifVersion: number,
     actorUserId: string,
   ): Promise<MutationResult>;
+  /** Ask for a completed or attested F2F to be marked entered in error. Changes nothing on the record. */
+  requestF2fCorrection(
+    organizationId: string,
+    id: string,
+    input: F2fCorrectionRequest,
+    actorUserId: string,
+  ): Promise<MutationResult>;
+  /** The second person: marks the original and opens the replacement, if one was asked for. */
+  approveF2fCorrection(
+    organizationId: string,
+    id: string,
+    ifVersion: number,
+    actorUserId: string,
+  ): Promise<F2fCorrectionApproval>;
   // LOC (routes 33–35)
   changeLoc(
     organizationId: string,
@@ -2873,6 +2909,17 @@ export function createInMemoryAdmissionBackend(seed: AdmissionBackendSeed = {}):
       void actorUserId;
       const rec = get(organizationId, id, "f2f") ?? notFound(id);
       return transition(rec, rec.state, ifVersion, "m6.f2f.window_overridden");
+    },
+    // Route-level stub: the two-person rules and the linked replacement live in the DB service (live-tested).
+    async requestF2fCorrection(organizationId, id) {
+      return summary(get(organizationId, id, "f2f") ?? notFound(id));
+    },
+    async approveF2fCorrection(organizationId, id, ifVersion) {
+      const rec = get(organizationId, id, "f2f") ?? notFound(id);
+      return {
+        ...transition(rec, "entered_in_error", ifVersion, "m6.f2f.entered_in_error"),
+        replacementId: null,
+      };
     },
 
     async changeLoc(

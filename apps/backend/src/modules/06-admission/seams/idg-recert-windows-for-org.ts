@@ -32,7 +32,7 @@
 import { type DbClient, organizationTimezone, schema } from "@chartwarden/db";
 import { localDateInTimeZone } from "@chartwarden/shared/dates";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
 import {
   addCalendarDays,
   computeF2fWindow,
@@ -285,6 +285,7 @@ export async function idgRecertWindowsForOrg(
                 and(
                   eq(F2F.organizationId, organizationId),
                   inArray(F2F.electionPeriodId, periodIds),
+                  ne(F2F.status, "entered_in_error"),
                 ),
               );
       const f2fByPeriodId = new Map<string, { status: string; scheduledDate: string | null }[]>();

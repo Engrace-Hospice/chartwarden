@@ -62,6 +62,7 @@ import type { RevalidateConsumerJob } from "../jobs/m23-jobs";
 export const M23_REVALIDATE_TRIGGER_EVENTS = [
   "m6.cti.signed",
   "m6.f2f.attested",
+  "m6.f2f.entered_in_error",
   "m6.loc.changed",
   "m6.election.period_ended",
   "m8.encounter.cosigned",

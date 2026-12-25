@@ -10,7 +10,20 @@ export interface ElectionCertificationResourceDetail {
 
 export type ElectionStatementDetail = ElectionCertificationResourceDetail;
 export type CtiDetail = ElectionCertificationResourceDetail;
-export type FaceToFaceDetail = ElectionCertificationResourceDetail;
+/** A face-to-face, with its correction (if requested) and the record it replaces. */
+export interface FaceToFaceDetail extends ElectionCertificationResourceDetail {
+  encounterDate?: string | null;
+  correction?: {
+    reason: string;
+    createReplacement: boolean;
+    requestedByUserId: string;
+    requestedAt: string;
+    approvedByUserId: string | null;
+    approvedAt: string | null;
+    replacementFaceToFaceId: string | null;
+  } | null;
+  correctsFaceToFaceId?: string | null;
+}
 
 /** The §3.2 `f2f_encounter_location` alphabet (R-F2F-05). */
 export type F2fEncounterLocation =
@@ -77,6 +90,11 @@ export interface ElectionCertificationApi {
   getElectionStatement(id: string): Promise<ElectionStatementDetail>;
   getCti(id: string): Promise<CtiDetail>;
   getFaceToFace(id: string): Promise<FaceToFaceDetail>;
+  requestFaceToFaceCorrection(
+    id: string,
+    input: { reason: string; createReplacement: boolean },
+  ): Promise<void>;
+  approveFaceToFaceCorrection(id: string, input: { ifVersion: number }): Promise<void>;
   completeFaceToFace(id: string, input: CompleteFaceToFaceInput): Promise<void>;
   attestFaceToFace(id: string, input: AttestFaceToFaceInput): Promise<void>;
   /** The patient's notes signed on `serviceDate` (optionally by `authorUserId`) — the R-F2F-06 candidates. */
@@ -138,6 +156,22 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
         params: { path: { id } },
       });
       return detailOrThrow(data, error);
+    },
+
+    async requestFaceToFaceCorrection(id, input) {
+      const { error } = await client.POST("/api/v1/face-to-face/{id}/correction", {
+        params: { path: { id } },
+        body: input,
+      });
+      if (error) throw new FaceToFaceWriteError(errorCode(error));
+    },
+
+    async approveFaceToFaceCorrection(id, input) {
+      const { error } = await client.POST("/api/v1/face-to-face/{id}/correction/approve", {
+        params: { path: { id } },
+        body: input,
+      });
+      if (error) throw new FaceToFaceWriteError(errorCode(error));
     },
 
     async completeFaceToFace(id, input) {

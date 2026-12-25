@@ -455,6 +455,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "messaging.urgent.receive",
       "messaging.break_glass.invoke",
       ...M6_MEDICAL_DIRECTOR_READ_GRANTS,
+      // Migration 1634: the doctor who approves the privacy officer's face-to-face correction.
+      "f2f.correct_approve",
       ...(ADMITTING_CLINICIAN_DEFAULT_GRANTS.medical_director ?? []),
       ...(CARE_PLAN_DEFAULT_GRANTS.medical_director ?? []),
     ],
@@ -581,7 +583,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     description: "§164.530(a) privacy official.",
     floor: SYSTEM_LOCKED_FLOORS.hipaa_privacy_officer,
     // WP 5.6 (ADR-0055 D9): the second role that countersigns a sole officer's self-approved message redaction (migration 1165).
-    grants: ["messaging.redact.countersign"],
+    // Migration 1634: asks for a face-to-face entered in error to be marked; a doctor approves.
+    grants: ["messaging.redact.countersign", "f2f.correct"],
   },
   {
     key: "hipaa_security_officer",

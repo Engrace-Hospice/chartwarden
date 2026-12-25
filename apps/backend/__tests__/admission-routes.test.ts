@@ -104,8 +104,14 @@ const PERMISSION_SEED = [
   },
   {
     userId: "md_1",
-    permissions: ["f2f.attest", "discharge.for_cause", "discharge.cosign_for_cause"],
+    permissions: [
+      "f2f.attest",
+      "f2f.correct_approve",
+      "discharge.for_cause",
+      "discharge.cosign_for_cause",
+    ],
   },
+  { userId: "po_1", permissions: ["f2f.correct"] },
   {
     userId: "md_2",
     permissions: ["f2f.attest", "discharge.for_cause", "discharge.cosign_for_cause"],
@@ -1006,6 +1012,31 @@ describe("M6-T06 — admission routes (§4.1–4.2, §4.5 gating)", () => {
     expect(res.statusCode).toBe(200);
     expect(seen).toHaveLength(1);
     expect(seen[0]).toContain(LONG_NARRATIVE);
+    await app.close();
+  });
+
+  it("f2f correction — only the privacy officer requests, only a doctor without an admin role approves", async () => {
+    const { app } = makeServer();
+    const status = async (headers: Record<string, string>, path: string, payload: object) =>
+      (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/face-to-face/${F2F}/correction${path}`,
+          headers,
+          payload,
+        })
+      ).statusCode;
+    const request = { reason: LONG_NARRATIVE, createReplacement: true };
+    const PO = { ...RN, "x-test-user": "po_1", "x-test-roles": "hipaa_privacy_officer" };
+
+    expect(await status({ ...PO, "x-test-roles": "org_admin" }, "", request)).toBe(403);
+    expect(await status(MD, "", request)).toBe(403); // a doctor cannot open one
+    expect(await status(PO, "", request)).toBe(201);
+
+    expect(await status(PO, "/approve", { ifVersion: 1 })).toBe(403);
+    const adminDoctor = { ...MD, "x-test-roles": "medical_director,org_admin" };
+    expect(await status(adminDoctor, "/approve", { ifVersion: 1 })).toBe(403);
+    expect(await status(MD, "/approve", { ifVersion: 1 })).toBe(200);
     await app.close();
   });
 

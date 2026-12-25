@@ -140,5 +140,43 @@ export const faceToFaceEncounters = pgTable(
   }),
 );
 
+/**
+ * The auditable correction of one face-to-face row (migration 1633): who asked and why, who approved, and the row that
+ * replaces it. One per corrected row; append-only after approval (DB trigger).
+ */
+export const faceToFaceCorrections = pgTable(
+  "face_to_face_correction",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    providerEntityId: uuid("provider_entity_id").references(() => providerEntities.id, {
+      onDelete: "restrict",
+    }),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "restrict" }),
+    faceToFaceEncounterId: uuid("face_to_face_encounter_id")
+      .notNull()
+      .references(() => faceToFaceEncounters.id, { onDelete: "restrict" }),
+    reason: text("reason").notNull(),
+    createReplacement: boolean("create_replacement").notNull(),
+    requestedByUserId: uuid("requested_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    replacementFaceToFaceEncounterId: uuid("replacement_face_to_face_encounter_id").references(
+      () => faceToFaceEncounters.id,
+      { onDelete: "restrict" },
+    ),
+  },
+  (t) => ({
+    originalUnique: uniqueIndex("f2f_correction_original_uq").on(t.faceToFaceEncounterId),
+  }),
+);
+
 export type FaceToFaceEncounter = typeof faceToFaceEncounters.$inferSelect;
 export type NewFaceToFaceEncounter = typeof faceToFaceEncounters.$inferInsert;

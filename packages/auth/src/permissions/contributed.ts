@@ -1141,6 +1141,19 @@ export const M6_CONTRIBUTED_PERMISSIONS = {
     category: "compliance",
     abac: "f2f.window_override",
   },
+  // Correction of a record entered in error takes two people (migration 1634).
+  "f2f.correct": {
+    resource: "f2f",
+    action: "correct",
+    category: "compliance",
+    abac: "f2f.is_privacy_officer",
+  },
+  "f2f.correct_approve": {
+    resource: "f2f",
+    action: "correct_approve",
+    category: "clinical",
+    abac: "f2f.is_correction_approver",
+  },
   // --- Level of care (routes 33–35) ---
   "loc.read": { resource: "loc", action: "read", category: "clinical", abac: "admission.scope" },
   "loc.change": {

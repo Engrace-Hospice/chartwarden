@@ -1,7 +1,7 @@
 // @chartwarden/billing — M23 §11.A validation-framework barrel (D1, spec §4.5). Re-exports the pure rule
 // MODEL (the `Rule` interface, the `ValidationContext` aggregate snapshot, `RuleResult` + its
 // `pass`/`fail`/`skip` constructors, the severity/category unions, the context helpers), the rule
-// REGISTRY (`BillingRuleRegistry` + `runRules` + `summarizeRuleRun`), and the 26 platform-default rules
+// REGISTRY (`BillingRuleRegistry` + `runRules` + `summarizeRuleRun`), and the 27 platform-default rules
 // assembled into a freshly-built default registry. PURE DOMAIN throughout — no Fastify, no Drizzle/DB, no
 // BullMQ, no `@chartwarden/db`, no `getSeam`, no clock; no PHI.
 //
@@ -35,6 +35,7 @@ import { electionPeriodActive } from "./election-period-active";
 import { eligibilityCheckFreshness30d } from "./eligibility-freshness";
 import { evvBracketCoherence } from "./evv-coherence";
 import { f2fAttestedForRecert } from "./f2f-attested";
+import { f2fCorrectionHold } from "./f2f-correction-hold";
 import {
   G0679_ALLOWED_TOB_PREFIXES,
   G0679_EFFECTIVE_FROM,
@@ -62,7 +63,7 @@ import {
 import { rhcCarryOverHetsFresh } from "./rhc-carry-over-hets";
 import { siaCalculationCorrect } from "./sia-calculation";
 import { tobAndDatesConsistency } from "./tob-dates-consistency";
-// ── the 26 platform-default rules (one file per rule) ──────────────────────────────────────────────────
+// ── the 27 platform-default rules (one file per rule) ──────────────────────────────────────────────────
 import type { Rule } from "./types";
 import { visitLinesReportable } from "./visit-lines-reportable";
 
@@ -90,6 +91,7 @@ export {
   eligibilityCheckFreshness30d,
   evvBracketCoherence,
   f2fAttestedForRecert,
+  f2fCorrectionHold,
   f2fTelehealthG0679,
   icd10Sequencing,
   ipuCapProjection,
@@ -109,7 +111,7 @@ export {
 };
 
 /**
- * The 26 platform-default validation rules (§4.5 table order, then the RHC carry-over warning, the FY2027 election addendum rule, the claim-total balance rule, the unreportable-visit warning, and the admission-code and CBSA value-code rules). This is the canonical platform-floor set
+ * The 27 platform-default validation rules (§4.5 table order, then the RHC carry-over warning, the FY2027 election addendum rule, the claim-total balance rule, the unreportable-visit warning, and the admission-code and CBSA value-code rules). This is the canonical platform-floor set
  * the Phase-3 composition root registers (then layers MAC-profile + tenant-overlay rules atop, then
  * freezes). Frozen tuple — the array itself is immutable; the `Rule` objects are already `readonly`.
  */
@@ -145,10 +147,12 @@ export const DEFAULT_BILLING_RULES: readonly Rule[] = Object.freeze([
   admissionCodesPresent,
   // CMS ch. 11 §30.3 — value codes 61 / G8 (the wage-index CBSA); blocks when one cannot be resolved.
   cbsaValueCodesPresent,
+  // A face-to-face entered in error holds the claim until an attested replacement exists.
+  f2fCorrectionHold,
 ]);
 
 /**
- * Build a fresh, UN-frozen registry pre-populated with the 26 platform-default rules. The Phase-3 boot
+ * Build a fresh, UN-frozen registry pre-populated with the 27 platform-default rules. The Phase-3 boot
  * calls this, registers any MAC-profile / tenant-overlay rules, then `freeze()`s. A factory (not a shared
  * singleton) so each composition / test gets an isolated, mutable-until-frozen registry.
  */

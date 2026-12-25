@@ -262,6 +262,8 @@ export interface FaceToFaceSnapshot {
   readonly encounterDate: IsoDate | null;
   /** FY2027 (CR 14495) — drives the G0679 line; `null` = modality not recorded. */
   readonly modality: F2fModality | null;
+  /** A record this period relied on was entered in error and nothing attested replaces it yet. */
+  readonly correctionHold?: boolean;
 }
 
 /** A level-of-care period within the claim range (M6 `LevelOfCareReader`). */

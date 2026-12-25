@@ -113,6 +113,11 @@ import {
   pickOnePerPeriod,
 } from "./election-cert-picks";
 import { completeActiveElectionPeriod } from "./election-period-completion";
+import {
+  approveF2fCorrectionDb,
+  readF2fCorrectionFacts,
+  requestF2fCorrectionDb,
+} from "./f2f-correction-service-db";
 import { readF2fTelehealthIdentities } from "./f2f-telehealth-identity";
 import {
   type AdmissionReadinessFacts,
@@ -1573,7 +1578,7 @@ export function createDbAdmissionRouteService(
             windowOverride: F2F.windowOverride,
           })
           .from(F2F)
-          .where(eq(F2F.electionPeriodId, period.id))
+          .where(and(eq(F2F.electionPeriodId, period.id), ne(F2F.status, "entered_in_error")))
           .orderBy(desc(F2F.createdAt))
           .limit(1)
       : [null];
@@ -2706,6 +2711,7 @@ export function createDbAdmissionRouteService(
           : null;
         return {
           ...toSummary(r),
+          ...(await readF2fCorrectionFacts(tx as DbClient, id)),
           electionPeriodId: r.electionPeriodId,
           scheduledClinicianId: r.scheduledClinicianId,
           clinicianRole: r.clinicianRole,
@@ -5581,6 +5587,11 @@ export function createDbAdmissionRouteService(
         return { id: r.id, state: r.status, version: Number(r.version) };
       });
     },
+
+    requestF2fCorrection: (organizationId, id, input, actorUserId) =>
+      requestF2fCorrectionDb(db, organizationId, id, input, actorUserId),
+    approveF2fCorrection: (organizationId, id, ifVersion, actorUserId) =>
+      approveF2fCorrectionDb(db, outbox, organizationId, id, ifVersion, actorUserId),
 
     // ── M6L-T04: level-of-care period (§2.3.5) ────────────────────────────────────────────────────
     async changeLoc(

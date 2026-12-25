@@ -496,6 +496,15 @@ export const F2fOverrideWindowSchema = Type.Object({
   ifVersion: Version(),
 });
 
+export const F2fCorrectionSchema = Type.Object({
+  reason: Reason(20, 1000),
+  createReplacement: Type.Boolean(),
+});
+
+export const F2fCorrectionApproveSchema = Type.Object({
+  ifVersion: Version(),
+});
+
 // ── Level of care (routes 33–35) ─────────────────────────────────────────────────────────────────
 // `newLevel` uses the SAME canonical LevelOfCare strings as everywhere else in this module (M6's own
 // `LEVELS_OF_CARE` validation, M24's `LOC_BY_M6_ENUM`) — a prior short-code scheme (rhc/crc/gip/iri) never

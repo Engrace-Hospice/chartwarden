@@ -44,6 +44,9 @@ export const FULL_CATALOG_EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   // 1515, NOTE_CLOSURE_DEFAULT_GRANTS); an administrator is not a clinical supervisor, so never an org-admin or superadmin default.
   // `encounter.closure_policy_admin` is deliberately NOT here: administrators and the DON set the tenant's closure policy.
   "encounter.closure_override",
+  // Migration 1634: the privacy officer corrects a face-to-face and a doctor approves; never an administrator default.
+  "f2f.correct",
+  "f2f.correct_approve",
 ]);
 
 /**

@@ -154,7 +154,7 @@ export function formatDetailDateTime(value: string | null | undefined): string {
 
 export function detailStatusTone(state: string): StatusTone {
   if (state === "signed" || state === "attested" || state === "completed") return "success";
-  if (state === "voided" || state === "expired") return "neutral";
+  if (state === "voided" || state === "expired" || state === "entered_in_error") return "neutral";
   if (state === "late" || state === "overdue") return "warning";
   return "progress";
 }

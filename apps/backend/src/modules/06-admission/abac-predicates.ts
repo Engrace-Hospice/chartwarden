@@ -27,7 +27,7 @@ import {
   registerPredicateIdempotent,
 } from "@chartwarden/auth";
 import { getSeam } from "../../bootstrap/index";
-import { F2F_PERFORMER_ROLE_KEYS } from "./certification/f2f-performer";
+import { F2F_MD_ROLE_KEYS, F2F_PERFORMER_ROLE_KEYS } from "./certification/f2f-performer";
 import {
   MEDICAL_DIRECTOR_ROLE_KEY,
   PHYSICIAN_DESIGNEE_ROLE_KEY,
@@ -47,6 +47,8 @@ export const M6_ABAC_PREDICATES = [
   "f2f.is_hospice_clinician",
   "f2f.is_hospice_md_or_np",
   "f2f.window_override",
+  "f2f.is_privacy_officer",
+  "f2f.is_correction_approver",
   "discharge.is_order_signer",
   "compliance.scope",
   "compliance.window_override",
@@ -58,6 +60,8 @@ export const M6_ABAC_PREDICATES = [
 export const M6_ROLE_PREDICATE_NAMES = {
   f2fAttest: "f2f.is_hospice_md_or_np",
   f2fWindowOverride: "f2f.window_override",
+  f2fCorrect: "f2f.is_privacy_officer",
+  f2fCorrectApprove: "f2f.is_correction_approver",
   dischargeOrderSigner: "discharge.is_order_signer",
   complianceWindowOverride: "compliance.window_override",
 } as const;
@@ -65,6 +69,7 @@ export const M6_ROLE_PREDICATE_NAMES = {
 // GAP-022 — 42 CFR 418.22 / spec R-F2F-01: only a hospice physician or NP attests the F2F. RN and
 // RN case manager are NOT admitted (they were: an RN scheduled as performer could attest a recert F2F).
 const MD_OR_NP = F2F_PERFORMER_ROLE_KEYS;
+const ADMINISTRATOR_ROLES: readonly string[] = ["org_admin", "administrator", "tenant_admin"];
 
 const UNSITED_ADMISSION_ROLES = [
   "intake_coordinator",
@@ -330,6 +335,11 @@ export function buildAdmissionAbacPredicates(
     },
     "f2f.is_hospice_md_or_np": async (context) => MD_OR_NP.some((r) => hasRole(context, r)),
     "f2f.window_override": async (context) => hasRole(context, "compliance_officer"),
+    // Correcting a face-to-face takes two people: the privacy officer asks, a doctor who is not an administrator agrees.
+    "f2f.is_privacy_officer": async (context) => hasRole(context, "hipaa_privacy_officer"),
+    "f2f.is_correction_approver": async (context) =>
+      context.roles.some((r) => F2F_MD_ROLE_KEYS.has(r)) &&
+      !context.roles.some((r) => ADMINISTRATOR_ROLES.includes(r)),
     "discharge.is_order_signer": async (context, target) => {
       const id = targetId(target);
       const facts = id ? await resolver.loadDischargeSigning(context.organizationId, id) : null;
