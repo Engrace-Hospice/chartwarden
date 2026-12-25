@@ -183,7 +183,13 @@ async function loadSubscriber(
     organizationId: claim.organizationId,
     id: claim.patientId,
   });
-  const sex = patient?.administrativeSex;
+  // M5 stores the clinical vocabulary; X12 INS02 requires the one-character code.
+  const sex =
+    patient?.administrativeSex === "male"
+      ? "M"
+      : patient?.administrativeSex === "female"
+        ? "F"
+        : patient?.administrativeSex;
   const gaps: ClaimGap[] = [];
   if (sex !== "M" && sex !== "F") gaps.push(gap("subscriber.sex", "missing"));
   if (!patient?.dateOfBirth) gaps.push(gap("subscriber.dateOfBirth", "missing"));

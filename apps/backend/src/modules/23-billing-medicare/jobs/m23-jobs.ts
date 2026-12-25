@@ -89,6 +89,7 @@ import { BAA_EXPIRY_WARN_DAYS, baaDaysLeft, baaEnded } from "../tenant-clearingh
 import type { BaaEnding } from "../tenant-clearinghouse/baa-expiry-notice";
 import { reportRevokedResponsesPending } from "../tenant-clearinghouse/revoked-responses-alert";
 import { isVoidM23Claim } from "../void-claim";
+import type { ClaimSubmitJob, StediTestClaimWorkerDeps } from "./claim-submit-types";
 import { CLAIMMD_M23_PAYER_ROUTES_ENV, CLEARINGHOUSE_PAYER_ID_ENV } from "./clearinghouse-context";
 import {
   ClearinghouseTransportError,
@@ -130,6 +131,7 @@ import {
   M23_QUEUE_PARAMS,
   m23JobId,
 } from "./queues";
+import { runSyntheticStediClaimSubmit } from "./stedi-test-claim-worker";
 import {
   type GenerateTransferNotice,
   type TransferNoticeSubmitJob,
@@ -179,18 +181,8 @@ export function unboundWorkerPort(portName: string, hint: string): never {
 // from the dedupe key) before `Queue.add`. The workers below read `organizationId` from `job.data` and
 // fail-closed when it is absent.
 
-export interface ClaimSubmitJob {
-  readonly organizationId: string;
-  readonly claimId: string;
-  readonly submissionId: string;
-  readonly claimControlNumber: string;
-  readonly externalPatientControlNumber: string;
-  readonly attemptIndex: number;
-  readonly expectedRouteFingerprint?: string;
-  readonly reviewedSourceFingerprint?: string;
-  /** A queue hint only. The worker must re-read the matching durable authorization. */
-  readonly syntheticAuthorizationId?: string;
-}
+// `ClaimSubmitJob` lives in a leaf file (the isolated Stedi Test worker needs it and is imported by this file).
+export type { ClaimSubmitJob };
 export interface ClaimSubmitRetryJob {
   readonly organizationId: string;
   readonly claimId: string;
@@ -619,6 +611,9 @@ export interface M23WorkerDeps {
     readonly credentialReference: string;
     readonly transport: Pick<ClearinghouseTransport, "submitClaim">;
   };
+  readonly syntheticStediTestTransport?: StediTestClaimWorkerDeps["syntheticStediTestTransport"];
+  readonly syntheticStediArtifactStore?: StediTestClaimWorkerDeps["syntheticStediArtifactStore"];
+  readonly syntheticStediResponseStore?: StediTestClaimWorkerDeps["syntheticStediResponseStore"];
   readonly hets?: HetsEligibilityPort;
   readonly noticeWindow?: NoticeWindowPort;
   readonly validationRunner?: ClaimValidationRunnerPort;
@@ -666,6 +661,9 @@ export type M23ClaimSubmissionWorkerDeps = Pick<
   | "syntheticClaimRenderer"
   | "syntheticClaim837i"
   | "syntheticClaimMdTestTransport"
+  | "syntheticStediTestTransport"
+  | "syntheticStediArtifactStore"
+  | "syntheticStediResponseStore"
   | "logger"
 >;
 
@@ -1587,6 +1585,9 @@ export async function runSyntheticClaimSubmit(
   job: ClaimSubmitJob,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<void> {
+  if (env.SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT === "1") {
+    return runSyntheticStediClaimSubmit(deps, job, env);
+  }
   if (
     !job.syntheticAuthorizationId ||
     !(
@@ -4578,6 +4579,9 @@ export function buildM23WorkerDeps(deps: {
   renderClaim?: typeof renderClaimForTransport;
   syntheticClaim837i?: M23WorkerDeps["syntheticClaim837i"];
   syntheticClaimMdTestTransport?: M23WorkerDeps["syntheticClaimMdTestTransport"];
+  syntheticStediTestTransport?: M23WorkerDeps["syntheticStediTestTransport"];
+  syntheticStediArtifactStore?: M23WorkerDeps["syntheticStediArtifactStore"];
+  syntheticStediResponseStore?: M23WorkerDeps["syntheticStediResponseStore"];
   hets?: HetsEligibilityPort;
   noticeWindow?: NoticeWindowPort;
   validationRunner?: ClaimValidationRunnerPort;
@@ -4608,6 +4612,9 @@ export function buildM23WorkerDeps(deps: {
     renderClaim: deps.renderClaim,
     syntheticClaim837i: deps.syntheticClaim837i,
     syntheticClaimMdTestTransport: deps.syntheticClaimMdTestTransport,
+    syntheticStediTestTransport: deps.syntheticStediTestTransport,
+    syntheticStediArtifactStore: deps.syntheticStediArtifactStore,
+    syntheticStediResponseStore: deps.syntheticStediResponseStore,
     hets: deps.hets,
     noticeWindow: deps.noticeWindow,
     validationRunner: deps.validationRunner,

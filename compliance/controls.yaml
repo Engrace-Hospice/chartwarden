@@ -2108,6 +2108,35 @@ controls:
       owner: security-officer
       review_by: 2027-01-31
 
+  - id: CW-AC-57
+    title: >-
+      The isolated Stedi Test lane is a sibling of the Claim.MD qualification lane (CW-AC-56) for the private bilch2r1 database and synthetic onboarding tenant. A distinct stedi_test grant (migration 1613) binds the provider, claim and version, submission, rendered artifact digest, Stedi test account reference, fixture credential reference and route-approval reference, payer route (a format fixture, not a verified Medicare route), destination endpoint, operator membership and expiry; the fake and Claim.MD grants keep their own account and route checks. The runtime is refused unless the opt-in flag is set, NODE_ENV is development, the database is the local bilch2r1 one as chartwarden_app and no production Stedi vendor or key is configured; the STEDI_TEST_* and SYNTHETIC_* variables it reads are not delivered to any production service (arch:compose-policy). New outbound authorization and the worker's final pre-dispatch reservation additionally require claim state READY and verify that the claim points to its latest successful validation run with no unresolved blocking findings; the grant separately binds the claim version and rendered artifact digest. The dedicated worker rechecks the grant and the exact encrypted request artifact before its one POST and fences dispatch: an ambiguous outcome keeps the reservation and the worker never resends it, so a test claim is not uploaded twice (reconciliation is an explicit entry point that only the qualification suite calls today; reconciling an in-doubt send needs an unexpired grant). The application's outbound fetch for this lane is a stub that refuses, and the qualification suite intercepts the vendor HTTP. The ordinary worker holds M23 Stedi Test claim dispatch with CH_NOT_WIRED and sends nothing. The request artifact and the response and later 277CA evidence are stored encrypted in two tenant-scoped tables (migrations 1613 to 1617) with forced RLS and audit rows that carry neither plaintext nor ciphertext; the two audit writers end their search_path in pg_temp. With this lane the onboarding gate's synthetic route set (CW-AC-16) gained care-plan create for the configured synthetic clinician, and the web shell's synthetic-screen list gained the claim submission and acknowledgment screens.
+    hipaa: ["164.312(a)(1)", "164.312(b)", "164.312(d)"]
+    soc2: ["CC6.1", "CC6.3", "CC7.2"]
+    status: partial
+    evidence:
+      - file: packages/db/migrations/1613_m23_stedi_test_authorization_artifact.sql
+      - file: packages/db/migrations/1614_m23_stedi_test_artifact_audit.sql
+      - file: packages/db/migrations/1615_m23_stedi_test_response_evidence.sql
+      - file: packages/db/migrations/1616_m23_stedi_test_report_evidence.sql
+      - file: packages/db/migrations/1617_m23_stedi_test_definer_search_path_and_fk_index.sql
+      - file: apps/backend/src/modules/23-billing-medicare/services/synthetic-claim-transport.ts
+      - file: apps/backend/src/modules/23-billing-medicare/jobs/stedi-test-claim-worker.ts
+      - file: apps/backend/src/modules/23-billing-medicare/services/stedi-claim-readiness.ts
+      - file: apps/backend/src/modules/23-billing-medicare/services/stedi-claim-readiness.test.ts
+      - file: apps/backend/src/modules/23-billing-medicare/jobs/clearinghouse-submission.ts
+      - file: packages/x12-837-client/src/clearinghouse/stedi-transport.ts
+      - file: packages/x12-837-client/src/clearinghouse/stedi-transport.test.ts
+      - file: apps/backend/src/modules/23-billing-medicare/__tests__/claimmd-synthetic-rehearsal.test.ts
+      - file: apps/backend/__tests__/m23-synthetic-stedi-test.live.test.ts
+      - file: scripts/check-tenancy.ts
+      - file: scripts/check-compose-policy.ts
+      - script: test:m23:bilch2r1-stedi:live
+    gap:
+      reason: The qualification suite needs the private bilch2r1 PostgreSQL and Valkey stack, a prepared synthetic tenant and the tenant key ring, so it is a named deferral in CI (test:m23:bilch2r1-stedi:live) and has not run there. arch:tenancy checks the RLS policy shape and FORCE on the two new tables, and arch:fitness-gaps checks only that a trigger statement naming each table exists; no test shows an audit row landing or a cross-tenant denial (the qualification suite asserts neither). The credential and route-approval references and the payer route are fixtures, not a verified Medicare route, and reconciliation of an in-doubt send is exercised only by that suite. No real Stedi call has been made, so vendor field names and the shape of a production 2xx response stay unverified until a sandbox run (docs/audits/clearinghouse-integration/STEDI_SANDBOX_RUNBOOK_20261025.md). The platform Stedi agreement row in compliance/vendor-agreements.yaml is still pending. An owner decision, a signed agreement where PHI would be sent and a real test key are required before any external upload.
+      owner: security-officer
+      review_by: 2027-01-11
+
   - id: CW-AC-54
     title: >-
       A record that names a visit is tied only to the author's own open visit note. M7 change proposals and M9 wound observations carry a logical
