@@ -206,6 +206,16 @@ per-module build truth is the generated matrix (`bun run status:matrix`).
 
 ---
 
+## Telehealth
+
+| Document | Scope |
+|---|---|
+| [`telehealth/phase-0/CW-TELEHEALTH-MANUAL-F2F-G0679-RUNBOOK.md`](./telehealth/phase-0/CW-TELEHEALTH-MANUAL-F2F-G0679-RUNBOOK.md) | Draft manual runbook: telehealth recertification face-to-face and G0679 reconciliation. |
+| [`telehealth/phase-0/MAC-CLARIFICATION-PACKAGE.md`](./telehealth/phase-0/MAC-CLARIFICATION-PACKAGE.md) | Draft MAC questions on G0679 reporting, with blank response fields. |
+| [`telehealth/phase-0/PRODUCTION-CONFIGURATION-AND-KILL-SWITCH.md`](./telehealth/phase-0/PRODUCTION-CONFIGURATION-AND-KILL-SWITCH.md) | Requirements for production configuration, the vendor and media kill switch, and rollback. |
+
+---
+
 ## Reference sources
 
 | Document | Scope |
