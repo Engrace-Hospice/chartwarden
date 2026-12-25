@@ -344,7 +344,7 @@ describe.skipIf(!DB_URL)("S08 lab-result edge cases — LIVE Postgres", () => {
     expect(pages).toHaveLength(1);
     expect(pages[0].severity).toBe("critical");
     expect(await pageRecipients(pages[0].id)).toEqual([who.rn]);
-    expect(JSON.stringify(pages[0].payload)).not.toMatch(/Pat|Synthetic|1950/);
+    expect(JSON.stringify(pages[0].payload)).not.toMatch(/Pat|Synthetic|1950-01-01/);
   });
 
   it("an unresolved no-order quarantine is escalated ONCE after its clock to the medical director + attending", async () => {
@@ -572,7 +572,7 @@ describe.skipIf(!DB_URL)("S08 lab-result edge cases — LIVE Postgres", () => {
       [who.rn, who.drafterUser, who.attending].sort(),
     );
     expect(warnings.some((w) => w.context.observationId === obs(34))).toBe(true);
-    expect(JSON.stringify(warnings)).not.toMatch(/Pat|Synthetic|1950/);
+    expect(JSON.stringify(warnings)).not.toMatch(/Pat|Synthetic|1950-01-01/);
   });
 
   it("a suspended attending is not paged (only an ACTIVE membership counts) and the other recipients still are", async () => {

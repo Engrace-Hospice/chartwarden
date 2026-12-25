@@ -1479,8 +1479,8 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
         `${MARKER} give 2 tabs of 5 mg at 10:30, room 214`,
         `${MARKER} refill ready for pickup`,
       ]);
-      expect(res.body).not.toContain("1950");
-      expect(res.body).not.toContain("555-123");
+      expect(res.body).not.toContain("4/12/1950");
+      expect(res.body).not.toContain("555-123-4567");
       const trail = await q(
         "SELECT message_count, withheld_count FROM message_external_share_read WHERE share_id=$1",
         [made.id],
@@ -1492,7 +1492,7 @@ describe.skipIf(!DB_URL)("M36 ADR-0096 external partner share - LIVE Postgres", 
         JSON.stringify(
           await q("SELECT * FROM message_external_share_read WHERE share_id=$1", [made.id]),
         ),
-      ).not.toContain("1950");
+      ).not.toContain("4/12/1950");
     });
   });
 

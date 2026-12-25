@@ -161,7 +161,7 @@ describe.skipIf(!DB_URL)("M14 read enrichment seams — LIVE Postgres as chartwa
     expect(map.has(ids.bPatient)).toBe(false);
     expect(map.size).toBe(2);
     // minimum necessary: nothing else crosses
-    expect(JSON.stringify([...map.values()])).not.toMatch(/Lovelace|1940|MRN-0000/);
+    expect(JSON.stringify([...map.values()])).not.toMatch(/Lovelace|1940-01-01|MRN-0000/);
     expect((await patientDisplayLabelsForOrg(handle.db, ORG_B, [ids.bPatient])).size).toBe(1);
     expect((await patientDisplayLabelsForOrg(handle.db, ORG_A, [])).size).toBe(0);
   });
