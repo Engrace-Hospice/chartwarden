@@ -32,6 +32,10 @@ function clientFor(
     outsideWindow?: boolean;
     /** Period 4's only CTI (default: none). */
     period4CtiStatus?: "voided" | "superseded";
+    /** Period 3's F2F was done in the patient's home rather than by telehealth. */
+    inPerson?: boolean;
+    /** Period 3's F2F performer is someone other than the viewer. */
+    otherPerformer?: boolean;
   } = {},
 ): ApiClient {
   const f2fState = options.f2fState ?? "attested";
@@ -123,9 +127,14 @@ function clientFor(
                 id: "f2f-3",
                 status: f2fState,
                 performerRole: "hospice_physician",
-                performerUserId: session.userId,
+                performerUserId: options.otherPerformer ? "another-user" : session.userId,
                 encounterDate: f2fState === "scheduled" ? null : "2027-03-20",
-                encounterLocation: f2fState === "scheduled" ? null : "telehealth",
+                encounterLocation:
+                  f2fState === "scheduled"
+                    ? null
+                    : options.inPerson
+                      ? "patient_home"
+                      : "telehealth",
                 attestationNoteEncounterId: null,
                 withinWindow: f2fState === "scheduled" ? null : !options.outsideWindow,
                 windowOverride: false,
@@ -205,6 +214,7 @@ function clientFor(
             { ...note, id: "enc-telephonic", visitModality: "telephonic" },
             { ...note, id: "enc-unconfirmed", visitModalityConfirmed: false },
             { ...note, id: "enc-other-date", serviceDate: "2027-03-19" },
+            { ...note, id: "enc-in-person", visitModality: "in_person" },
           ],
         });
       }
@@ -456,6 +466,28 @@ describe("Patient Election & Certification workspace", () => {
         },
       }),
     );
+  });
+
+  async function openF2fRail(client: ApiClient): Promise<HTMLElement> {
+    renderWorkspace(client);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View Period 3 Face-to-Face details" }),
+    );
+    return screen.findByRole("complementary", { name: "Face-to-Face details" });
+  }
+
+  it("offers only an in-person note for an in-person face-to-face", async () => {
+    const rail = await openF2fRail(clientFor({ f2fState: "completed", inPerson: true }));
+    const noteSelect = (await within(rail).findByLabelText(
+      /Signed visit note/,
+    )) as HTMLSelectElement;
+    expect(Array.from(noteSelect.options).map((o) => o.value)).toEqual(["", "enc-in-person"]);
+  });
+
+  it("offers no note to a viewer who did not perform the face-to-face", async () => {
+    const rail = await openF2fRail(clientFor({ f2fState: "completed", otherPerformer: true }));
+    expect(await within(rail).findByText(/Only the clinician who performed/)).toBeTruthy();
+    expect(within(rail).queryByLabelText(/Signed visit note/)).toBeNull();
   });
 
   it("attests by linking the performer's signed visit note, or a >= 100-char narrative (R-F2F-06)", async () => {

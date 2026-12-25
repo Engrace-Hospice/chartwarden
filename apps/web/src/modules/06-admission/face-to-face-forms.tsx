@@ -236,8 +236,8 @@ export function F2fAttestationForm({
   const [narrative, setNarrative] = useState("");
   const [saving, setSaving] = useState(false);
   const session = useSession();
-  const authorMembershipId =
-    session && session.userId === performerUserId ? (session.membershipId ?? null) : null;
+  const otherPerformer = performerUserId !== null && session?.userId !== performerUserId;
+  const authorMembershipId = otherPerformer ? null : (session?.membershipId ?? null);
 
   useEffect(() => {
     if (method !== "note" || !patientId || !encounterDate) return;
@@ -258,7 +258,11 @@ export function F2fAttestationForm({
   }, [api, method, patientId, faceToFaceId, encounterLocation, encounterDate, authorMembershipId]);
 
   const narrativeLength = narrative.trim().length;
-  const ready = method === "note" ? noteId !== "" : narrativeLength >= F2F_ATTESTATION_MIN_CHARS;
+  // A selection counts only while the current list still offers it.
+  const ready =
+    method === "note"
+      ? (notes?.some((n) => n.id === noteId) ?? false)
+      : narrativeLength >= F2F_ATTESTATION_MIN_CHARS;
 
   async function submit(e: FormEvent): Promise<void> {
     e.preventDefault();
@@ -287,7 +291,11 @@ export function F2fAttestationForm({
         options={METHOD_OPTIONS}
         onChange={(e) => setMethod(e.target.value as AttestMethod)}
       />
-      {method === "note" ? (
+      {method === "note" && otherPerformer ? (
+        <p className="wx-action-hint">
+          Only the clinician who performed this encounter can attest it.
+        </p>
+      ) : method === "note" ? (
         <NotePicker
           notes={notes}
           encounterDate={encounterDate}
@@ -339,8 +347,9 @@ function NotePicker({
   if (notes.length === 0) {
     return (
       <p className="wx-action-hint">
-        No signed face-to-face note linked to this encounter on {formatDetailDate(encounterDate)}.
-        Write the attestation instead.
+        No eligible note on {formatDetailDate(encounterDate)}. A note must be a signed face-to-face
+        note linked to this encounter, with the matching visit modality. Write the attestation
+        instead.
       </p>
     );
   }
