@@ -375,6 +375,8 @@ export const EncounterViewResponseSchema = Type.Object({
   version: Type.Integer(),
   authoredByUserId: Type.String(),
   isF2f: Type.Boolean(),
+  /** The M6 face-to-face row this note is linked to; null = none. */
+  faceToFaceEncounterId: Type.Union([Type.String(), Type.Null()]),
   signedAt: Type.Union([Type.String(), Type.Null()]),
   cosignedAt: Type.Union([Type.String(), Type.Null()]),
   /** How the visit was delivered; null = unknown (never read as in person). */

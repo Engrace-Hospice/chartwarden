@@ -223,30 +223,53 @@ describe.skipIf(!DB_URL)(
 
     let membershipUser = "";
     let membershipOther = "";
-    async function seedNote(
-      patientId: string,
-      admissionId: string,
-      membershipId: string,
-      serviceDate: string,
-      signed: boolean,
-    ): Promise<string> {
-      return (
+    /** A face-to-face note as M8 stores it: linked to one F2F row, with its modality and filled sections. */
+    async function seedNote(note: {
+      patientId: string;
+      admissionId: string;
+      membershipId: string;
+      serviceDate: string;
+      f2fId: string;
+      signed?: boolean;
+      type?: string;
+      modality?: "in_person" | "video" | "telephonic";
+      sections?: readonly string[];
+      signedAt?: Date;
+    }): Promise<string> {
+      const signed = note.signed ?? true;
+      const id = (
         await admin.query(
           `INSERT INTO encounter (organization_id, patient_id, admission_id, encounter_type, discipline,
-           authored_by_membership_id, service_date, status, signed_at, vocab_version_id)
-         VALUES ($1,$2,$3,'face_to_face','md',$4,$5,$6::encounter_status,$7,
-                 CASE WHEN $6 = 'draft' THEN NULL ELSE gen_random_uuid() END) RETURNING id`,
+           authored_by_membership_id, service_date, status, signed_at, vocab_version_id,
+           face_to_face_encounter_id, visit_modality, visit_modality_confirmed_at, visit_modality_confirmed_by)
+         VALUES ($1,$2,$3,$9::encounter_type,'md',$4,$5,$6::encounter_status,$7,
+                 CASE WHEN $6 = 'draft' THEN NULL ELSE gen_random_uuid() END,
+                 $8,$10::encounter_visit_modality,now(),$4) RETURNING id`,
           [
             ORG_A,
-            patientId,
-            admissionId,
-            membershipId,
-            serviceDate,
+            note.patientId,
+            note.admissionId,
+            note.membershipId,
+            note.serviceDate,
             signed ? "signed" : "draft",
-            signed ? new Date() : null,
+            signed ? (note.signedAt ?? new Date()) : null,
+            note.f2fId,
+            note.type ?? "face_to_face",
+            note.modality ?? "in_person",
           ],
         )
       ).rows[0].id as string;
+      const sections = (note.sections ?? ["prognosis", "f2f_attestation"]).map((sectionId) => ({
+        sectionId,
+        entries: [],
+        hasFreeText: true,
+      }));
+      await admin.query(
+        `INSERT INTO hearthnote_selection (organization_id, encounter_id, template_key, template_version, selections)
+         VALUES ($1,$2,'md_face_to_face','1',$3::jsonb)`,
+        [ORG_A, id, JSON.stringify({ sections })],
+      );
+      return id;
     }
 
     beforeAll(async () => {
@@ -438,15 +461,25 @@ describe.skipIf(!DB_URL)(
         return { ...p, f2fId: f.id, version: done.version };
       }
 
-      it("a note signed by the performer on the encounter date attests with no narrative", async () => {
+      const matching = (c: Awaited<ReturnType<typeof completed>>) => ({
+        patientId: c.patientId,
+        admissionId: c.admissionId,
+        membershipId: membershipUser,
+        serviceDate: dayOffset(-1),
+        f2fId: c.f2fId,
+      });
+      const signedAtOf = async (id: string) =>
+        (
+          await admin.query(
+            "SELECT attestation_signed_at FROM face_to_face_encounter WHERE id=$1",
+            [id],
+          )
+        ).rows[0].attestation_signed_at as Date | null;
+
+      it("a matching linked note attests with no narrative, at the note's signature time", async () => {
         const c = await completed();
-        const note = await seedNote(
-          c.patientId,
-          c.admissionId,
-          membershipUser,
-          dayOffset(-1),
-          true,
-        );
+        const signedAt = new Date(Date.now() - 3_600_000);
+        const note = await seedNote({ ...matching(c), signedAt });
         const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note);
         expect(r.state).toBe("attested");
         expect(await f2fRow(c.f2fId)).toMatchObject({
@@ -454,25 +487,37 @@ describe.skipIf(!DB_URL)(
           encounter_id: note,
           attestation_narrative: null,
         });
+        expect(await signedAtOf(c.f2fId)).toEqual(signedAt);
+      });
+
+      it("a video note attests a telehealth encounter", async () => {
+        const p = await pending3();
+        await setStart(p.periodId, dayOffset(10));
+        const f = await schedule(p.periodId);
+        const done = await completeTelehealth(f);
+        const c = { ...p, f2fId: f.id, version: done.version };
+        const note = await seedNote({ ...matching(c), modality: "video" });
+        const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note);
+        expect(r.state).toBe("attested");
       });
 
       it.each([
-        ["signed by someone other than the performer", "other", -1, true],
-        ["unsigned", "user", -1, false],
-        ["dated on another day", "user", -2, true],
-      ] as const)("refuses a note %s", async (_label, who, day, signed) => {
+        ["signed by someone other than the performer", () => ({ membershipId: membershipOther })],
+        ["unsigned", () => ({ signed: false })],
+        ["dated on another day", () => ({ serviceDate: dayOffset(-2) })],
+        ["of another note type", () => ({ type: "idg_followup" })],
+        ["linked to another F2F row", () => ({ f2fId: PROVIDER_ENTITY })],
+        ["of another modality", () => ({ modality: "video" as const })],
+        ["without clinical findings", () => ({ sections: ["f2f_attestation"] })],
+        ["without the performer attestation", () => ({ sections: ["prognosis"] })],
+      ])("refuses a note %s", async (_label, over) => {
         const c = await completed();
-        const note = await seedNote(
-          c.patientId,
-          c.admissionId,
-          who === "user" ? membershipUser : membershipOther,
-          dayOffset(day),
-          signed,
-        );
+        const note = await seedNote({ ...matching(c), ...over() });
         await expect(
           svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note),
         ).rejects.toMatchObject({ code: "F2F_ATTESTATION_NOTE_INVALID", statusCode: 422 });
         expect((await f2fRow(c.f2fId)).status).toBe("completed");
+        expect(await signedAtOf(c.f2fId)).toBeNull();
       });
 
       it("refuses both or neither attestation source", async () => {
@@ -482,13 +527,7 @@ describe.skipIf(!DB_URL)(
         ).rejects.toMatchObject({
           code: "F2F_ATTESTATION_SOURCE_REQUIRED",
         });
-        const note = await seedNote(
-          c.patientId,
-          c.admissionId,
-          membershipUser,
-          dayOffset(-1),
-          true,
-        );
+        const note = await seedNote(matching(c));
         await expect(
           svc.attestF2f(ORG_A, c.f2fId, c.version, USER, F2F_ATTESTATION_NARRATIVE, note),
         ).rejects.toMatchObject({ code: "F2F_ATTESTATION_SOURCE_REQUIRED" });
