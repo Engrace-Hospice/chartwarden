@@ -32,7 +32,7 @@
 import { type DbClient, organizationTimezone, schema } from "@chartwarden/db";
 import { localDateInTimeZone } from "@chartwarden/shared/dates";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
 import {
   addCalendarDays,
   computeF2fWindow,
@@ -47,7 +47,7 @@ const F2F = schema.faceToFaceEncounters;
 const RECERT_WINDOW_SYSTEM_USER_ID = "";
 
 /** 42 CFR 418.22(a)(4) / R-F2F-04 — F2F starts with the 3rd benefit period. */
-const F2F_REQUIRED_FROM_SEQUENCE = 3;
+export const F2F_REQUIRED_FROM_SEQUENCE = 3;
 
 /** Admission statuses whose recert cycle is over (mirrors `F2F_TERMINAL_ADMISSION_STATUSES` in ../jobs/cron-store). */
 const TERMINAL_ADMISSION_STATUSES = ["discharged", "bereavement", "closed"] as const;
@@ -285,6 +285,7 @@ export async function idgRecertWindowsForOrg(
                 and(
                   eq(F2F.organizationId, organizationId),
                   inArray(F2F.electionPeriodId, periodIds),
+                  ne(F2F.status, "entered_in_error"),
                 ),
               );
       const f2fByPeriodId = new Map<string, { status: string; scheduledDate: string | null }[]>();

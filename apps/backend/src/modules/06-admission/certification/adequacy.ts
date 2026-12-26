@@ -189,11 +189,13 @@ export function pickCertification<T extends { readonly status: string }>(
   return ctis.find((r) => r.status !== "voided" && r.status !== "superseded") ?? ctis.at(-1);
 }
 
-/** The F2F that represents a period: the attested row if any, else the oldest row. `f2fs` is oldest-first. */
+/** The F2F that represents a period: the attested row if any, else the oldest row. `f2fs` is oldest-first.
+ *  A row entered in error represents nothing. */
 export function pickFaceToFace<T extends { readonly status: string }>(
   f2fs: readonly T[],
 ): T | undefined {
-  return f2fs.find((r) => r.status === "attested") ?? f2fs[0];
+  const live = f2fs.filter((r) => r.status !== "entered_in_error");
+  return live.find((r) => r.status === "attested") ?? live[0];
 }
 
 /** Does this sequence require a face-to-face (R-F2F-04: the third and every later benefit period)? */

@@ -720,6 +720,21 @@ export const M6_OUTBOX_EVENTS: ModuleEventContribution = [
     isOutboxOnly: true,
   },
   {
+    eventName: "m6.f2f.entered_in_error",
+    moduleOwner: "m6",
+    description:
+      "A face-to-face was marked entered in error by two people; M23 re-validates and holds open claims.",
+    payloadSchema: Type.Object({
+      f2fId: Type.String({ minLength: 1 }),
+      electionPeriodId: Type.String({ minLength: 1 }),
+      patientId: Type.String({ minLength: 1 }),
+      admissionId: Type.String({ minLength: 1 }),
+      replacementF2fId: Type.Optional(Type.String({ minLength: 1 })),
+    }),
+    declaredConsumers: ["m23"],
+    isOutboxOnly: true,
+  },
+  {
     eventName: "m6.f2f.window_overridden",
     moduleOwner: "m6",
     description: "The F2F window was overridden by a compliance officer (route 32).",

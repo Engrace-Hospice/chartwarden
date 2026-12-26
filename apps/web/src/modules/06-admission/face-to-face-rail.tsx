@@ -28,6 +28,7 @@ import {
   formatBoolean,
   formatDetailDate,
 } from "./election-certification-detail-ui";
+import { F2fCorrectionCard } from "./face-to-face-correction";
 import {
   F2F_LOCATION_LABEL,
   F2fAttestationForm,
@@ -209,6 +210,7 @@ export function FaceToFaceRail({
                 />
               </section>
             ) : null}
+            <F2fCorrectionCard api={api} detail={detail} onDone={done} />
           </>
         )}
       </div>

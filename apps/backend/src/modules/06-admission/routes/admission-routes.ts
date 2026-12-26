@@ -66,6 +66,8 @@ import {
   ElectionVoidSchema,
   F2fAttestSchema,
   F2fCompleteSchema,
+  F2fCorrectionApproveSchema,
+  F2fCorrectionSchema,
   F2fOverrideWindowSchema,
   F2fScheduleSchema,
   IdParamsSchema,
@@ -230,6 +232,8 @@ const F2F_READ = P("f2f.read");
 const F2F_COMPLETE = P("f2f.complete");
 const F2F_ATTEST = P("f2f.attest");
 const F2F_WINDOW_OVERRIDE = P("f2f.window_override");
+const F2F_CORRECT = P("f2f.correct");
+const F2F_CORRECT_APPROVE = P("f2f.correct_approve");
 const LOC_READ = P("loc.read");
 const LOC_CHANGE = P("loc.change");
 const REVOCATION_CREATE = P("revocation.create");
@@ -247,6 +251,14 @@ const ABAC_F2F_ATTEST = requireAbac("f2f.attest", M6_ROLE_PREDICATE_NAMES.f2fAtt
 const ABAC_F2F_OVERRIDE = requireAbac(
   "f2f.window_override",
   M6_ROLE_PREDICATE_NAMES.f2fWindowOverride,
+) as PreHandler;
+const ABAC_F2F_CORRECT = requireAbac(
+  "f2f.correct",
+  M6_ROLE_PREDICATE_NAMES.f2fCorrect,
+) as PreHandler;
+const ABAC_F2F_CORRECT_APPROVE = requireAbac(
+  "f2f.correct_approve",
+  M6_ROLE_PREDICATE_NAMES.f2fCorrectApprove,
 ) as PreHandler;
 // 42 CFR 418.26(b) — the cosigner must be in the discharge-order signer set for THIS discharge's date/chart.
 const ABAC_DISCHARGE_ORDER_SIGNER = requireAbac(
@@ -295,6 +307,21 @@ const admissionScope = (
       access: admissionScopeAccessOf(action),
     }),
   }) as PreHandler;
+
+// The privacy officer has no care relationship, and reads the record it is asked to correct (tenant isolation is RLS;
+// the read is audited). Named first, so its check does not depend on the caseload.
+const F2F_RECORD_READ_SCOPE = requireAnyAbac(
+  "f2f.read",
+  [M6_ROLE_PREDICATE_NAMES.f2fCorrect, "admission.scope"],
+  {
+    notFoundOnDeny: true,
+    getTarget: (request) => ({
+      ...(typeof request.params === "object" && request.params ? request.params : {}),
+      resourceKind: "f2f",
+      access: admissionScopeAccessOf("f2f.read"),
+    }),
+  },
+) as PreHandler;
 
 /**
  * GAP-020 — §7.5 per-chart scope for the PATIENT-keyed routes (`:patientId` path param, or `patientId`
@@ -1220,7 +1247,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
   app.get(
     "/api/v1/face-to-face/:id",
     {
-      preHandler: [F2F_READ, admissionScope("f2f.read", "f2f")],
+      preHandler: [F2F_READ, F2F_RECORD_READ_SCOPE],
       config: {
         auditRead: { resourceKind: "face_to_face", resourceIdParam: "id" },
       },
@@ -1282,6 +1309,35 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
         body.ifVersion,
         userId,
       );
+    },
+  );
+
+  // Correction of a face-to-face entered in error: two routes, two people. The requester (privacy officer) holds no
+  // admission scope by design; the approving doctor is also held to the ordinary admission scope.
+  app.post(
+    "/api/v1/face-to-face/:id/correction",
+    { preHandler: [F2F_CORRECT, ABAC_F2F_CORRECT] },
+    async (request, reply) => {
+      const { organizationId, userId } = actorOf(request);
+      const body = parse(F2fCorrectionSchema, request.body);
+      const res = await service.requestF2fCorrection(organizationId, idOf(request), body, userId);
+      return reply.code(201).send(res);
+    },
+  );
+
+  app.post(
+    "/api/v1/face-to-face/:id/correction/approve",
+    {
+      preHandler: [
+        F2F_CORRECT_APPROVE,
+        ABAC_F2F_CORRECT_APPROVE,
+        admissionScope("f2f.correct_approve", "f2f"),
+      ],
+    },
+    async (request) => {
+      const { organizationId, userId } = actorOf(request);
+      const body = parse(F2fCorrectionApproveSchema, request.body);
+      return service.approveF2fCorrection(organizationId, idOf(request), body.ifVersion, userId);
     },
   );
 

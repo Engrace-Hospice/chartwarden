@@ -500,6 +500,7 @@ export const MODULES: ModuleDef[] = [
       "election_statement",
       "certification_of_terminal_illness",
       "face_to_face_encounter",
+      "face_to_face_correction",
       "level_of_care_period",
       "revocation_event",
       "discharge_event",

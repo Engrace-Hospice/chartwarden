@@ -2261,6 +2261,33 @@ controls:
       - script: test:m15:aide-roster:live
       - file: packages/db/migrations/1527_m15_signature_held_role_key.sql
 
+  - id: CW-AC-58
+    title: >-
+      A completed or attested face-to-face is never edited or deleted to correct it: the privacy officer requests with a
+      reason, and a different, non-administrator physician, who is neither the requester nor the original performer,
+      approves. The original is frozen as entered in error, any replacement is linked, open claims are held, and request
+      and approval are audited.
+    hipaa: ["164.312(a)(1)", "164.312(b)", "164.312(c)(1)"]
+    soc2: ["CC6.1", "CC6.3", "CC8.1"]
+    status: partial
+    evidence:
+      # As chartwarden_app: frozen original, linked replacement, the two-person and performer refusals (service and
+      # trigger), the audit rows, the claim hold, and the officer's audited, tenant-bound read.
+      - script: test:m6:f2f-fy2027:live
+      - ci: "test:m6:f2f-fy2027:live"
+      - file: apps/backend/__tests__/admission-routes.test.ts
+      - file: apps/backend/__tests__/m6-f2f-correction.test.ts
+      - file: packages/billing/__tests__/f2f-correction-hold.test.ts
+      - file: packages/billing/src/rules/f2f-correction-hold.ts
+      - file: apps/backend/src/modules/06-admission/f2f-correction-service-db.ts
+      - file: packages/db/migrations/1633_m6_f2f_entered_in_error.sql
+      - file: packages/db/migrations/1634_m6_f2f_correction_permissions.sql
+    note: The privacy officer has audited read-only access to face-to-face records.
+    gap:
+      reason: Refused correction requests and approvals are not written to the audit trail. Claims already submitted and documents already filed are not flagged when a record is entered in error; only open claims are held.
+      owner: privacy-officer
+      review_by: 2027-02-23
+
   - id: CW-AU-01
     title: Audit controls — PHI reads and writes leave an integrity-checked trail
     hipaa: ["164.312(b)", "164.312(c)(1)"]

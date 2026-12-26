@@ -170,6 +170,16 @@ export function createDrizzleAdmissionEraseStore(db: DbClient): AdmissionEraseSt
                   .where(inArray(CTI.electionPeriodId, periodIds))
                   .returning({ id: CTI.id }),
               );
+        // Correction records (migration 1633) reference the F2F rows, so they go first.
+        if (periodIds.length > 0)
+          await tx
+            .delete(schema.faceToFaceCorrections)
+            .where(
+              inArray(
+                schema.faceToFaceCorrections.faceToFaceEncounterId,
+                tx.select({ id: F2F.id }).from(F2F).where(inArray(F2F.electionPeriodId, periodIds)),
+              ),
+            );
         const faceToFaceEncounters =
           periodIds.length === 0
             ? 0
