@@ -762,6 +762,7 @@ export interface M40PhysicianReader {
     orgId: string,
     id: string,
   ): Promise<{
+    readonly id: string;
     readonly canonical: {
       readonly identifierValue: string | null;
       readonly firstName?: string;
@@ -769,6 +770,121 @@ export interface M40PhysicianReader {
     };
     readonly status: "active" | "deactivated" | "provisional";
   } | null>;
+  assessPhysicianLicense(request: {
+    readonly organizationId: string;
+    readonly physicianId: string;
+    readonly jurisdiction: string;
+    readonly serviceFrom: string;
+    readonly serviceTo: string;
+  }): Promise<{
+    readonly valid: boolean;
+    readonly provenance: "genuine" | "synthetic_test" | null;
+  }>;
+}
+
+/** Resolves M5 primary-address state spans; only home-care service periods may use them. */
+export interface M23PhysicianLicenseJurisdictionReader {
+  forServicePeriod(
+    organizationId: string,
+    patientId: string,
+    range: DateRange,
+  ): Promise<
+    | readonly {
+        readonly jurisdiction: string;
+        readonly serviceFrom: string;
+        readonly serviceTo: string;
+      }[]
+    | null
+  >;
+}
+
+function nextIsoDate(value: string): string {
+  return new Date(new Date(`${value}T00:00:00.000Z`).getTime() + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function completeLicenseJurisdictionCoverage(
+  spans: readonly {
+    readonly jurisdiction: string;
+    readonly serviceFrom: string;
+    readonly serviceTo: string;
+  }[],
+  range: DateRange,
+): boolean {
+  if (
+    !isIsoDate(range.from) ||
+    !isIsoDate(range.to) ||
+    range.from > range.to ||
+    spans.length === 0
+  ) {
+    return false;
+  }
+  let expected = range.from;
+  for (const span of spans) {
+    if (
+      !/^[A-Z]{2}$/.test(span.jurisdiction) ||
+      !isIsoDate(span.serviceFrom) ||
+      !isIsoDate(span.serviceTo) ||
+      span.serviceFrom !== expected ||
+      span.serviceFrom > span.serviceTo ||
+      span.serviceTo > range.to
+    ) {
+      return false;
+    }
+    expected = nextIsoDate(span.serviceTo);
+  }
+  return expected > range.to;
+}
+
+function completeHomeCareServiceCoverage(
+  periods: readonly { readonly levelOfCare: string; readonly from: string; readonly to: string }[],
+  range: DateRange,
+): boolean {
+  if (
+    periods.length === 0 ||
+    !periods.every(
+      (period) =>
+        period.levelOfCare === "routine_home_care" || period.levelOfCare === "continuous_home_care",
+    ) ||
+    periods.some(
+      (period) => !isIsoDate(period.from) || !isIsoDate(period.to) || period.from > period.to,
+    ) ||
+    !isIsoDate(range.from) ||
+    !isIsoDate(range.to) ||
+    range.from > range.to
+  ) {
+    return false;
+  }
+  const spans = periods
+    .map((period) => {
+      let serviceFrom = period.from;
+      if (serviceFrom < range.from) serviceFrom = range.from;
+      let serviceTo = period.to;
+      if (serviceTo > range.to) serviceTo = range.to;
+      return { serviceFrom, serviceTo };
+    })
+    .filter((span) => span.serviceFrom <= span.serviceTo)
+    .sort((left, right) => left.serviceFrom.localeCompare(right.serviceFrom));
+  let expected = range.from;
+  for (const span of spans) {
+    if (
+      !isIsoDate(span.serviceFrom) ||
+      !isIsoDate(span.serviceTo) ||
+      span.serviceFrom !== expected ||
+      span.serviceFrom > span.serviceTo
+    ) {
+      return false;
+    }
+    expected = nextIsoDate(span.serviceTo);
+  }
+  return spans.length > 0 && expected > range.to;
 }
 
 /**
@@ -784,18 +900,21 @@ export interface M40PhysicianReader {
  * `NpiStatus`'s fourth value, `invalid`, is never produced here — `external_physician.npi`'s own CHECK
  * constraint (`npi ~ '^[0-9]{10}$'`) guarantees any non-null value M40 returns is already well-formed.
  *
- * `licenseUnexpiredOnServiceDates` is honestly `false`, ALWAYS, checked rather than assumed: M40's
- * canonical physician record (`external_physician.license_states`) carries which STATES a physician holds
- * a license in, never a per-state EXPIRY DATE — no table anywhere in this platform tracks one. `false` is
- * not a fabricated failure, it is the F-121 `chcDocumentedHours` reasoning transplanted here — "silence is
- * not compliance evidence" — and `physician-credentials.ts`'s own defect message was reworded (F-126,
- * #251) from "is expired" to "is not confirmed unexpired" so the rule never asserts a fact this seam
- * cannot back up.
+ * `licenseUnexpiredOnServiceDates` is true only when M40 has current, date-bounded verification evidence for
+ * every service jurisdiction and the complete claim period. For routine/continuous home care, M5 contributes
+ * state-only primary-address history; gaps, overlaps, non-US addresses, or unsupported service locations fail
+ * closed. NPPES license-state membership and the legacy expiry-only table are not verification evidence.
  */
 async function toPhysicianResolution(
   m40: M40PhysicianReader,
   orgId: string,
   physicianId: string | null,
+  licenseContexts?: readonly {
+    readonly jurisdiction: string;
+    readonly serviceFrom: string;
+    readonly serviceTo: string;
+  }[],
+  evidenceContext: "production" | "isolated_test" = "production",
 ): Promise<PhysicianResolution | null> {
   if (physicianId === null) return null;
   const resolved = await m40.resolvePhysician(orgId, physicianId);
@@ -806,12 +925,26 @@ async function toPhysicianResolution(
       : resolved.status === "deactivated"
         ? "inactive"
         : "not_found";
+  let licenseUnexpiredOnServiceDates = false;
+  if (licenseContexts?.length) {
+    const assessments = await Promise.all(
+      licenseContexts.map((context) =>
+        m40.assessPhysicianLicense({ organizationId: orgId, physicianId: resolved.id, ...context }),
+      ),
+    );
+    licenseUnexpiredOnServiceDates = assessments.every(
+      (assessment) =>
+        assessment.valid === true &&
+        (assessment.provenance === "genuine" ||
+          (evidenceContext === "isolated_test" && assessment.provenance === "synthetic_test")),
+    );
+  }
   return {
     npi: resolved.canonical.identifierValue,
     ...(resolved.canonical.firstName ? { firstName: resolved.canonical.firstName } : {}),
     ...(resolved.canonical.lastName ? { lastName: resolved.canonical.lastName } : {}),
     status,
-    licenseUnexpiredOnServiceDates: false,
+    licenseUnexpiredOnServiceDates,
   };
 }
 
@@ -831,23 +964,52 @@ export function buildM23ClinicalParticipantsAdapter(
   resolveM40: () => M40PhysicianReader = () => getSeam("MdmEntityProvider") as M40PhysicianReader,
   /** F-213 (#252) — the M5 residence + M40 facility-kind ports. Absent, `placeOfService` stays `null`. */
   placeOfServicePorts?: PlaceOfServicePorts,
+  physicianLicenseJurisdiction?: M23PhysicianLicenseJurisdictionReader,
+  /** Only an in-process isolated test composition may opt into synthetic evidence. Production boot omits it. */
+  evidenceContext: "production" | "isolated_test" = "production",
 ): Pick<MdmEntityProvider, "resolveClinicalParticipants"> {
   return {
     async resolveClinicalParticipants(orgId, patientId, asOf, range) {
-      const ctx = await m6ClaimRange.forRange(orgId, patientId, { from: asOf, to: asOf });
-      const hospicePhysicianId = ctx?.admission.hospicePhysicianId ?? null;
-      const attendingPhysicianId = ctx?.electionPeriods[0]?.attendingPhysicianId ?? null;
+      const pointCtx = await m6ClaimRange.forRange(orgId, patientId, { from: asOf, to: asOf });
+      const rangeCtx = range ? await m6ClaimRange.forRange(orgId, patientId, range) : pointCtx;
+      // Keep the established as-of participant identity semantics. The range read supplies only the
+      // level-of-care context needed to decide whether M5 residence state can represent service location.
+      const hospicePhysicianId = pointCtx?.admission.hospicePhysicianId ?? null;
+      const attendingPhysicianId = pointCtx?.electionPeriods[0]?.attendingPhysicianId ?? null;
       const m40Physicians = resolveM40();
+      const residenceIsServiceLocation =
+        range !== undefined &&
+        rangeCtx !== null &&
+        completeHomeCareServiceCoverage(rangeCtx.levelOfCarePeriods, range);
+      const jurisdictionSpans =
+        range && rangeCtx && residenceIsServiceLocation && physicianLicenseJurisdiction
+          ? await physicianLicenseJurisdiction.forServicePeriod(orgId, patientId, range)
+          : null;
+      const licenseContexts =
+        range && jurisdictionSpans && completeLicenseJurisdictionCoverage(jurisdictionSpans, range)
+          ? jurisdictionSpans
+          : undefined;
       const [hospicePhysician, attending] = await Promise.all([
-        toPhysicianResolution(m40Physicians, orgId, hospicePhysicianId),
-        toPhysicianResolution(m40Physicians, orgId, attendingPhysicianId),
+        toPhysicianResolution(
+          m40Physicians,
+          orgId,
+          hospicePhysicianId,
+          licenseContexts,
+          evidenceContext,
+        ),
+        toPhysicianResolution(
+          m40Physicians,
+          orgId,
+          attendingPhysicianId,
+          licenseContexts,
+          evidenceContext,
+        ),
       ]);
       // F-213 (#252) — placeOfService from the M5 address history + M40 `facility.kind` (see
       // `place-of-service-resolver.ts` for the mapping and every reason it returns null).
       const claimRange = range ?? { from: asOf, to: asOf };
       let placeOfService: string | null = null;
       if (placeOfServicePorts) {
-        const rangeCtx = await m6ClaimRange.forRange(orgId, patientId, claimRange);
         placeOfService = await resolvePlaceOfService(
           placeOfServicePorts,
           orgId,

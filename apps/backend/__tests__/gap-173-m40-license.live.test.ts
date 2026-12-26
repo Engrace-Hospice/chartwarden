@@ -9,10 +9,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
+import { createMdmEntityProvider } from "@chartwarden/mdm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runLicenseExpirationScanForOrg } from "../src/modules/40-mdm/jobs/license-scan";
-import { createDbMdmRouteService } from "../src/modules/40-mdm/mdm-store-db";
+import { createDbMdmRouteService, createDbMdmStore } from "../src/modules/40-mdm/mdm-store-db";
 import { LIVE_DROP_ROLES, appRoleConnectionString } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -20,6 +21,7 @@ const MIGRATIONS_DIR = join(__dirname, "../../../packages/db/migrations");
 const ROLES = LIVE_DROP_ROLES;
 const ORG_A = "11111111-1111-4111-8111-111111117301";
 const ORG_B = "22222222-2222-4222-8222-222222227302";
+const ORG_C = "33333333-3333-4333-8333-333333337303";
 const USER = "a0000000-0000-4000-8000-000000007301";
 const PHYSICIAN = "c0000000-0000-4000-8000-000000007301";
 
@@ -49,6 +51,7 @@ describe.skipIf(!DB_URL)("GAP-173 M40 license record + grief resource RLS, LIVE 
     for (const [org, slug] of [
       [ORG_A, "g173a"],
       [ORG_B, "g173b"],
+      [ORG_C, "g173c"],
     ] as const) {
       await admin.query(
         "INSERT INTO organization (id,slug,legal_name,display_name) VALUES ($1,$2,$2,$2)",
@@ -56,6 +59,10 @@ describe.skipIf(!DB_URL)("GAP-173 M40 license record + grief resource RLS, LIVE 
       );
     }
     await admin.query(`INSERT INTO "user" (id,email) VALUES ($1,'u@g173.test')`, [USER]);
+    await admin.query(
+      "INSERT INTO external_physician (id,npi,first_name,last_name,credentials,license_states) VALUES ($1,'1234567893','Casey','Testclinician','MD',ARRAY['OR'])",
+      [PHYSICIAN],
+    );
     appUrl = await appRoleConnectionString(admin, DB_URL as string);
     app = createDbClient({ connectionString: appUrl });
   }, 300_000);
@@ -73,6 +80,30 @@ describe.skipIf(!DB_URL)("GAP-173 M40 license record + grief resource RLS, LIVE 
       )
     ).rows;
 
+  const seedSyntheticLicenseFixture = async (org: string, sourceReference: string) => {
+    await admin.query("BEGIN");
+    try {
+      await admin.query(
+        "SELECT set_config('app.org_id',$1,true), set_config('app.user_id',$2,true), set_config('app.correlation_id',$3,true)",
+        [org, USER, `m40-lic1-${org}`],
+      );
+      const result = await admin.query(
+        `INSERT INTO mdm_physician_license_evidence
+          (organization_id, canonical_physician_id, license_state, valid_from, valid_through,
+           verification_status, evidence_source_type, source_reference, provenance, recorded_by)
+         VALUES ($1,$2,'OR','2025-01-01','2027-12-31','synthetic_test','synthetic_test_fixture',
+           $3,'synthetic_test',$4)
+         RETURNING id`,
+        [org, PHYSICIAN, sourceReference, USER],
+      );
+      await admin.query("COMMIT");
+      return result.rows[0]?.id as string;
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  };
+
   it("records a license, updates the SAME row on re-entry, and keeps one row per (org, entity, state)", async () => {
     const svc = createDbMdmRouteService(app.db);
     const input = (state: string, expiresOn: string) =>
@@ -85,6 +116,106 @@ describe.skipIf(!DB_URL)("GAP-173 M40 license record + grief resource RLS, LIVE 
       { license_state: "NY", expires_on: "2027-03-03" },
     ]);
     await expect(svc.recordLicense(ORG_A, input("CAL", "2027-01-01"), USER)).rejects.toThrow();
+  });
+
+  it("keeps synthetic fixture evidence distinct and assessable only in isolated-test context", async () => {
+    const service = createDbMdmRouteService(app.db);
+    const store = createDbMdmStore(app.db);
+    const productionProvider = createMdmEntityProvider(store);
+    const isolatedTestProvider = createMdmEntityProvider(store, {
+      physicianLicenseAssessmentContext: "isolated_test",
+    });
+    const evidenceId = await seedSyntheticLicenseFixture(ORG_A, "test-fixture:license-ref-1");
+    const assessment = {
+      organizationId: ORG_A,
+      physicianId: PHYSICIAN,
+      jurisdiction: "OR",
+      serviceFrom: "2026-12-10",
+      serviceTo: "2026-12-12",
+    };
+    await expect(productionProvider.assessPhysicianLicense(assessment)).resolves.toMatchObject({
+      valid: false,
+      status: "synthetic_test",
+      provenance: "synthetic_test",
+    });
+    await expect(isolatedTestProvider.assessPhysicianLicense(assessment)).resolves.toMatchObject({
+      valid: true,
+      status: "synthetic_test",
+      provenance: "synthetic_test",
+    });
+    await expect(
+      isolatedTestProvider.assessPhysicianLicense({ ...assessment, organizationId: ORG_B }),
+    ).resolves.toMatchObject({ valid: false, status: "missing" });
+    await expect(
+      isolatedTestProvider.assessPhysicianLicense({
+        ...assessment,
+        physicianId: "c0000000-0000-4000-8000-000000007399",
+      }),
+    ).resolves.toMatchObject({ valid: false, status: "missing" });
+    await expect(
+      service.revokePhysicianLicenseEvidence(ORG_A, evidenceId, "test-fixture:revocation-1", USER),
+    ).rejects.toThrow(/current genuine physician license evidence not found/);
+    const audit = await admin.query(
+      "SELECT count(*)::int AS count FROM audit_event WHERE organization_id=$1 AND event_type LIKE 'mdm_physician_license_evidence.%'",
+      [ORG_A],
+    );
+    expect(audit.rows[0]?.count).toBe(1);
+  });
+
+  it("refuses synthetic license evidence writes from the ordinary application role", async () => {
+    const before = await admin.query(
+      "SELECT count(*)::int AS count FROM mdm_physician_license_evidence WHERE organization_id=$1 AND provenance='synthetic_test'",
+      [ORG_A],
+    );
+    expect(before.rows[0]?.count).toBe(1);
+    await expect(
+      asOrg(
+        ORG_A,
+        `INSERT INTO mdm_physician_license_evidence
+          (organization_id, canonical_physician_id, license_state, valid_from, valid_through,
+           verification_status, evidence_source_type, source_reference, provenance, recorded_by)
+         VALUES ($1,$2,'OR','2025-01-01','2027-12-31','synthetic_test','synthetic_test_fixture',
+           'test-fixture:license-ref-1','synthetic_test',$3)`,
+        [ORG_A, PHYSICIAN, USER],
+      ),
+    ).rejects.toThrow(/synthetic physician license evidence may only be provisioned/);
+    const rows = await admin.query(
+      "SELECT count(*)::int AS count FROM mdm_physician_license_evidence WHERE organization_id=$1 AND provenance='synthetic_test'",
+      [ORG_A],
+    );
+    expect(rows.rows[0]?.count).toBe(before.rows[0]?.count);
+  });
+
+  it("rejects invalid dated verification input and never upgrades expiry-only rows", async () => {
+    const service = createDbMdmRouteService(app.db);
+    await expect(
+      service.recordPhysicianLicenseVerification(
+        ORG_A,
+        {
+          canonicalPhysicianId: PHYSICIAN,
+          jurisdiction: "OR",
+          validFrom: "2026-12-11",
+          validThrough: "2026-12-10",
+          evidenceSourceType: "documented_license_copy",
+          sourceReference: "evidence-reference-1",
+        },
+        USER,
+      ),
+    ).rejects.toThrow(/validity dates are invalid/);
+    await service.recordLicense(
+      ORG_C,
+      { kind: "physician", canonicalId: PHYSICIAN, licenseState: "OR", expiresOn: "2027-12-31" },
+      USER,
+    );
+    await expect(
+      createMdmEntityProvider(createDbMdmStore(app.db)).assessPhysicianLicense({
+        organizationId: ORG_C,
+        physicianId: PHYSICIAN,
+        jurisdiction: "OR",
+        serviceFrom: "2026-12-10",
+        serviceTo: "2026-12-12",
+      }),
+    ).resolves.toMatchObject({ valid: false, status: "missing" });
   });
 
   it("the scan reads only this org's licenses inside the horizon and plans an alert per due window", async () => {
@@ -122,9 +253,12 @@ describe.skipIf(!DB_URL)("GAP-173 M40 license record + grief resource RLS, LIVE 
     try {
       await c.query("BEGIN");
       await c.query("SELECT set_config('app.org_id', $1, true)", [org]);
-      const r = await c.query(query, params);
-      await c.query("ROLLBACK");
-      return r;
+      await c.query("SELECT set_config('app.user_id', $1, true)", [USER]);
+      try {
+        return await c.query(query, params);
+      } finally {
+        await c.query("ROLLBACK");
+      }
     } finally {
       await c.end();
     }

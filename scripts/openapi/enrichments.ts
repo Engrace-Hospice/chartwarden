@@ -2804,6 +2804,9 @@ import {
   MdmNppesSyncLogResponseSchema as M40NppesSyncLogResponseSchema,
   MdmOverlayAppliedResponseSchema as M40OverlayAppliedResponseSchema,
   OverlayBodySchema as M40OverlayBodySchema,
+  MdmPhysicianLicenseEvidenceCreatedResponseSchema as M40PhysicianLicenseEvidenceCreatedResponseSchema,
+  PhysicianLicenseRevocationBodySchema as M40PhysicianLicenseRevocationBodySchema,
+  PhysicianLicenseVerificationBodySchema as M40PhysicianLicenseVerificationBodySchema,
   MdmProvisionalPromotedResponseSchema as M40ProvisionalPromotedResponseSchema,
   RejectBodySchema as M40RejectBodySchema,
   MdmRelationshipsResponseSchema as M40RelationshipsResponseSchema,
@@ -13392,6 +13395,18 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Enter/update a license + expiration — Phase-1 manual (§4.2)",
     body: M40LicenseBodySchema,
     response: M40LicenseRecordedResponseSchema,
+  },
+  "POST /api/v1/mdm/license/verification": {
+    summary: "Record human-reviewed, date-bounded genuine physician-license evidence",
+    body: M40PhysicianLicenseVerificationBodySchema,
+    response: M40PhysicianLicenseEvidenceCreatedResponseSchema,
+    status: 201,
+  },
+  "POST /api/v1/mdm/license/evidence/:id/revoke": {
+    summary: "Append a revocation revision to genuine physician-license evidence",
+    body: M40PhysicianLicenseRevocationBodySchema,
+    response: M40PhysicianLicenseEvidenceCreatedResponseSchema,
+    status: 201,
   },
   // Platform-ops (keys never granted to a tenant role; approve additionally step-ups, §7.6).
   "GET /api/v1/admin/mdm/merge-requests": {
