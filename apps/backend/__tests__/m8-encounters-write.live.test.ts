@@ -830,6 +830,12 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     await seedF2f("completed", ADMISSION, ORG_A, on);
     await expect(link()).rejects.toMatchObject({ statusCode: 409 });
     expect(await linkOf(id)).toBe(dated);
+
+    // A scheduled row whose period starts more than 30 days after the note is not this note's.
+    const early = await draft("face_to_face", "md", { serviceDate: "2025-12-01" });
+    await expect(svc.linkFaceToFace(ORG_A, early, undefined, USER)).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 
   it("another tenant can neither link this note nor see this F2F row", async () => {

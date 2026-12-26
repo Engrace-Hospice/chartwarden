@@ -5,6 +5,14 @@ import { Button, InlineAlert, useApiClient } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { useState } from "react";
 
+const NO_SINGLE_ROW =
+  "there is no single open face-to-face for this admission and date. Ask the certification team to check it.";
+const WHY: Record<string, string> = {
+  NOT_FOUND: NO_SINGLE_ROW,
+  CONFLICT: NO_SINGLE_ROW,
+  FORBIDDEN: "only the note's author or a supervisor can link it.",
+};
+
 export function FaceToFaceLinkNotice({
   note,
 }: {
@@ -17,7 +25,7 @@ export function FaceToFaceLinkNotice({
 }): JSX.Element | null {
   const client = useApiClient();
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   // No reload after linking: it would drop the composer's unsaved text.
   const [linkedId, setLinkedId] = useState<string | null>(null);
 
@@ -29,16 +37,17 @@ export function FaceToFaceLinkNotice({
 
   async function link(): Promise<void> {
     setSaving(true);
-    setFailed(false);
+    setFailure(null);
+    const fail = (code?: string) => setFailure(WHY[code ?? ""] ?? "try again.");
     try {
       const { error } = await client.POST("/api/v1/encounters/{encounterId}/face-to-face-link", {
         params: { path: { encounterId: note.id } },
         body: {},
       });
-      if (error) setFailed(true);
+      if (error) fail((error as { error?: { code?: string } }).error?.code);
       else setLinkedId(note.id);
     } catch {
-      setFailed(true);
+      fail();
     } finally {
       setSaving(false);
     }
@@ -49,12 +58,7 @@ export function FaceToFaceLinkNotice({
       <p className="wx-action-hint">
         This note is not linked to a face-to-face yet. It cannot be signed until it is.
       </p>
-      {failed ? (
-        <InlineAlert>
-          Could not link this note: there is no single open face-to-face for this admission and
-          date. Ask the certification team to check it.
-        </InlineAlert>
-      ) : null}
+      {failure ? <InlineAlert>Could not link this note: {failure}</InlineAlert> : null}
       <div className="wx-action-row is-end">
         <Button tone="secondary" loading={saving} onClick={() => void link()}>
           Link to face-to-face

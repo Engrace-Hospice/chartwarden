@@ -32,11 +32,16 @@ describe("face-to-face link notice", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("says why when there is no single face-to-face to link", async () => {
-    POST.mockResolvedValue({ error: { error: { code: "CONFLICT" } } });
+  it.each([
+    ["CONFLICT", /no single open face-to-face/i],
+    ["NOT_FOUND", /no single open face-to-face/i],
+    ["FORBIDDEN", /only the note's author or a supervisor/i],
+    ["INTERNAL_ERROR", /try again/i],
+  ])("says why it failed (%s)", async (code, message) => {
+    POST.mockResolvedValue({ error: { error: { code } } });
     render(<FaceToFaceLinkNotice note={NOTE} />);
     await userEvent.click(screen.getByRole("button", { name: "Link to face-to-face" }));
-    expect(await screen.findByText(/no single open face-to-face/i)).toBeTruthy();
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it.each([

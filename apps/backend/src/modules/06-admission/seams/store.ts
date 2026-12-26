@@ -48,6 +48,13 @@ export interface ElectionPeriodRecord {
  * already tenant-scoped by the ambient request context, while `admissionSummary` takes an explicit
  * `organizationId` so background consumers can open their own RLS scope without an HTTP request context.
  */
+/** An open face-to-face row, as the note-linking pick needs it. */
+export type OpenF2f = F2fLinkTarget & {
+  readonly encounterDate: string | null;
+  /** 30 days before the benefit period starts (R-F2F-02); null when no start is known. */
+  readonly linkableFrom: string | null;
+};
+
 export interface AdmissionReaderStore {
   /** Every election period for an admission, sequence-ordered (M23 NOE/NOTR window math). */
   electionPeriodsForAdmission(admissionId: AdmissionId): Promise<readonly ElectionPeriodRecord[]>;
@@ -80,10 +87,7 @@ export interface AdmissionReaderStore {
     faceToFaceEncounterId: string,
   ): Promise<F2fLinkTarget | null>;
   /** The admission's scheduled and completed rows. */
-  openF2fs(
-    organizationId: string,
-    admissionId: string,
-  ): Promise<ReadonlyArray<F2fLinkTarget & { readonly encounterDate: string | null }>>;
+  openF2fs(organizationId: string, admissionId: string): Promise<ReadonlyArray<OpenF2f>>;
   /** Active admissions in scope (org from RLS; optional `providerEntityId` narrow). */
   activeAdmissions(scope: AdmissionReaderScope): Promise<readonly AdmissionSummary[]>;
 }
@@ -245,7 +249,11 @@ export function createInMemoryAdmissionReaderStore(seed: AdmissionReaderSeed = {
               t.admissionId === admissionId &&
               (t.status === "scheduled" || t.status === "completed"),
           )
-          .map(({ organizationId: _org, ...target }) => ({ ...target, encounterDate: null }));
+          .map(({ organizationId: _org, ...target }) => ({
+            ...target,
+            encounterDate: null,
+            linkableFrom: null,
+          }));
       },
       async activeAdmissions(scope) {
         return admissions.filter(

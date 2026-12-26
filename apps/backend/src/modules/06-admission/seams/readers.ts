@@ -152,8 +152,16 @@ export function createFaceToFaceReader(store: AdmissionReaderStore): FaceToFaceR
     async getLinkableF2fs(organizationId, admissionId, serviceDate) {
       const open = await store.openF2fs(organizationId, admissionId);
       const dated = open.filter((row) => row.encounterDate === serviceDate);
-      const fitting = dated.length > 0 ? dated : open.filter((row) => row.encounterDate === null);
-      return fitting.map(({ encounterDate: _date, ...target }) => target);
+      // An undated row of a period that has not opened its window yet belongs to a later visit.
+      const fitting =
+        dated.length > 0
+          ? dated
+          : open.filter(
+              (row) =>
+                row.encounterDate === null &&
+                (row.linkableFrom === null || row.linkableFrom <= serviceDate),
+            );
+      return fitting.map(({ encounterDate: _date, linkableFrom: _from, ...target }) => target);
     },
   };
 }
