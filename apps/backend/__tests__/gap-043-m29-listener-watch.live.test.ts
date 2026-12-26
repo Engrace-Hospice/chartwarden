@@ -356,8 +356,13 @@ describe.skipIf(!DB_URL)("GAP-043 listener-health watcher - LIVE Postgres", () =
     });
 
     it("an expected quiet window suppresses the page even with a dead listener", async () => {
+      // `end` is exclusive and "24:00" is not accepted, so the second (overnight) window covers 23:59.
+      const days = [0, 1, 2, 3, 4, 5, 6];
       const feed = await insertFeed(ORG_A, await freePort(), {
-        quiet: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "00:00", end: "23:59", tz: "UTC" }],
+        quiet: [
+          { days, start: "00:00", end: "23:59", tz: "UTC" },
+          { days, start: "23:59", end: "00:00", tz: "UTC" },
+        ],
       });
       await heartbeat(feed, ORG_A, HEARTBEAT_STALE_MS + 60_000, false);
       await watch();

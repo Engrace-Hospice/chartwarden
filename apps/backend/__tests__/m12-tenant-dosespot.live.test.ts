@@ -747,8 +747,12 @@ describe.skipIf(!DB_URL)(
           "SELECT before, after, context, event_type FROM audit_event WHERE organization_id=$1 AND resource_kind='dosespot_clinic_registration' ORDER BY created_at",
           [ORG_B],
         );
-        expect(audits.length).toBeGreaterThan(0);
-        expect(audits[0]?.context.secret_changed).toBe(true);
+        // Selected by event type: the service's own `m12.*` row shares the trigger row's created_at.
+        const inserted = audits.filter(
+          (a) => a.event_type === "dosespot_clinic_registration.insert",
+        );
+        expect(inserted).toHaveLength(1);
+        expect(inserted[0]?.context.secret_changed).toBe(true);
         const dump = JSON.stringify(audits);
         expect(dump).not.toContain(row?.secret_cipher);
         expect(dump).not.toContain(CLINIC_KEY);
