@@ -23,6 +23,12 @@ describe("f2f_correction_hold", () => {
     expect(run([held])).toMatchObject({ passed: false, severity: "error" });
   });
 
+  it("never holds a void claim", () => {
+    const context = passingContext();
+    const voided = { ...context, claim: { ...context.claim, tob: "818" as const } };
+    expect(f2fCorrectionHold.check({ ...voided, faceToFace: [held] }, {}).passed).toBe(true);
+  });
+
   it("passes when no record is held", () => {
     expect(run([{ ...held, attested: true, correctionHold: false }]).passed).toBe(true);
     expect(run([]).passed).toBe(true);

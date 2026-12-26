@@ -68,6 +68,7 @@ import { readProviderIdentityOnTx } from "../../../bootstrap/provider-entity-res
 import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { isPlatformClaimMdAccount, shouldRunLegacyClaimMdAckPoll } from "../claimmd-capture/config";
 import { claimMdEvidenceAccountMatches, claimMdEvidenceFor } from "../claimmd-evidence/store";
+import type { ClaimF2fHoldPort } from "../routes/write-service";
 import type { WorkerAlertPort } from "../services/alert-ports";
 import { buildClaim837iPersistencePort, loadAndRender837i } from "../services/claim-837i-loader";
 import { type Claim837iSubmitDeps, renderClaimForTransport } from "../services/claim-837i-submit";
@@ -641,6 +642,8 @@ export interface M23WorkerDeps {
   };
   /** Structured logger for failures that must not abort the cron (ids only, never PHI). */
   readonly logger?: { error(fields: Record<string, unknown>, message: string): void };
+  /** M6's live face-to-face hold, checked again before a claim is transmitted. */
+  readonly f2fHold?: ClaimF2fHoldPort;
   /**
    * What the acknowledgment pull does for an organization whose vendor BAA a platform operator revoked (it is skipped): tell the
    * tenant when responses may still be owed. Absent = the stock reporter over `db` and `alerts` (revoked-responses-alert.ts).
@@ -667,6 +670,7 @@ export type M23ClaimSubmissionWorkerDeps = Pick<
   | "syntheticClaim837i"
   | "syntheticClaimMdTestTransport"
   | "logger"
+  | "f2fHold"
 >;
 
 // ── the bound port bundles (bind what we can; lazy throw-on-call for the genuinely-missing infra) ───────────
@@ -1970,6 +1974,16 @@ export async function runClaimSubmit(
   // clearinghouse), resolved once, outside any transaction.
   const orgTransport = await transportForOrg(deps, job.organizationId);
   const claimMd = orgTransport?.binding.vendor === "claimmd";
+  // Read before the dispatch transaction (the port takes its own connection): the hold may be newer than the
+  // validation run the claim is READY on.
+  let f2fHeld = false;
+  if (deps.f2fHold) {
+    const target = await withOrgContext(deps.db, ctx, (tx) =>
+      new ClaimRepository(tx as unknown as BillingDb).findById(job.claimId),
+    );
+    f2fHeld =
+      target && target.tob !== "818" ? await deps.f2fHold(job.organizationId, target) : false;
+  }
   const prepared = await withOrgContext(deps.db, ctx, async (tx) => {
     const claims = new ClaimRepository(tx as unknown as BillingDb);
     const submissions = new ClaimSubmissionRepository(tx as unknown as BillingDb);
@@ -2063,7 +2077,7 @@ export async function runClaimSubmit(
       return null;
     }
     const preflight = await preflightClaimSubmit(tx as unknown as BillingDb, claim);
-    if ("error" in preflight) {
+    if (f2fHeld || "error" in preflight) {
       await submissions.terminalize(job.submissionId, {
         outcome: "failed_worker",
         outcomeReason: "CLAIM_NO_LONGER_ELIGIBLE",
@@ -4589,8 +4603,10 @@ export function buildM23WorkerDeps(deps: {
   ddeWatchdog?: DdeWatchdogPort;
   noticeIssueSync?: M23WorkerDeps["noticeIssueSync"];
   logger?: { error(fields: Record<string, unknown>, message: string): void };
+  f2fHold?: ClaimF2fHoldPort;
 }): M23WorkerDeps {
   return {
+    f2fHold: deps.f2fHold,
     connection: deps.connection,
     db: deps.db,
     now: deps.now ?? (() => new Date()),

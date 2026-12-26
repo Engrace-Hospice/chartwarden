@@ -172094,6 +172094,10 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "signedNoteVersion": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "ifVersion": {
                     "minimum": 0,
                     "type": "integer"

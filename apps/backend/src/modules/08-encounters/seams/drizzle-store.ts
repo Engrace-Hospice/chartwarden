@@ -591,7 +591,9 @@ export async function signedEncounterNoteForOrg(
   readonly faceToFaceEncounterId: string | null;
   readonly clinicalFindingsComplete: boolean;
   readonly performerAttestationPresent: boolean;
+  readonly noteVersion: number;
 } | null> {
+  const ADDENDUM = schema.encounterAddenda;
   const MEM = schema.memberships;
   const SEL = schema.hearthnoteSelections;
   const CONF = schema.encounterDraftConfirmations;
@@ -619,6 +621,16 @@ export async function signedEncounterNoteForOrg(
         .limit(1);
       if (!row) return null;
       const signed = PRIMARY_SIGNED_STATUSES.includes(row.status) && row.signedAt !== null;
+      const signedAddenda = await tx
+        .select({ id: ADDENDUM.id })
+        .from(ADDENDUM)
+        .where(
+          and(
+            eq(ADDENDUM.organizationId, organizationId),
+            eq(ADDENDUM.encounterId, encounterId),
+            eq(ADDENDUM.status, "signed"),
+          ),
+        );
       // A section counts as the sign gate counts it: a selection, the clinician's own text, or confirmed drafted text.
       const [selection] = await tx
         .select({ selections: SEL.selections })
@@ -654,6 +666,7 @@ export async function signedEncounterNoteForOrg(
         signed,
         signedAt: row.signedAt ? row.signedAt.toISOString() : null,
         signerUserId: row.authorUserId ?? null,
+        noteVersion: signedAddenda.length,
       };
     },
   );

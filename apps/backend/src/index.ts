@@ -627,6 +627,7 @@ import {
   buildM6CarePlanAddendumConsumer,
   buildM6CoverageAddendumConsumer,
   buildM6DocumentBackrefConsumer,
+  buildM6F2fNoteAddendumConsumer,
   buildM6LevelOfCareChangeSignedConsumer,
   buildM6MedicareNoticeSource,
   buildM6ProposalAcceptedConsumer,
@@ -1284,6 +1285,7 @@ import {
   type ProviderCcnPort,
   buildClaim837iPartiesPortFactory,
   buildClaim837iProviderReader,
+  buildClaimF2fHold,
   buildClaimMdMedicareRoutingService,
   buildClaimPayerRouteStatus,
   buildClaimStateService,
@@ -9142,6 +9144,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     "eligibility.refresh": m23WorkQueues !== null && m23HetsConfig !== null,
                   }),
                   providerCcn: m23ProviderCcn,
+                  ...(m23AssemblyPorts.m6ClaimRange
+                    ? { f2fHold: buildClaimF2fHold(m23AssemblyPorts.m6ClaimRange) }
+                    : {}),
                   ...(m23MacSecretCipher ? { secretCipher: m23MacSecretCipher } : {}),
                   // §4.5 validation override: one prominent audit_event per override, in the override's own transaction.
                   audit: buildM23OverrideAuditPort(),
@@ -12613,6 +12618,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       claimMdAckDispatcherActive: claimMdAckExecutionMode !== "off",
       claimMdPlatformResponseReconciliationReady,
       outbox: m23OutboxPublisher,
+      ...(m23ClaimSeamPorts.assemblyPorts.m6ClaimRange
+        ? { f2fHold: buildClaimF2fHold(m23ClaimSeamPorts.assemblyPorts.m6ClaimRange) }
+        : {}),
       // F-161 (#248) — the §4.9 window-watch/portal-health alert routing, over the live M36 AlertEmitter
       // seam (the M27 `WX-PR-013` pattern).
       alerts: m23AlertPort,
@@ -17344,6 +17352,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           buildM6RecertificationSignedConsumer({
             db: dbHandle.db,
             outbox: m6OutboxPublisher,
+          }),
+          buildM6F2fNoteAddendumConsumer({
+            db: dbHandle.db,
+            outbox: m6OutboxPublisher,
+            signedNotes: {
+              signedNoteFor: (orgId, encounterId) =>
+                signedEncounterNoteForOrg(dbHandle.db, orgId, encounterId),
+            },
           }),
           buildM11DocumentBackrefConsumer({ db: dbHandle.db }),
           buildM12DocumentBackrefConsumer({ db: dbHandle.db }),

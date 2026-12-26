@@ -1292,6 +1292,7 @@ export function registerAdmissionRoutes(app: FastifyInstance, deps: AdmissionRou
         userId,
         body.attestationNarrative ?? null,
         body.signedNoteEncounterId ?? null,
+        body.signedNoteVersion ?? null,
       );
     },
   );

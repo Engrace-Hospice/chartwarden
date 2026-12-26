@@ -735,6 +735,20 @@ export const M6_OUTBOX_EVENTS: ModuleEventContribution = [
     isOutboxOnly: true,
   },
   {
+    eventName: "m6.f2f.attestation_invalidated",
+    moduleOwner: "m6",
+    description:
+      "An addendum was signed on the note a face-to-face was accepted from; it needs accepting again and M23 holds open claims.",
+    payloadSchema: Type.Object({
+      f2fId: Type.String({ minLength: 1 }),
+      electionPeriodId: Type.String({ minLength: 1 }),
+      patientId: Type.String({ minLength: 1 }),
+      admissionId: Type.String({ minLength: 1 }),
+    }),
+    declaredConsumers: ["m23"],
+    isOutboxOnly: true,
+  },
+  {
     eventName: "m6.f2f.window_overridden",
     moduleOwner: "m6",
     description: "The F2F window was overridden by a compliance officer (route 32).",

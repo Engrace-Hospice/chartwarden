@@ -261,6 +261,7 @@ export const M6_EVENT_NAMES = [
   "m6.f2f.attested",
   "m6.f2f.window_overridden",
   "m6.f2f.entered_in_error",
+  "m6.f2f.attestation_invalidated",
   "m6.f2f.window_missed",
   "m6.f2f.due_7d",
   "m6.f2f.due_3d",
