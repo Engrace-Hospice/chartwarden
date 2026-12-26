@@ -1,7 +1,7 @@
 // #1449 -- a reload of the orders list (a new array) while the administer dialog is open. The five-rights ticks
 // belong to one order with one content: an identical reload keeps them, anything else clears them.
 import { ApiClientProvider, createApiClient } from "@chartwarden/ui";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { SessionProvider } from "../../shell/session";
@@ -202,6 +202,42 @@ describe("administer modal -- orders reload (#1449)", () => {
     view.rerender(modal([order(FIRST_ID)]));
     expectNoPick();
   });
+
+  it.each(["administer", "refuse"] as const)(
+    "never sends the dropped drug's scheduled dose with another drug (%s)",
+    async (intent) => {
+      const posts: Record<string, unknown>[] = [];
+      const fetch = async (input: RequestInfo | URL) => {
+        posts.push(JSON.parse(await (input as Request).clone().text()));
+        return new Response("{}", { status: 201 });
+      };
+      const dosed = (orders: ActiveMedicationOrder[]) => (
+        <ApiClientProvider client={createApiClient({ baseUrl: "http://localhost", fetch })}>
+          <SessionProvider session={SESSION}>
+            <AdministerModal
+              open
+              patientId={PATIENT}
+              orders={orders}
+              initialOrderId={SECOND_ID}
+              scheduledDoseId="dose-of-second"
+              intent={intent}
+              onClose={() => {}}
+              onRecorded={() => {}}
+            />
+          </SessionProvider>
+        </ApiClientProvider>
+      );
+      const view = render(dosed(bothOrders()));
+      view.rerender(dosed([order(FIRST_ID)]));
+      fireEvent.change(medication(), { target: { value: FIRST_ID } });
+      if (intent === "administer") tickAll();
+      const name = intent === "administer" ? "Record administration" : "Record refusal";
+      fireEvent.click(screen.getAllByRole("button", { name }).at(-1) as Element);
+      await waitFor(() => expect(posts.length).toBe(1));
+      expect(posts[0]?.medicationOrderId).toBe(FIRST_ID);
+      expect(posts[0]).not.toHaveProperty("scheduledDoseId");
+    },
+  );
 
   it("keeps the picked drug when only the selected dose disappears", () => {
     const view = render(modal(bothOrders(), SECOND_ID));

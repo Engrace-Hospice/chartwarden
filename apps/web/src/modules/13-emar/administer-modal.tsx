@@ -261,6 +261,8 @@ export function AdministerModal({
       return;
     }
     setBusy(true);
+    // The selected dose belongs to its own order: another drug must never be charted against it (#1453).
+    const doseId = orderId === initialOrderId ? scheduledDoseId : undefined;
     const iso = new Date(at).toISOString();
     if (!administering) {
       const { error: err } = await recordRefusal(client, {
@@ -268,7 +270,7 @@ export function AdministerModal({
         medicationOrderId: orderId,
         medClass,
         refusedAt: iso,
-        ...(scheduledDoseId ? { scheduledDoseId } : {}),
+        ...(doseId ? { scheduledDoseId: doseId } : {}),
         ...(notes.trim() ? { refusalReason: notes.trim() } : {}),
       });
       setBusy(false);
@@ -299,7 +301,7 @@ export function AdministerModal({
         ...(amount.trim() ? { administeredAmount: Number(amount) } : {}),
         ...(unit.trim() ? { administeredUnit: unit.trim() } : {}),
       },
-      ...(scheduledDoseId ? { scheduledDoseId } : {}),
+      ...(doseId ? { scheduledDoseId: doseId } : {}),
       ...(isPrn
         ? { prn: { triggeringPrnReason: prnReason.trim(), requestedByKind: prnRequestedBy } }
         : {}),
