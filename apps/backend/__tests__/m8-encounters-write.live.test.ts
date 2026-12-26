@@ -763,6 +763,12 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
       faceToFaceEncounterId: rowId,
     });
     expect(await linkOf(id)).toBe(rowId);
+    const { rows: audit } = await admin.query(
+      `SELECT actor_user_id, after->>'face_to_face_encounter_id' AS linked FROM audit_event
+        WHERE resource_id=$1 AND event_type='encounter.update' ORDER BY created_at DESC LIMIT 1`,
+      [id],
+    );
+    expect(audit).toEqual([{ actor_user_id: USER, linked: rowId }]);
     await svc.finalize(ORG_A, id, SERVICE_DATE as never);
     await expect(svc.sign(ORG_A, id, ACTOR_A, SIGN_ARGS)).resolves.toMatchObject({
       status: "signed",
