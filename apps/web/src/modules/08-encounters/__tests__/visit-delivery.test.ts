@@ -53,6 +53,7 @@ describe("visit delivery model", () => {
     }
     for (const discipline of ["md", "np", "chaplain", "volunteer"]) {
       expect(requiresModality(discipline)).toBe(false);
+      expect(requiresModality(discipline, "face_to_face")).toBe(true);
     }
   });
 

@@ -38,6 +38,7 @@ import { createDrizzleCareTeamStore } from "../src/modules/05-patient/seams/driz
 import {
   createAdmissionStatusReader,
   createDrizzleAdmissionReaderStore,
+  createFaceToFaceReader,
 } from "../src/modules/06-admission/index";
 import {
   createCarePlanReader,
@@ -328,6 +329,11 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
       "AdmissionStatusReader",
       createAdmissionStatusReader(createDrizzleAdmissionReaderStore(handle.db)),
     );
+    // M6's REAL reader again: draft creation and the link action check the F2F row through it.
+    registerSeam(
+      "FaceToFaceReader",
+      createFaceToFaceReader(createDrizzleAdmissionReaderStore(handle.db)),
+    );
     // Registered after the app-role client exists — the M5 store reads `patient_assignment` under RLS as
     // `chartwarden_app`, the same role M8's own writes run as.
     registerSeam("CareTeamProvider", createCareTeamProvider(createDrizzleCareTeamStore(handle.db)));
@@ -388,6 +394,28 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     await destructionHandle?.close();
     if (admin) await admin.end();
   });
+
+  let f2fSequence = 10;
+  /** One F2F row on its own benefit period of `admissionId`; returns its id. */
+  async function seedF2f(
+    status = "completed",
+    admissionId: string = ADMISSION,
+    organizationId: string = ORG_A,
+  ): Promise<string> {
+    const period = await admin.query(
+      `INSERT INTO election_period (organization_id, admission_id, sequence_number, period_kind, status,
+         effective_at, scheduled_end_at)
+       VALUES ($1,$2,$3,'sixty_day','active',$4::date,$4::date + 59) RETURNING id`,
+      [organizationId, admissionId, ++f2fSequence, SERVICE_DATE],
+    );
+    const row = await admin.query(
+      `INSERT INTO face_to_face_encounter (organization_id, election_period_id, performed_by_user_id,
+         performer_role, encounter_date, status)
+       VALUES ($1,$2,$3,'hospice_md',$4,$5) RETURNING id`,
+      [organizationId, period.rows[0].id, USER, SERVICE_DATE, status],
+    );
+    return row.rows[0].id as string;
+  }
 
   /** Create an org-A draft with the given type/discipline; returns the created id. */
   async function draft(
@@ -718,6 +746,81 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     expect(after.rows).toEqual([
       { status: "completed", encounter_id: null, attestation_signed_at: null },
     ]);
+  });
+
+  const linkOf = async (encounterId: string): Promise<string | null> =>
+    (
+      await admin.query("SELECT face_to_face_encounter_id FROM encounter WHERE id=$1", [
+        encounterId,
+      ])
+    ).rows[0].face_to_face_encounter_id as string | null;
+
+  it("T-02b P1 — a seeded draft is linked to its F2F row and can then be signed", async () => {
+    const id = await draft("face_to_face", "md");
+    const rowId = await seedF2f("completed");
+    await expect(svc.linkFaceToFace(ORG_A, id, rowId, USER)).resolves.toEqual({
+      encounterId: id,
+      faceToFaceEncounterId: rowId,
+    });
+    expect(await linkOf(id)).toBe(rowId);
+    await svc.finalize(ORG_A, id, SERVICE_DATE as never);
+    await expect(svc.sign(ORG_A, id, ACTOR_A, SIGN_ARGS)).resolves.toMatchObject({
+      status: "signed",
+    });
+    // T-02b N2 — the link is fixed once the note leaves draft.
+    await expect(svc.linkFaceToFace(ORG_A, id, await seedF2f(), USER)).rejects.toMatchObject({
+      code: "ILLEGAL_TRANSITION",
+    });
+    expect(await linkOf(id)).toBe(rowId);
+  });
+
+  it("T-02b N1 — an unknown, attested, corrected or other-admission F2F row reads as not found", async () => {
+    const otherPatient = randomUUID();
+    const otherAdmission = randomUUID();
+    await admin.query(
+      `INSERT INTO admission (id, organization_id, provider_entity_id, location_id, patient_id, status, admission_at, activated_at)
+       VALUES ($1,$2,$3,$4,$5,'active',$6,$6)`,
+      [
+        otherAdmission,
+        ORG_A,
+        SITING_A.providerEntityId,
+        SITING_A.locationId,
+        otherPatient,
+        "2025-12-01",
+      ],
+    );
+    const refused = [
+      randomUUID(),
+      await seedF2f("attested"),
+      await seedF2f("entered_in_error"),
+      await seedF2f("completed", otherAdmission),
+    ];
+    const id = await draft("face_to_face", "md");
+    for (const rowId of refused) {
+      await expect(svc.linkFaceToFace(ORG_A, id, rowId, USER)).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      await expect(
+        draft("face_to_face", "md", { faceToFaceEncounterId: rowId }),
+      ).rejects.toMatchObject({ statusCode: 404 });
+    }
+    expect(await linkOf(id)).toBeNull();
+  });
+
+  it("T-13 — another tenant can neither link this note nor see this F2F row", async () => {
+    const id = await draft("face_to_face", "md");
+    const rowId = await seedF2f();
+    await expect(svc.linkFaceToFace(ORG_B, id, rowId, USER)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    const reader = createFaceToFaceReader(createDrizzleAdmissionReaderStore(handle.db));
+    await expect(reader.getF2fLinkTarget(ORG_B, rowId)).resolves.toBeNull();
+    await expect(reader.getF2fLinkTarget(ORG_A, rowId)).resolves.toMatchObject({
+      admissionId: ADMISSION,
+      patientId: PATIENT,
+      status: "completed",
+    });
+    expect(await linkOf(id)).toBeNull();
   });
 
   it("void from draft is a terminal admin action; emits m8.encounter.voided", async () => {
@@ -2412,7 +2515,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
 
     it("a physician is not asked: signs with no modality and none is invented", async () => {
       noEvv();
-      const id = await draft("face_to_face", "md", { faceToFaceEncounterId: randomUUID() });
+      const id = await draft("face_to_face", "md", { faceToFaceEncounterId: await seedF2f() });
       await svc.finalize(ORG_A, id, SERVICE_DATE as never);
       const signed = await svc.sign(ORG_A, id, ACTOR_A, { at: SERVICE_DATE as never });
       expect(signed.status).toBe("signed");

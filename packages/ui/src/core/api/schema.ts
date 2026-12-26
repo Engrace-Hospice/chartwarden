@@ -12302,6 +12302,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/encounters/{encounterId}/face-to-face-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422 */
+        post: operations["postApiV1EncountersByEncounterIdFacetofacelink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/encounters/{encounterId}/fall-incidents": {
         parameters: {
             query?: never;
@@ -70070,6 +70087,40 @@ export interface operations {
                 content: {
                     "application/json": {
                         evvBracketState: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1EncountersByEncounterIdFacetofacelink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    faceToFaceEncounterId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        encounterId: string;
+                        faceToFaceEncounterId: string;
                     };
                 };
             };

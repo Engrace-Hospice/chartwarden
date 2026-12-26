@@ -499,10 +499,24 @@ export interface CertificationReader {
   isCertificationSignedForPeriod(electionPeriodId: ElectionPeriodId): Promise<boolean>;
 }
 
+/** §4.7 — the facts M8 needs before it links a note to one F2F row (ids and status only). */
+export interface F2fLinkTarget {
+  readonly faceToFaceEncounterId: string;
+  readonly patientId: string;
+  readonly admissionId: string;
+  readonly electionPeriodId: string;
+  readonly status: "scheduled" | "completed" | "attested" | "entered_in_error";
+}
+
 /** §4.7 — recert gating reads: the attested F2F for a period and whether one exists. */
 export interface FaceToFaceReader {
   getAttestedF2fForPeriod(electionPeriodId: ElectionPeriodId): Promise<FaceToFaceSummary | null>;
   isF2fAttestedForPeriod(electionPeriodId: ElectionPeriodId): Promise<boolean>;
+  /** ORG-EXPLICIT (own `withOrgContext`); null when unknown or not visible to that organization. */
+  getF2fLinkTarget(
+    organizationId: string,
+    faceToFaceEncounterId: string,
+  ): Promise<F2fLinkTarget | null>;
 }
 
 /** §4.7 — active-admission census/list reads (M30 dashboards, M22 form prep). */
