@@ -488,6 +488,7 @@ export const F2fCompleteSchema = Type.Object({
 export const F2fAttestSchema = Type.Object({
   attestationNarrative: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
   signedNoteEncounterId: Type.Optional(Uuid()),
+  signedNoteVersion: Type.Optional(Type.Integer({ minimum: 0 })),
   ifVersion: Version(),
 });
 

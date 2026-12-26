@@ -23,6 +23,8 @@ export interface FaceToFaceDetail extends ElectionCertificationResourceDetail {
     replacementFaceToFaceId: string | null;
   } | null;
   correctsFaceToFaceId?: string | null;
+  /** The accepted note changed afterwards; it has to be reviewed and accepted again. */
+  noteChanged?: boolean;
 }
 
 /** The §3.2 `f2f_encounter_location` alphabet (R-F2F-05). */
@@ -59,7 +61,7 @@ export interface CompleteFaceToFaceInput {
 /** Exactly one source (§ 418.22(b)(4)): a written narrative or a linked signed visit note. */
 export type AttestFaceToFaceInput =
   | { attestationNarrative: string; ifVersion: number }
-  | { signedNoteEncounterId: string; ifVersion: number };
+  | { signedNoteEncounterId: string; signedNoteVersion: number; ifVersion: number };
 
 /** A signed M8 visit note that could serve as the F2F attestation (R-F2F-06). */
 export interface SignedVisitNote {
@@ -74,6 +76,8 @@ export interface SignedVisitNote {
   faceToFaceEncounterId: string | null;
   visitModality?: string | null;
   visitModalityConfirmed?: boolean;
+  /** Its signed addenda when listed for acceptance; sent back so a later one refuses the acceptance. */
+  noteVersion?: number;
 }
 
 /** What a note must match to be offered as one face-to-face row's attestation. */
@@ -231,7 +235,7 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
     async signedNotesOn(patientId, match) {
       const modality = match.location === "telehealth" ? "video" : "in_person";
       const rows = await faceToFaceNotes(client, patientId, match.serviceDate);
-      return rows.filter(
+      const eligible = rows.filter(
         (n) =>
           PRIMARY_SIGNED.includes(n.status) &&
           n.signedAt !== null &&
@@ -239,6 +243,16 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
           n.visitModalityConfirmed === true &&
           n.visitModality === modality &&
           n.authoredByUserId === match.authorMembershipId,
+      );
+      return Promise.all(
+        eligible.map(async (n) => {
+          const { data, error } = await client.GET("/api/v1/encounters/{encounterId}", {
+            params: { path: { encounterId: n.id } },
+          });
+          if (error || !data) throw new Error("NOTES_LOAD_FAILED");
+          const addenda = (data as { addenda?: { status: string }[] }).addenda ?? [];
+          return { ...n, noteVersion: addenda.filter((a) => a.status === "signed").length };
+        }),
       );
     },
 

@@ -73182,6 +73182,7 @@ export interface operations {
                     attestationNarrative?: string;
                     /** Format: uuid */
                     signedNoteEncounterId?: string;
+                    signedNoteVersion?: number;
                     ifVersion: number;
                 };
             };

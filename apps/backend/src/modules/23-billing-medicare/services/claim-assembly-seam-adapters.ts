@@ -40,7 +40,7 @@ import { getSeam } from "../../../bootstrap/index";
 import { hospiceRateTableEffectiveForOrg } from "../routes/rate-table-service";
 import { visitChargeVersionsForOrg } from "../routes/visit-charge-service";
 import { resolveWageIndexForOrg } from "../routes/wage-index-service";
-import type { ProviderCcnPort } from "../routes/write-service";
+import type { ClaimF2fHoldPort, ProviderCcnPort } from "../routes/write-service";
 import { resolveMedicareProviderRouting } from "./medicare-provider-routing";
 import { type PlaceOfServicePorts, resolvePlaceOfService } from "./place-of-service-resolver";
 
@@ -271,6 +271,16 @@ export interface M6ClaimRangeReader {
  * `resolveAdmission` re-runs the range resolution and narrows to the `admission` slice; a null result
  * (no admission overlaps the range) is what `assemble()` turns into `PATIENT_NOT_ELECTED` (409).
  */
+export function buildClaimF2fHold(reader: M6ClaimRangeReader): ClaimF2fHoldPort {
+  return async (organizationId, claim) => {
+    const ctx = await reader.forRange(organizationId, claim.patientId, {
+      from: claim.serviceFrom,
+      to: claim.serviceTo,
+    });
+    return ctx?.faceToFace.some((f) => f.correctionHold === true) ?? false;
+  };
+}
+
 export function buildM23AdmissionRangeAdapters(reader: M6ClaimRangeReader): {
   readonly admission: AdmissionContextReader;
   readonly electionPeriods: ElectionPeriodReader;

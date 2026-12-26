@@ -252,6 +252,8 @@ export interface SignedNoteFacts {
   readonly clinicalFindingsComplete: boolean;
   /** The note's face-to-face attestation section is completed. */
   readonly performerAttestationPresent: boolean;
+  /** How many signed addenda the note has; it changes whenever the signed content does. */
+  readonly noteVersion: number;
 }
 
 /**
@@ -268,6 +270,8 @@ export function checkF2fSignedNote(input: {
   readonly performerUserId: string;
   readonly encounterDate: LocalDate | null;
   readonly encounterLocation: F2fEncounterLocation | null;
+  /** The version the performer was shown; the note must still be at it. */
+  readonly acceptedVersion: number | null;
 }): void {
   const { note } = input;
   const must = (condition: boolean, message: string): void =>
@@ -312,4 +316,9 @@ export function checkF2fSignedNote(input: {
     "The linked clinical note has no completed clinical findings",
   );
   must(note.performerAttestationPresent, "The linked clinical note has no performer attestation");
+  require_(
+    note.noteVersion === input.acceptedVersion,
+    "F2F_ATTESTATION_NOTE_STALE",
+    "The linked clinical note changed since it was shown; review it and accept it again",
+  );
 }

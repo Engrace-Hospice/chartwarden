@@ -224,8 +224,10 @@ const NOTE: SignedNoteFacts = {
   faceToFaceEncounterId: "f2f-1",
   clinicalFindingsComplete: true,
   performerAttestationPresent: true,
+  noteVersion: 0,
 };
 const MATCH = {
+  acceptedVersion: 0,
   f2fId: "f2f-1",
   admissionId: "adm-1",
   patientId: PATIENT,
@@ -264,6 +266,13 @@ describe("R-F2F-06 checkF2fSignedNote — the § 418.22(b)(4) clinical-note atte
     ["missing the performer attestation", { ...NOTE, performerAttestationPresent: false }],
   ])("refuses a note that is %s", (_label, note) => {
     expect(noteCheck(note as SignedNoteFacts | null)).toBe("F2F_ATTESTATION_NOTE_INVALID");
+  });
+
+  it.each([
+    ["an addendum was signed after the note was shown", { ...NOTE, noteVersion: 1 }, 0],
+    ["no version was accepted", NOTE, null],
+  ])("refuses as stale when %s", (_label, note, acceptedVersion) => {
+    expect(noteCheck(note, { acceptedVersion })).toBe("F2F_ATTESTATION_NOTE_STALE");
   });
 
   it("refuses when the F2F has no recorded encounter date", () => {

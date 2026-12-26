@@ -490,6 +490,28 @@ describe("Patient Election & Certification workspace", () => {
     expect(within(rail).queryByLabelText(/Signed visit note/)).toBeNull();
   });
 
+  it("clears the selection and reads the notes again when the accepted note has changed", async () => {
+    const client = clientFor({ f2fState: "completed" });
+    client.POST = vi.fn(async () => ({
+      data: undefined,
+      error: { error: { code: "F2F_ATTESTATION_NOTE_STALE", message: "stale" } },
+    })) as unknown as ApiClient["POST"];
+    const rail = await openF2fRail(client);
+    const noteSelect = (await within(rail).findByLabelText(
+      /Signed visit note/,
+    )) as HTMLSelectElement;
+    fireEvent.change(noteSelect, { target: { value: "enc-signed" } });
+    fireEvent.click(within(rail).getByRole("button", { name: "Attest face-to-face" }));
+    expect(await within(rail).findByText(/changed after it was shown/)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        (client.GET as unknown as { mock: { calls: [string][] } }).mock.calls.filter(
+          ([path]) => path === "/api/v1/encounters/{encounterId}",
+        ).length,
+      ).toBeGreaterThan(1),
+    );
+  });
+
   it("attests by linking the performer's signed visit note, or a >= 100-char narrative (R-F2F-06)", async () => {
     const client = clientFor({ f2fState: "completed" });
     renderWorkspace(client);
@@ -507,7 +529,7 @@ describe("Patient Election & Certification workspace", () => {
     await waitFor(() =>
       expect(client.POST).toHaveBeenCalledWith("/api/v1/face-to-face/{id}/attest", {
         params: { path: { id: "f2f-3" } },
-        body: { signedNoteEncounterId: "enc-signed", ifVersion: 2 },
+        body: { signedNoteEncounterId: "enc-signed", signedNoteVersion: 0, ifVersion: 2 },
       }),
     );
 

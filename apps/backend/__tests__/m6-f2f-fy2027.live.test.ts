@@ -35,6 +35,7 @@ import {
   createDbAdmissionRouteService,
 } from "../src/modules/06-admission/admission-route-service-db";
 import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
+import { buildM6F2fNoteAddendumConsumer } from "../src/modules/06-admission/outbox-consumers/m8-f2f-note-addendum";
 import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import { registerAdmissionRoutes } from "../src/modules/06-admission/routes/admission-routes";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
@@ -480,7 +481,7 @@ describe.skipIf(!DB_URL)(
         const c = await completed();
         const signedAt = new Date(Date.now() - 3_600_000);
         const note = await seedNote({ ...matching(c), signedAt });
-        const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note);
+        const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note, 0);
         expect(r.state).toBe("attested");
         expect(await f2fRow(c.f2fId)).toMatchObject({
           status: "attested",
@@ -497,8 +498,90 @@ describe.skipIf(!DB_URL)(
         const done = await completeTelehealth(f);
         const c = { ...p, f2fId: f.id, version: done.version };
         const note = await seedNote({ ...matching(c), modality: "video" });
-        const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note);
+        const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note, 0);
         expect(r.state).toBe("attested");
+      });
+
+      const addAddendum = (encounterId: string) =>
+        admin.query(
+          `INSERT INTO encounter_addendum
+             (organization_id, encounter_id, authored_by_membership_id, reason, status, signed_at)
+           VALUES ($1,$2,$3,'Synthetic correction of the visit findings','signed',now())`,
+          [ORG_A, encounterId, membershipUser],
+        );
+      const deliver = (organizationId: string, encounterId: string) =>
+        buildM6F2fNoteAddendumConsumer({
+          db: handle.db,
+          outbox: validatingM6Outbox(),
+          signedNotes: {
+            signedNoteFor: (orgId, id) => signedEncounterNoteForOrg(handle.db, orgId, id),
+          },
+        }).handle({ organizationId, payload: { encounterId } });
+      const heldFor = async (patientId: string) =>
+        (
+          await claimAssemblyRangeContextForOrg(handle.db, ORG_A, patientId, {
+            from: dayOffset(-5),
+            to: dayOffset(0),
+          })
+        )?.faceToFace.find((x) => x.electionPeriodSequence === 3)?.correctionHold;
+
+      it("refuses the version shown before an addendum, then accepts the new one", async () => {
+        const c = await completed();
+        const note = await seedNote(matching(c));
+        await addAddendum(note);
+        await expect(
+          svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note, 0),
+        ).rejects.toMatchObject({ code: "F2F_ATTESTATION_NOTE_STALE", statusCode: 409 });
+        expect((await f2fRow(c.f2fId)).status).toBe("completed");
+        const r = await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note, 1);
+        expect(r.state).toBe("attested");
+      });
+
+      it("a later addendum returns the row to completed and holds the claim until re-accepted", async () => {
+        // Telehealth: the encounter date puts it on the earlier period's claim (the G0679 line).
+        const p = await pending3();
+        await setStart(p.periodId, dayOffset(10));
+        const f = await schedule(p.periodId);
+        const done = await completeTelehealth(f);
+        const c = { ...p, f2fId: f.id, version: done.version };
+        const note = await seedNote({ ...matching(c), modality: "video" });
+        await svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note, 0);
+        await addAddendum(note);
+
+        // Another tenant's delivery resolves no note and changes nothing.
+        await deliver(ORG_B, note);
+        expect((await f2fRow(c.f2fId)).status).toBe("attested");
+        expect(await heldFor(c.patientId)).toBeUndefined();
+
+        const audited = async () =>
+          (
+            await admin.query(
+              "SELECT 1 FROM audit_event WHERE organization_id=$1 AND resource_id=$2",
+              [ORG_A, c.f2fId],
+            )
+          ).rowCount ?? 0;
+        const before = await audited();
+        await deliver(ORG_A, note);
+        expect(await audited()).toBeGreaterThan(before);
+        expect((await f2fRow(c.f2fId)).status).toBe("completed");
+        expect(await signedAtOf(c.f2fId)).toBeNull();
+        expect(await heldFor(c.patientId)).toBe(true);
+        // Its G0679 date stays flagged, so a second attested record could not leave the line billable.
+        const range = await claimAssemblyRangeContextForOrg(handle.db, ORG_A, c.patientId, {
+          from: dayOffset(-5),
+          to: dayOffset(0),
+        });
+        expect(range?.faceToFace.flatMap((x) => x.correctedTelehealthDates ?? [])).toEqual([
+          dayOffset(-1),
+        ]);
+
+        const version = (await svc.getF2f(ORG_A, c.f2fId))?.version as number;
+        await svc.attestF2f(ORG_A, c.f2fId, version, USER, null, note, 1);
+        expect(await heldFor(c.patientId)).toBeUndefined();
+        // Redelivery after re-acceptance leaves it alone.
+        await deliver(ORG_A, note);
+        expect((await f2fRow(c.f2fId)).status).toBe("attested");
+        expect(await heldFor(c.patientId)).toBeUndefined();
       });
 
       it.each([
@@ -514,7 +597,7 @@ describe.skipIf(!DB_URL)(
         const c = await completed();
         const note = await seedNote({ ...matching(c), ...over() });
         await expect(
-          svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note),
+          svc.attestF2f(ORG_A, c.f2fId, c.version, USER, null, note, 0),
         ).rejects.toMatchObject({ code: "F2F_ATTESTATION_NOTE_INVALID", statusCode: 422 });
         expect((await f2fRow(c.f2fId)).status).toBe("completed");
         expect(await signedAtOf(c.f2fId)).toBeNull();

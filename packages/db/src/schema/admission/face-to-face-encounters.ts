@@ -10,6 +10,7 @@ import {
   boolean,
   date,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -120,6 +121,9 @@ export const faceToFaceEncounters = pgTable(
     // M8 encounter (app-validated; no cross-module FK). FY2027 R-F2F-06: set when the § 418.22(b)(4)
     // attestation is a linked signed clinical note rather than `attestation_narrative`.
     encounterId: uuid("encounter_id"),
+    // Migration 1635: the accepted note's version (its signed addenda), and when the note changed after acceptance.
+    attestationNoteVersion: integer("attestation_note_version"),
+    attestationNoteChangedAt: timestamp("attestation_note_changed_at", { withTimezone: true }),
     documentId: uuid("document_id"), // M22 document (app-validated)
     status: f2fEncounterStatus("status").notNull().default("scheduled"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
