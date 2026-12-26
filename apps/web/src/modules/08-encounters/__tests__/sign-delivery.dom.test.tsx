@@ -262,12 +262,23 @@ describe("sign ceremony: how was this visit delivered?", () => {
     expect(body).not.toHaveProperty("endedAt");
   });
 
-  it("does not ask a physician for a modality", async () => {
+  it("asks a physician signing a face-to-face note, which cannot attest without a modality", async () => {
+    const user = userEvent.setup();
+    const { post } = mountWith({ ...finalizedRn, discipline: "md", encounterType: "face_to_face" });
+    const group = await openSignCeremony(user);
+    await attest(user);
+    await user.click(within(group).getByRole("radio", { name: "Video" }));
+    await user.click(commitButton());
+    await waitForSign(post);
+    expect(signBodyOf(post)).toHaveProperty("visitModality", "video");
+  });
+
+  it("does not ask a physician for a modality on another note", async () => {
     const user = userEvent.setup();
     const { post } = mountWith({
       ...finalizedRn,
       discipline: "md",
-      encounterType: "face_to_face",
+      encounterType: "routine_visit",
       visitModality: "in_person",
     });
     await user.click(await openButton());

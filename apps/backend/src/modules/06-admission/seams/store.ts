@@ -17,6 +17,7 @@ import type {
   ElectionPeriodId,
   ElectionPeriodKind,
   ElectionPeriodSummary,
+  F2fLinkTarget,
   FaceToFaceSummary,
   LevelOfCare,
   LevelOfCarePeriodSummary,
@@ -73,6 +74,11 @@ export interface AdmissionReaderStore {
   activeCertification(electionPeriodId: ElectionPeriodId): Promise<CertificationSummary | null>;
   /** The attested F2F for a recert period, or null. */
   attestedF2f(electionPeriodId: ElectionPeriodId): Promise<FaceToFaceSummary | null>;
+  /** One F2F row with its patient and admission, or null when unknown / outside the org. */
+  f2fLinkTarget(
+    organizationId: string,
+    faceToFaceEncounterId: string,
+  ): Promise<F2fLinkTarget | null>;
   /** Active admissions in scope (org from RLS; optional `providerEntityId` narrow). */
   activeAdmissions(scope: AdmissionReaderScope): Promise<readonly AdmissionSummary[]>;
 }
@@ -123,6 +129,7 @@ export interface AdmissionReaderSeed {
   readonly levelOfCarePeriods?: readonly LevelOfCarePeriodSummary[];
   readonly certifications?: readonly CertificationSummary[];
   readonly faceToFace?: readonly FaceToFaceSummary[];
+  readonly f2fLinkTargets?: readonly (F2fLinkTarget & { readonly organizationId: string })[];
 }
 
 /** `true` when `on` falls within `[start, effectiveEnd]` inclusive (string compare is sound for ISO dates). */
@@ -214,6 +221,16 @@ export function createInMemoryAdmissionReaderStore(seed: AdmissionReaderSeed = {
           f2fs.find((f) => f.electionPeriodId === electionPeriodId) ??
           null
         );
+      },
+      async f2fLinkTarget(organizationId, faceToFaceEncounterId) {
+        const found = (seed.f2fLinkTargets ?? []).find(
+          (t) =>
+            t.organizationId === organizationId &&
+            t.faceToFaceEncounterId === faceToFaceEncounterId,
+        );
+        if (!found) return null;
+        const { organizationId: _org, ...target } = found;
+        return target;
       },
       async activeAdmissions(scope) {
         return admissions.filter(

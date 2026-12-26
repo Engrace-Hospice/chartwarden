@@ -224,6 +224,7 @@ const EXPECTED_ALLOWLIST = [
   "POST /api/v1/encounters/:encounterId/cosignature/sign",
   "POST /api/v1/encounters/:encounterId/cosignature/supervisor-release",
   "POST /api/v1/encounters/:encounterId/evv-reconcile",
+  "POST /api/v1/encounters/:encounterId/face-to-face-link",
   "POST /api/v1/encounters/:encounterId/finalize",
   "POST /api/v1/encounters/:encounterId/hearthnote/enhance",
   "POST /api/v1/encounters/:encounterId/late-entry-override",

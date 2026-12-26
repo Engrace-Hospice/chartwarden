@@ -159568,6 +159568,74 @@
         }
       }
     },
+    "/api/v1/encounters/{encounterId}/face-to-face-link": {
+      "post": {
+        "operationId": "postApiV1EncountersByEncounterIdFacetofacelink",
+        "tags": [
+          "08-encounters"
+        ],
+        "summary": "Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "encounterId",
+                    "faceToFaceEncounterId"
+                  ],
+                  "properties": {
+                    "encounterId": {
+                      "type": "string"
+                    },
+                    "faceToFaceEncounterId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "faceToFaceEncounterId"
+                ],
+                "properties": {
+                  "faceToFaceEncounterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/encounters/{encounterId}/fall-incidents": {
       "get": {
         "operationId": "getApiV1EncountersByEncounterIdFallincidents",

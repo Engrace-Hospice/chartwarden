@@ -2,9 +2,9 @@
   "totals": {
     "modules": 40,
     "covered": 40,
-    "routes": 2164,
-    "coveredRoutes": 2164,
-    "directRoutesReferenced": 1967
+    "routes": 2165,
+    "coveredRoutes": 2165,
+    "directRoutesReferenced": 1968
   },
   "modules": [
     {
@@ -231,7 +231,7 @@
     },
     {
       "module": "08-encounters",
-      "routes": 70,
+      "routes": 71,
       "covered": true,
       "suiteFiles": [
         "apps/backend/__tests__/encounter-authoring.test.ts",
@@ -259,7 +259,7 @@
         "apps/backend/__tests__/visit-note-draft-routes.test.ts",
         "apps/backend/__tests__/wounds.live.test.ts"
       ],
-      "directRoutesReferenced": 69
+      "directRoutesReferenced": 70
     },
     {
       "module": "09-assessments",

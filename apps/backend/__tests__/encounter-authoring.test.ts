@@ -24,6 +24,7 @@ import type { FastifyRequest } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/bootstrap/index";
 import { __resetSeamsForTest, getSeam, registerSeam } from "../src/bootstrap/seams/registry";
+import { assertF2fLinkable } from "../src/modules/08-encounters/authoring/f2f";
 import {
   buildEncounterAbacPredicates,
   computeBmi,
@@ -210,6 +211,40 @@ describe("M8-T10 — F2F dual-write coordination (§7.4, D1)", () => {
 
   it("aborts BOTH sides when step-up is stale (no attestation produced)", () => {
     expectCode(() => planF2fDualWrite({ ...base, stepUpFresh: false }), "STEP_UP_AUTH_REQUIRED");
+  });
+});
+
+describe("which F2F row a note may be linked to", () => {
+  const note = { encounterType: "face_to_face" as const, patientId: "p1", admissionId: "a1" };
+  const row = {
+    faceToFaceEncounterId: "f1",
+    patientId: "p1",
+    admissionId: "a1",
+    electionPeriodId: "e1",
+    status: "completed" as const,
+  };
+
+  it("accepts the same patient's scheduled or completed row on the same admission", () => {
+    expect(() => assertF2fLinkable(row, note)).not.toThrow();
+    expect(() => assertF2fLinkable({ ...row, status: "scheduled" }, note)).not.toThrow();
+  });
+
+  it.each([
+    ["unknown", null],
+    ["another patient's", { ...row, patientId: "p2" }],
+    ["another admission's", { ...row, admissionId: "a2" }],
+    ["attested", { ...row, status: "attested" as const }],
+    ["entered in error", { ...row, status: "entered_in_error" as const }],
+  ])("refuses an %s row as not found", (_label, target) => {
+    expect(() => assertF2fLinkable(target, note)).toThrow(
+      expect.objectContaining({ statusCode: 404 }),
+    );
+  });
+
+  it("refuses a note that is not a face-to-face note", () => {
+    expect(() => assertF2fLinkable(row, { ...note, encounterType: "routine_visit" })).toThrow(
+      expect.objectContaining({ statusCode: 422 }),
+    );
   });
 });
 

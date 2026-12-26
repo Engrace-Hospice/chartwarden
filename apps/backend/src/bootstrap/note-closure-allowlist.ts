@@ -39,6 +39,8 @@ const NOTE_CLOSING_ROUTES: readonly string[] = [
   "POST /api/v1/encounters",
   "GET /api/v1/encounters/:encounterId",
   "POST /api/v1/encounters/:encounterId/addenda",
+  // A face-to-face note cannot be signed without this link, so it is part of closing the note.
+  "POST /api/v1/encounters/:encounterId/face-to-face-link",
   "GET /api/v1/encounters/:encounterId/addenda/:addendumId/cosignature",
   "GET /api/v1/encounters/:encounterId/addenda/:addendumId/draft",
   "PUT /api/v1/encounters/:encounterId/addenda/:addendumId/draft/sections/:sectionId",

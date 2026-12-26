@@ -36,6 +36,8 @@ export interface DeliveryDraft {
 /** The facts about the encounter the rules depend on. */
 export interface DeliveryRuleContext {
   readonly discipline: string;
+  /** A face-to-face note asks every author for the modality, whatever the discipline. */
+  readonly encounterType?: string;
   /** An M18 EVV bracket is on file: its times win, so the clinician is not asked for any. */
   readonly evvBracketPresent: boolean;
 }
@@ -43,9 +45,14 @@ export interface DeliveryRuleContext {
 /** The rule context of an encounter as the read DTO describes it. */
 export function deliveryContextOf(e: {
   readonly discipline: string;
+  readonly encounterType?: string;
   readonly evvBracketPresent?: boolean;
 }): DeliveryRuleContext {
-  return { discipline: e.discipline, evvBracketPresent: e.evvBracketPresent === true };
+  return {
+    discipline: e.discipline,
+    ...(e.encounterType === undefined ? {} : { encounterType: e.encounterType }),
+    evvBracketPresent: e.evvBracketPresent === true,
+  };
 }
 
 /** The modality is a vocabulary the server also checks; an unknown value reads as "not seeded". */
@@ -53,9 +60,15 @@ export function asVisitModality(value: unknown): EncounterVisitModality | null {
   return ENCOUNTER_VISIT_MODALITIES.find((m) => m === value) ?? null;
 }
 
-/** Does the server require the clinician to confirm a modality for this discipline? */
-export function requiresModality(discipline: string): boolean {
-  return MODALITY_CONFIRMATION_DISCIPLINES.some((d) => d === discipline);
+/**
+ * Must the clinician choose a modality? Where the server requires it (by discipline), and on a face-to-face
+ * note: it cannot attest the face-to-face without a confirmed one (R-F2F-06), so a physician or NP is asked.
+ */
+export function requiresModality(discipline: string, encounterType?: string): boolean {
+  return (
+    encounterType === "face_to_face" ||
+    MODALITY_CONFIRMATION_DISCIPLINES.some((d) => d === discipline)
+  );
 }
 
 /**
@@ -120,7 +133,7 @@ export const TIME_PAIR_PROBLEM = "Enter both the start and end time, or leave bo
 
 /** Why the delivery mode blocks signing, or null. */
 export function modalityProblem(draft: DeliveryDraft, ctx: DeliveryRuleContext): string | null {
-  return requiresModality(ctx.discipline) && draft.modality === null
+  return requiresModality(ctx.discipline, ctx.encounterType) && draft.modality === null
     ? MODALITY_REQUIRED_PROBLEM
     : null;
 }
@@ -165,7 +178,7 @@ export function deliveryBody(
   endedAt?: string;
 } {
   const modality =
-    requiresModality(ctx.discipline) && draft.modality !== null
+    requiresModality(ctx.discipline, ctx.encounterType) && draft.modality !== null
       ? { visitModality: draft.modality }
       : {};
   const start = ctx.evvBracketPresent ? null : parseLocalInstant(draft.startedAt);

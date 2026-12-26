@@ -1216,6 +1216,25 @@ export function createDrizzleAdmissionReaderStore(db: DbClient): AdmissionReader
       });
     },
 
+    async f2fLinkTarget(organizationId, faceToFaceEncounterId) {
+      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+        const rows = await (tx as unknown as DbClient)
+          .select({
+            faceToFaceEncounterId: F2F.id,
+            patientId: ADM.patientId,
+            admissionId: ADM.id,
+            electionPeriodId: F2F.electionPeriodId,
+            status: F2F.status,
+          })
+          .from(F2F)
+          .innerJoin(EP, eq(F2F.electionPeriodId, EP.id))
+          .innerJoin(ADM, eq(EP.admissionId, ADM.id))
+          .where(and(eq(F2F.organizationId, organizationId), eq(F2F.id, faceToFaceEncounterId)))
+          .limit(1);
+        return rows[0] ?? null;
+      });
+    },
+
     async activeAdmissions(scope) {
       // Org-explicit (census scope; worker-callable): self-scoped withOrgContext envelope, with the
       // explicit organization_id predicate as the second wall (the M7 drizzle-store precedent).

@@ -627,6 +627,7 @@ export function PatientElectionCert(): JSX.Element {
                 key={f2fSelected.faceToFace.id}
                 faceToFaceId={f2fSelected.faceToFace.id}
                 patientId={patientId ?? null}
+                admissionId={data?.admission?.id ?? null}
                 canManage={canManageF2f}
                 snapshot={{
                   sequenceNumber: f2fSelected.sequenceNumber,

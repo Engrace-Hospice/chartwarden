@@ -53,6 +53,7 @@ import {
   FinalizeEncounterSchema,
   HearthnoteEnhanceSchema,
   LateEntryOverrideSchema,
+  LinkFaceToFaceSchema,
   ModificationDecisionSchema,
   ModificationParamsSchema,
   RejectChartPromotionSchema,
@@ -904,6 +905,29 @@ export function registerEncounterRoutes(app: FastifyInstance, deps: EncounterRou
         encounterIdOf(request),
         signingActorOf(request),
         { visitModality: body.visitModality },
+      );
+    },
+  );
+
+  // 14c — link a DRAFT face-to-face note to the F2F row it documents (a note seeded from a scheduled visit has none).
+  app.post(
+    "/api/v1/encounters/:encounterId/face-to-face-link",
+    {
+      preHandler: [
+        AUTHOR,
+        SCOPE_FOR("encounter.author"),
+        IS_AUTHOR_OR_SUPERVISOR("encounter.author"),
+      ],
+    },
+    async (request) => {
+      const { organizationId } = membershipActorOf(request);
+      parse(EncounterParamsSchema, request.params);
+      const body = parse(LinkFaceToFaceSchema, request.body);
+      return service.linkFaceToFace(
+        organizationId,
+        encounterIdOf(request),
+        body.faceToFaceEncounterId,
+        actorUserIdOf(request),
       );
     },
   );
