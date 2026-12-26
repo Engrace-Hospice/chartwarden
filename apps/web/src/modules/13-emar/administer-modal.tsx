@@ -148,6 +148,36 @@ export function AdministerModal({
     setConfirmed({});
   }
 
+  // The SAME order came back changed: what was entered was entered against the old one. The order pick and the
+  // administration time stay (resetting the time would silently move a late entry to now).
+  const content = JSON.stringify(order);
+  const [seen, setSeen] = useState({ open, id: order?.id, content });
+  const [orderChanged, setOrderChanged] = useState(false);
+  if (seen.open !== open || seen.content !== content) {
+    setSeen({ open, id: order?.id, content });
+    const changed = open && seen.open && order !== null && seen.id === order.id;
+    setOrderChanged(changed);
+    if (changed) {
+      fillFrom(order);
+      setNotes("");
+      setIsPrn(false);
+      setPrnReason("");
+      setLateReason("");
+      setWitnessToken("");
+      setScanNdc("");
+      setScanWristband("");
+      setError(null);
+      setWristbandCode(null);
+    }
+  }
+
+  function fillFrom(source: ActiveMedicationOrder): void {
+    const dose = orderStatedDose(source);
+    setRoute(source.route);
+    setAmount(dose ? String(dose.amount) : "");
+    setUnit(dose ? dose.unit : "");
+  }
+
   function resetForm(): void {
     setOrderId(initialOrderId ?? orders[0]?.id ?? "");
     setAt(nowLocalInput());
@@ -182,16 +212,11 @@ export function AdministerModal({
   // Route/dose/unit default from the selected order so the common case is a confirmation rather than
   // transcription. Re-applied when the clinician switches order (the previous order's values are wrong for
   // the new one); still editable, and the server's five-rights check is the control.
-  const prefill = order ? JSON.stringify([order.id, order.route, orderStatedDose(order)]) : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on what it fills on purpose (see above)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the order id on purpose (see above)
   useEffect(() => {
-    if (!order) return;
-    const dose = orderStatedDose(order);
-    setRoute(order.route);
-    setAmount(dose ? String(dose.amount) : "");
-    setUnit(dose ? dose.unit : "");
-    // A refreshed orders array with the same prescription must not overwrite what the clinician typed.
-  }, [prefill]);
+    if (order) fillFrom(order);
+    // Keyed on the order id: a refreshed orders array must not overwrite what the clinician already typed.
+  }, [order?.id]);
 
   const minutesLate = useMemo(() => {
     const parsed = Date.parse(at);
@@ -314,6 +339,13 @@ export function AdministerModal({
           <p style={meta}>
             Your account cannot read this patient's medication orders, so the drug list is
             unavailable. Enter the medication order id directly.
+          </p>
+        ) : null}
+
+        {orderChanged ? (
+          <p role="alert" style={alert}>
+            This order changed while you were recording. Re-check it, then enter and confirm the
+            details again.
           </p>
         ) : null}
 

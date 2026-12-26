@@ -78,6 +78,78 @@ describe("administer modal -- orders reload (#1449)", () => {
     expect(notes().value).toBe("given with water");
   });
 
+  const controlled = (over: Record<string, unknown> = {}) => [
+    order(FIRST_ID, { medClass: "controlled_substance", isControlledSubstance: true, ...over }),
+  ];
+  const changed = () => controlled({ strength: "10 mg" });
+  const field = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
+  const notice = () => screen.queryByText(/this order changed/i);
+  const type = (label: RegExp, value: string) =>
+    fireEvent.change(field(label), { target: { value } });
+  // An old administration time brings up the late-entry reason; PRN brings up its own.
+  const fillEverything = () => {
+    type(/^Administered at/, "2020-01-01T08:00");
+    fireEvent.click(box("This is a PRN dose"));
+    type(/^Notes/, "given with water");
+    type(/^Scanned NDC/, "00000-0000-00");
+    type(/^Scan patient wristband/, "scanned-band");
+    type(/^Witness attestation token/, "witness-token");
+    type(/^What prompted/, "breakthrough pain");
+    type(/^Late-entry reason/, "charted after the visit ended");
+    tickAll();
+  };
+  const TYPED = [
+    ["notes", /^Notes/],
+    ["NDC scan", /^Scanned NDC/],
+    ["wristband scan", /^Scan patient wristband/],
+    ["witness token", /^Witness attestation token/],
+    ["late-entry reason", /^Late-entry reason/],
+  ] as const;
+
+  it.each(TYPED)("clears the %s when the same order comes back changed", (_name, label) => {
+    const view = render(modal(controlled()));
+    fillEverything();
+    view.rerender(modal(changed()));
+    expect(field(label).value).toBe("");
+  });
+
+  it("clears the PRN flag and reason when the same order comes back changed", () => {
+    const view = render(modal(controlled()));
+    fillEverything();
+    view.rerender(modal(changed()));
+    expect(box("This is a PRN dose").checked).toBe(false);
+    fireEvent.click(box("This is a PRN dose"));
+    expect(field(/^What prompted/).value).toBe("");
+  });
+
+  it("refills the dose from the changed order and keeps the administration time", () => {
+    const dosed = { data: { doseQuantity: 5, doseUnit: "mg" } };
+    const view = render(modal(controlled(dosed)));
+    type(/^Dose/, "7");
+    type(/^Administered at/, "2020-01-01T08:00");
+    view.rerender(modal(controlled({ ...dosed, strength: "10 mg" })));
+    expect(field(/^Dose/).value).toBe("5");
+    expect(field(/^Administered at/).value).toBe("2020-01-01T08:00");
+  });
+
+  it("says the order changed and must be re-checked", () => {
+    const view = render(modal(controlled()));
+    expect(notice()).toBeNull();
+    view.rerender(modal(changed()));
+    expect(notice()?.textContent).toMatch(/re-check/i);
+  });
+
+  it("keeps every typed field, with no notice, when the order reloads unchanged", () => {
+    const view = render(modal(controlled()));
+    fillEverything();
+    view.rerender(modal(controlled()));
+    for (const [, label] of TYPED) expect(field(label).value).not.toBe("");
+    expect(box("This is a PRN dose").checked).toBe(true);
+    expect(field(/^What prompted/).value).toBe("breakthrough pain");
+    expect(ticked()).toBe(RIGHTS.length);
+    expect(notice()).toBeNull();
+  });
+
   it("clears the ticks when the selected order comes back with different content", () => {
     const view = render(modal(bothOrders()));
     tickAll();
