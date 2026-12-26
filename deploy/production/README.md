@@ -1254,6 +1254,25 @@ ssh -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
   git rev-parse main (to get de SHA)
 ```
 
+### Rolling back past a telehealth control
+
+Prefer rolling forward: an older release does not have the controls added after it.
+
+`deploy.sh` can restore the previous release by itself after a failed deploy that applied no migration, or only verified
+`expand` migrations (see "Rollback and migrations"). It does not check the video vendor settings, and it puts back
+`.env.production` as it was when that deploy started. So check the vendor values **before** deploying a release that
+adds a telehealth control, and before any manual rollback past one:
+
+- Confirm the `TELEHEALTH_DAILY_*` values are absent from `.env.production`, and from
+  `.env.production.previous-release` before you copy it back after a held deploy. Turning off the platform flag
+  `telehealth.vendor_media_platform_enabled` (or activating its kill switch) is enough only if the release you are
+  going back to already checks that flag; an older release can open video from the values alone.
+- If video is in use, switch it off and confirm no room is open and no recording is running **before** removing the
+  values ([`m31-video-vendor-switch.md`](../../docs/runbooks/m31-video-vendor-switch.md)). A running release without
+  the platform flag has no switch: end its visits and recordings in the application or the vendor's console first.
+- Until you have rolled forward again, do not complete telehealth face-to-face encounters in the system and do not
+  submit claims carrying G0679; handle both by the manual process.
+
 ### Database role rename (migration 1139)
 
 Migration `1139_chartwarden_role_rename.sql` renames the database roles `wardenx_*` -> `chartwarden_*`
