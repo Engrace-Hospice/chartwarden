@@ -37,7 +37,7 @@ const SESSION = {
 };
 const client = createApiClient({ baseUrl: "http://localhost" });
 
-const modal = (orders: ActiveMedicationOrder[]) => (
+const modal = (orders: ActiveMedicationOrder[], initialOrderId?: string) => (
   <ApiClientProvider client={client}>
     <SessionProvider session={SESSION}>
       <MemoryRouter>
@@ -45,6 +45,7 @@ const modal = (orders: ActiveMedicationOrder[]) => (
           open
           patientId={PATIENT}
           orders={orders}
+          {...(initialOrderId ? { initialOrderId } : {})}
           intent="administer"
           onClose={() => {}}
           onRecorded={() => {}}
@@ -91,6 +92,33 @@ describe("administer modal -- orders reload (#1449)", () => {
     expect(medication().value).toBe(FIRST_ID);
     expect(ticked()).toBe(0);
     expect(notes().value).toBe("");
+  });
+
+  it("drops the picked order and its fields when the reloaded list is empty", () => {
+    const view = render(modal(bothOrders()));
+    pickSecondAndFill();
+    view.rerender(modal([]));
+    expect((screen.getByLabelText(/^Medication order id/) as HTMLInputElement).value).toBe("");
+    expect(notes().value).toBe("");
+    expect(ticked()).toBe(0);
+  });
+
+  it("refills route, dose and unit when the picked order's dose changes", () => {
+    const dosed = (doseQuantity: number) => [
+      order(FIRST_ID, { data: { doseQuantity, doseUnit: "mg" } }),
+    ];
+    const view = render(modal(dosed(5)));
+    view.rerender(modal(dosed(2.5)));
+    expect((screen.getByLabelText("Dose") as HTMLInputElement).value).toBe("2.5");
+  });
+
+  it("never shows another drug, or allows a commit, for a pre-selected order that is not listed", () => {
+    render(modal([order(FIRST_ID)], SECOND_ID));
+    expect(medication().value).toBe(SECOND_ID);
+    expect(medication().selectedOptions[0]?.textContent).toBe("Select a medication");
+    tickAll();
+    const commit = screen.getAllByRole("button", { name: "Record administration" }).at(-1);
+    expect((commit as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("clears the ticks when another medication is picked, and does not bring them back", () => {

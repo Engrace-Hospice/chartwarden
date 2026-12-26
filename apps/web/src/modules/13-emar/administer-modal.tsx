@@ -37,7 +37,7 @@ import type { CSSProperties, JSX } from "react";
 //     hard-blocks a wrong-drug/expired/wrong-patient scan. The one thing checked here is that the wristband
 //     field holds a well-formed, checksum-valid code - so a misread is a "rescan", never a false wrong-patient
 //     alarm. WHOSE band it is, and whether it is the current one, is M5's answer, not this form's.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -141,7 +141,7 @@ export function AdministerModal({
 
   // The five-rights ticks confirm ONE order with ONE content: anything else clears them, before a commit can
   // see them (#1449: a reload that returns the same order must not).
-  const confirming = JSON.stringify([patientId, scheduledDoseId, order ?? orderId]);
+  const confirming = JSON.stringify([open, patientId, scheduledDoseId, order ?? orderId]);
   const [confirmedFor, setConfirmedFor] = useState(confirming);
   if (confirmedFor !== confirming) {
     setConfirmedFor(confirming);
@@ -170,25 +170,28 @@ export function AdministerModal({
     if (open) resetForm();
   }, [open, initialOrderId]);
 
-  // The picked order is not in a (re)loaded list (or none was picked yet): start over on the default.
-  const orderGone = orders.length > 0 && !orders.some((o) => o.id === orderId);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when the order drops out, not on each reload
+  // The picked order left a (re)loaded list, or the first list arrived with nothing picked: start over.
+  const listedId = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: judged on each orders reload and pick only
   useEffect(() => {
-    if (open && orderGone) resetForm();
-  }, [orderGone]);
+    const dropped = order === null && listedId.current === orderId;
+    listedId.current = order?.id ?? null;
+    if (open && (dropped || (orderId === "" && orders.length > 0))) resetForm();
+  }, [orders, orderId]);
 
   // Route/dose/unit default from the selected order so the common case is a confirmation rather than
   // transcription. Re-applied when the clinician switches order (the previous order's values are wrong for
   // the new one); still editable, and the server's five-rights check is the control.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the order id on purpose (see above)
+  const prefill = order ? JSON.stringify([order.id, order.route, orderStatedDose(order)]) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on what it fills on purpose (see above)
   useEffect(() => {
     if (!order) return;
     const dose = orderStatedDose(order);
     setRoute(order.route);
     setAmount(dose ? String(dose.amount) : "");
     setUnit(dose ? dose.unit : "");
-    // Keyed on the order id: a refreshed orders array must not overwrite what the clinician already typed.
-  }, [order?.id]);
+    // A refreshed orders array with the same prescription must not overwrite what the clinician typed.
+  }, [prefill]);
 
   const minutesLate = useMemo(() => {
     const parsed = Date.parse(at);
@@ -199,8 +202,11 @@ export function AdministerModal({
 
   const allRightsConfirmed = FIVE_RIGHTS.every((r) => confirmed[r.id]);
   const administering = intent === "administer";
+  // An id the loaded list does not hold must never be shown as, or committed beside, another drug.
+  const unlisted = orders.length > 0 && order === null;
   const commitReady =
     orderId.length > 0 &&
+    !unlisted &&
     at.length > 0 &&
     !busy &&
     (!administering || allRightsConfirmed) &&
@@ -291,6 +297,7 @@ export function AdministerModal({
     value: o.id,
     label: `${o.drugName} ${o.strength} · ${o.route} · ${o.status}${o.isControlledSubstance ? " · controlled" : ""}`,
   }));
+  if (unlisted) orderOptions.unshift({ value: orderId, label: "Select a medication" });
 
   return (
     <Modal
