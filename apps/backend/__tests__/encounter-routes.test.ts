@@ -2174,7 +2174,7 @@ describe("M8 visit modality — sign body and the legacy confirm route", () => {
   });
 });
 
-describe("T-02b — POST /face-to-face-link guards", () => {
+describe("POST /face-to-face-link guards", () => {
   const F2F_ROW = "f2f00000-0000-4000-8000-000000000001";
   const link = async (headers: Record<string, string>, faceToFaceEncounterId = F2F_ROW) => {
     const { app } = makeServer();

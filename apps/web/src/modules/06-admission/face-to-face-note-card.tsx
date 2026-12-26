@@ -16,6 +16,7 @@ export function F2fNoteCard({
   admissionId,
   performerRole,
   encounterDate,
+  encounterLocation,
 }: {
   api: ElectionCertificationApi;
   faceToFaceId: string;
@@ -23,7 +24,10 @@ export function F2fNoteCard({
   admissionId: string;
   performerRole: string;
   encounterDate: string;
+  encounterLocation: string | null;
 }): JSX.Element {
+  // The attestation only accepts a note signed with the modality the face-to-face recorded.
+  const modality = encounterLocation === "telehealth" ? "video" : "in_person";
   const navigate = useNavigate();
   const membershipId = useSession()?.membershipId ?? null;
   const [notes, setNotes] = useState<SignedVisitNote[] | null | undefined>(undefined);
@@ -77,9 +81,11 @@ export function F2fNoteCard({
     }, "Could not link the note to this face-to-face.");
 
   const linked = notes?.filter((n) => n.faceToFaceEncounterId === faceToFaceId) ?? [];
+  // A note already signed with another modality can never attest, so it does not block a new one.
+  const usable = linked.some((n) => n.status === "draft" || n.visitModality === modality);
   const linkable =
     notes?.filter(
-      (n) => linked.length === 0 && n.status === "draft" && n.authoredByUserId === membershipId,
+      (n) => !usable && n.status === "draft" && n.authoredByUserId === membershipId,
     ) ?? [];
 
   return (
@@ -92,6 +98,9 @@ export function F2fNoteCard({
         <p className="wx-action-hint">Visit notes could not be loaded.</p>
       ) : (
         <>
+          <p className="wx-action-hint">
+            Sign the note with visit modality {modality === "video" ? "Video" : "In person"}.
+          </p>
           {linked.map((n) => (
             <div key={n.id} className="wx-action-row">
               <span>Linked note: {stateLabel(n.status)}</span>
@@ -108,7 +117,7 @@ export function F2fNoteCard({
               </Button>
             </div>
           ))}
-          {linked.length === 0 && linkable.length === 0 ? (
+          {!usable && linkable.length === 0 ? (
             <div className="wx-action-row is-end">
               <Button tone="secondary" loading={saving} onClick={() => void start()}>
                 Start face-to-face note

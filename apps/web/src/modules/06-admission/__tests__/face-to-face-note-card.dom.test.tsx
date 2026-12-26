@@ -1,4 +1,4 @@
-// T-02b / T-12 — the face-to-face note card: start a linked note, link a seeded draft, or open the linked one.
+// The face-to-face note card: start a linked note, link a seeded draft, or open the linked one.
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -34,6 +34,7 @@ function mount(notes: SignedVisitNote[]) {
         admissionId="a-1"
         performerRole="hospice_np"
         encounterDate="2026-12-01"
+        encounterLocation="telehealth"
       />
     </MemoryRouter>,
   );
@@ -61,10 +62,16 @@ describe("F2F note card", () => {
   });
 
   it("opens the linked note and offers nothing else", async () => {
-    mount([{ ...DRAFT, faceToFaceEncounterId: "f-1", status: "signed" }]);
+    mount([{ ...DRAFT, faceToFaceEncounterId: "f-1", status: "signed", visitModality: "video" }]);
     expect(await screen.findByRole("button", { name: "Open note" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Link to this face-to-face" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Start face-to-face note" })).toBeNull();
+  });
+
+  it("offers a new note when the signed one records another modality", async () => {
+    mount([{ ...DRAFT, faceToFaceEncounterId: "f-1", status: "signed", visitModality: "in_person" }]);
+    expect(await screen.findByRole("button", { name: "Start face-to-face note" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open note" })).toBeTruthy();
   });
 
   it("ignores another clinician's draft", async () => {

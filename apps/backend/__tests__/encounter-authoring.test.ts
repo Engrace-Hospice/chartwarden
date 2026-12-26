@@ -214,7 +214,7 @@ describe("M8-T10 — F2F dual-write coordination (§7.4, D1)", () => {
   });
 });
 
-describe("T-02b — which F2F row a note may be linked to", () => {
+describe("which F2F row a note may be linked to", () => {
   const note = { encounterType: "face_to_face" as const, patientId: "p1", admissionId: "a1" };
   const row = {
     faceToFaceEncounterId: "f1",

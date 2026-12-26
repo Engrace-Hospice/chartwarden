@@ -186,6 +186,7 @@ export function FaceToFaceRail({
                 admissionId={admissionId}
                 performerRole={snapshot.performerRole}
                 encounterDate={snapshot.encounterDate}
+                encounterLocation={location}
               />
             ) : null}
             {canManage && (state === "scheduled" || state === "completed") ? (

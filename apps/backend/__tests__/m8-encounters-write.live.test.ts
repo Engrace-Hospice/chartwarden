@@ -755,7 +755,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
       ])
     ).rows[0].face_to_face_encounter_id as string | null;
 
-  it("T-02b P1 — a seeded draft is linked to its F2F row and can then be signed", async () => {
+  it("a seeded draft is linked to its F2F row and can then be signed", async () => {
     const id = await draft("face_to_face", "md");
     const rowId = await seedF2f("completed");
     await expect(svc.linkFaceToFace(ORG_A, id, rowId, USER)).resolves.toEqual({
@@ -767,14 +767,14 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     await expect(svc.sign(ORG_A, id, ACTOR_A, SIGN_ARGS)).resolves.toMatchObject({
       status: "signed",
     });
-    // T-02b N2 — the link is fixed once the note leaves draft.
+    // The link is fixed once the note leaves draft.
     await expect(svc.linkFaceToFace(ORG_A, id, await seedF2f(), USER)).rejects.toMatchObject({
       code: "ILLEGAL_TRANSITION",
     });
     expect(await linkOf(id)).toBe(rowId);
   });
 
-  it("T-02b N1 — an unknown, attested, corrected or other-admission F2F row reads as not found", async () => {
+  it("an unknown, attested, corrected or other-admission F2F row reads as not found", async () => {
     const otherPatient = randomUUID();
     const otherAdmission = randomUUID();
     await admin.query(
@@ -807,7 +807,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     expect(await linkOf(id)).toBeNull();
   });
 
-  it("T-13 — another tenant can neither link this note nor see this F2F row", async () => {
+  it("another tenant can neither link this note nor see this F2F row", async () => {
     const id = await draft("face_to_face", "md");
     const rowId = await seedF2f();
     await expect(svc.linkFaceToFace(ORG_B, id, rowId, USER)).rejects.toMatchObject({
