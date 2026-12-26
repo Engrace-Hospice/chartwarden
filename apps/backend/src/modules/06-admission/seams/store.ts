@@ -79,6 +79,11 @@ export interface AdmissionReaderStore {
     organizationId: string,
     faceToFaceEncounterId: string,
   ): Promise<F2fLinkTarget | null>;
+  /** The admission's scheduled and completed rows. */
+  openF2fs(
+    organizationId: string,
+    admissionId: string,
+  ): Promise<ReadonlyArray<F2fLinkTarget & { readonly encounterDate: string | null }>>;
   /** Active admissions in scope (org from RLS; optional `providerEntityId` narrow). */
   activeAdmissions(scope: AdmissionReaderScope): Promise<readonly AdmissionSummary[]>;
 }
@@ -231,6 +236,16 @@ export function createInMemoryAdmissionReaderStore(seed: AdmissionReaderSeed = {
         if (!found) return null;
         const { organizationId: _org, ...target } = found;
         return target;
+      },
+      async openF2fs(organizationId, admissionId) {
+        return (seed.f2fLinkTargets ?? [])
+          .filter(
+            (t) =>
+              t.organizationId === organizationId &&
+              t.admissionId === admissionId &&
+              (t.status === "scheduled" || t.status === "completed"),
+          )
+          .map(({ organizationId: _org, ...target }) => ({ ...target, encounterDate: null }));
       },
       async activeAdmissions(scope) {
         return admissions.filter(

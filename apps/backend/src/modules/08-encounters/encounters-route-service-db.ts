@@ -31,6 +31,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import {
   type AdmissionSummary,
   type CarePlanOverdueStatus,
+  ConflictError,
   type EncounterClockStartSource,
   type EncounterVisitModality,
   type EvvBracketResolution,
@@ -2945,7 +2946,26 @@ export function createDbEncounterRouteService(
       });
     },
 
-    async linkFaceToFace(organizationId, encounterId, faceToFaceEncounterId, actorUserId) {
+    async linkFaceToFace(organizationId, encounterId, requested, actorUserId) {
+      let faceToFaceEncounterId = requested;
+      if (faceToFaceEncounterId === undefined) {
+        const note = await withOrgContext(db, { organizationId, userId: actorUserId ?? "" }, (tx) =>
+          loadEnc(tx as unknown as DbClient, encounterId),
+        );
+        if (note.encounterType !== "face_to_face") assertF2fLinkable(null, note);
+        const fitting = await getSeam("FaceToFaceReader").getLinkableF2fs(
+          organizationId,
+          note.admissionId,
+          note.serviceDate,
+        );
+        if (fitting.length > 1) {
+          throw new ConflictError("more than one open face-to-face fits this note");
+        }
+        faceToFaceEncounterId = fitting[0]?.faceToFaceEncounterId;
+        if (faceToFaceEncounterId === undefined) {
+          throw new NotFoundError("face_to_face_encounter");
+        }
+      }
       const target = await f2fLinkTargetFor(organizationId, faceToFaceEncounterId);
       return withOrgContext(db, { organizationId, userId: actorUserId ?? "" }, async (tx) => {
         const t = tx as unknown as DbClient;

@@ -70107,7 +70107,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** Format: uuid */
-                    faceToFaceEncounterId: string;
+                    faceToFaceEncounterId?: string;
                 };
             };
         };

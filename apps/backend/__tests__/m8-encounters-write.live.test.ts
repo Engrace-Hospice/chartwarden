@@ -401,6 +401,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
     status = "completed",
     admissionId: string = ADMISSION,
     organizationId: string = ORG_A,
+    encounterDate: string | null = SERVICE_DATE,
   ): Promise<string> {
     const period = await admin.query(
       `INSERT INTO election_period (organization_id, admission_id, sequence_number, period_kind, status,
@@ -412,7 +413,7 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
       `INSERT INTO face_to_face_encounter (organization_id, election_period_id, performed_by_user_id,
          performer_role, encounter_date, status)
        VALUES ($1,$2,$3,'hospice_md',$4,$5) RETURNING id`,
-      [organizationId, period.rows[0].id, USER, SERVICE_DATE, status],
+      [organizationId, period.rows[0].id, USER, encounterDate, status],
     );
     return row.rows[0].id as string;
   }
@@ -811,6 +812,24 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
       ).rejects.toMatchObject({ statusCode: 404 });
     }
     expect(await linkOf(id)).toBeNull();
+  });
+
+  it("with no row named, links the one open row that fits the note's date and never guesses", async () => {
+    const on = "2025-12-20";
+    const id = await draft("face_to_face", "md", { serviceDate: on });
+    const link = () => svc.linkFaceToFace(ORG_A, id, undefined, USER);
+    await expect(link()).rejects.toMatchObject({ statusCode: 404 });
+
+    const scheduled = await seedF2f("scheduled", ADMISSION, ORG_A, null);
+    await expect(link()).resolves.toEqual({ encounterId: id, faceToFaceEncounterId: scheduled });
+
+    // A face-to-face already dated the note's day wins over one that is only scheduled.
+    const dated = await seedF2f("completed", ADMISSION, ORG_A, on);
+    await expect(link()).resolves.toEqual({ encounterId: id, faceToFaceEncounterId: dated });
+
+    await seedF2f("completed", ADMISSION, ORG_A, on);
+    await expect(link()).rejects.toMatchObject({ statusCode: 409 });
+    expect(await linkOf(id)).toBe(dated);
   });
 
   it("another tenant can neither link this note nor see this F2F row", async () => {

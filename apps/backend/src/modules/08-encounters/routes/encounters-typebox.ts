@@ -107,7 +107,8 @@ export const CreateEncounterSchema = Type.Object({
 });
 
 export const LinkFaceToFaceSchema = Type.Object({
-  faceToFaceEncounterId: Type.String({ format: "uuid" }),
+  /** Omitted = the admission's one open face-to-face that fits the note's service date. */
+  faceToFaceEncounterId: Type.Optional(Type.String({ format: "uuid" })),
 });
 export const LinkFaceToFaceResponseSchema = Type.Object({
   encounterId: Type.String(),

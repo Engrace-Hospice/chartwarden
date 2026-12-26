@@ -72,6 +72,7 @@ export interface SignedVisitNote {
   authoredByUserId: string;
   signedAt: string | null;
   faceToFaceEncounterId: string | null;
+  admissionId: string;
   visitModality?: string | null;
   visitModalityConfirmed?: boolean;
 }

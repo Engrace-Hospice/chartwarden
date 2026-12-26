@@ -84,8 +84,14 @@ export function F2fNoteCard({
   // A note already signed with another modality can never attest, so it does not block a new one.
   const usable = linked.some((n) => n.status === "draft" || n.visitModality === modality);
   const linkable =
-    notes?.filter((n) => !usable && n.status === "draft" && n.authoredByUserId === membershipId) ??
-    [];
+    notes?.filter(
+      (n) =>
+        !usable &&
+        n.status === "draft" &&
+        n.authoredByUserId === membershipId &&
+        // The server links only within the note's admission; a same-day note of another one is not offered.
+        n.admissionId === admissionId,
+    ) ?? [];
 
   return (
     <section className="wx-drawer-card">
