@@ -14,6 +14,7 @@ const session: Session = {
   displayName: "Sarah Miller",
   roles: ["rn", "medical_director"],
   permissions: ["election.read"],
+  membershipId: "22222222-2222-4222-8222-222222222222",
 };
 
 function ok(data: unknown) {
@@ -31,6 +32,10 @@ function clientFor(
     outsideWindow?: boolean;
     /** Period 4's only CTI (default: none). */
     period4CtiStatus?: "voided" | "superseded";
+    /** Period 3's F2F was done in the patient's home rather than by telehealth. */
+    inPerson?: boolean;
+    /** Period 3's F2F performer is someone other than the viewer. */
+    otherPerformer?: boolean;
   } = {},
 ): ApiClient {
   const f2fState = options.f2fState ?? "attested";
@@ -122,9 +127,14 @@ function clientFor(
                 id: "f2f-3",
                 status: f2fState,
                 performerRole: "hospice_physician",
-                performerUserId: session.userId,
+                performerUserId: options.otherPerformer ? "another-user" : session.userId,
                 encounterDate: f2fState === "scheduled" ? null : "2027-03-20",
-                encounterLocation: f2fState === "scheduled" ? null : "telehealth",
+                encounterLocation:
+                  f2fState === "scheduled"
+                    ? null
+                    : options.inPerson
+                      ? "patient_home"
+                      : "telehealth",
                 attestationNoteEncounterId: null,
                 withinWindow: f2fState === "scheduled" ? null : !options.outsideWindow,
                 windowOverride: false,
@@ -180,23 +190,31 @@ function clientFor(
       }
 
       if (path === "/api/v1/encounters") {
+        // The one note that can attest this F2F row, then one of each kind that cannot.
         const note = {
           encounterType: "face_to_face",
           discipline: "md",
           serviceDate: "2027-03-20",
-          authoredByUserId: session.userId,
+          status: "signed",
+          signedAt: "2027-03-20T18:00:00Z",
+          authoredByUserId: session.membershipId,
+          faceToFaceEncounterId: "f2f-3",
+          visitModality: "video",
+          visitModalityConfirmed: true,
         };
         return ok({
           encounters: [
-            { ...note, id: "enc-signed", status: "signed", signedAt: "2027-03-20T18:00:00Z" },
+            { ...note, id: "enc-signed" },
             { ...note, id: "enc-draft", status: "draft", signedAt: null },
-            {
-              ...note,
-              id: "enc-other-author",
-              status: "signed",
-              signedAt: "2027-03-20T19:00:00Z",
-              authoredByUserId: "someone-else",
-            },
+            { ...note, id: "enc-other-author", authoredByUserId: "someone-else" },
+            { ...note, id: "enc-telephonic-type", encounterType: "telephonic" },
+            { ...note, id: "enc-idg", encounterType: "idg_followup" },
+            { ...note, id: "enc-unlinked", faceToFaceEncounterId: null },
+            { ...note, id: "enc-other-f2f", faceToFaceEncounterId: "f2f-9" },
+            { ...note, id: "enc-telephonic", visitModality: "telephonic" },
+            { ...note, id: "enc-unconfirmed", visitModalityConfirmed: false },
+            { ...note, id: "enc-other-date", serviceDate: "2027-03-19" },
+            { ...note, id: "enc-in-person", visitModality: "in_person" },
           ],
         });
       }
@@ -450,6 +468,28 @@ describe("Patient Election & Certification workspace", () => {
     );
   });
 
+  async function openF2fRail(client: ApiClient): Promise<HTMLElement> {
+    renderWorkspace(client);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View Period 3 Face-to-Face details" }),
+    );
+    return screen.findByRole("complementary", { name: "Face-to-Face details" });
+  }
+
+  it("offers only an in-person note for an in-person face-to-face", async () => {
+    const rail = await openF2fRail(clientFor({ f2fState: "completed", inPerson: true }));
+    const noteSelect = (await within(rail).findByLabelText(
+      /Signed visit note/,
+    )) as HTMLSelectElement;
+    expect(Array.from(noteSelect.options).map((o) => o.value)).toEqual(["", "enc-in-person"]);
+  });
+
+  it("offers no note to a viewer who did not perform the face-to-face", async () => {
+    const rail = await openF2fRail(clientFor({ f2fState: "completed", otherPerformer: true }));
+    expect(await within(rail).findByText(/Only the clinician who performed/)).toBeTruthy();
+    expect(within(rail).queryByLabelText(/Signed visit note/)).toBeNull();
+  });
+
   it("attests by linking the performer's signed visit note, or a >= 100-char narrative (R-F2F-06)", async () => {
     const client = clientFor({ f2fState: "completed" });
     renderWorkspace(client);
@@ -460,7 +500,7 @@ describe("Patient Election & Certification workspace", () => {
     const noteSelect = (await within(rail).findByLabelText(
       /Signed visit note/,
     )) as HTMLSelectElement;
-    // Only the performer's SIGNED note on the encounter date is offered.
+    // Only the performer's signed, linked face-to-face video note on the encounter date is offered.
     expect(Array.from(noteSelect.options).map((o) => o.value)).toEqual(["", "enc-signed"]);
     fireEvent.change(noteSelect, { target: { value: "enc-signed" } });
     fireEvent.click(within(rail).getByRole("button", { name: "Attest face-to-face" }));

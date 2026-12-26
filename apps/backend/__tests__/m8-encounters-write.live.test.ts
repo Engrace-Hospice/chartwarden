@@ -693,11 +693,31 @@ describe.skipIf(!DB_URL)("M8 encounter write lifecycle — LIVE Postgres (M8L-T0
       statusCode: 412,
     });
     // With it present, the sign completes as `signed` (MD/NP never route to cosignature).
-    const f2f = await draft("face_to_face", "md", { faceToFaceEncounterId: randomUUID() });
+    const period = await admin.query(
+      `INSERT INTO election_period (organization_id, admission_id, sequence_number, period_kind, status,
+         effective_at, scheduled_end_at)
+       VALUES ($1,$2,3,'sixty_day','active',$3::date,$3::date + 59) RETURNING id`,
+      [ORG_A, ADMISSION, SERVICE_DATE],
+    );
+    const row = await admin.query(
+      `INSERT INTO face_to_face_encounter (organization_id, election_period_id, performed_by_user_id,
+         performer_role, encounter_date, status)
+       VALUES ($1,$2,$3,'hospice_md',$4,'completed') RETURNING id`,
+      [ORG_A, period.rows[0].id, USER, SERVICE_DATE],
+    );
+    const f2f = await draft("face_to_face", "md", { faceToFaceEncounterId: row.rows[0].id });
     await svc.finalize(ORG_A, f2f, SERVICE_DATE as never);
     const signed = await svc.sign(ORG_A, f2f, ACTOR_A, SIGN_ARGS);
     expect(signed.status).toBe("signed");
     expect(await eventsFor(f2f)).toContain("m8.encounter.signed");
+    // Signing the linked note does not attest the F2F row: only the performer's M6 step does.
+    const after = await admin.query(
+      "SELECT status, encounter_id, attestation_signed_at FROM face_to_face_encounter WHERE id=$1",
+      [row.rows[0].id],
+    );
+    expect(after.rows).toEqual([
+      { status: "completed", encounter_id: null, attestation_signed_at: null },
+    ]);
   });
 
   it("void from draft is a terminal admin action; emits m8.encounter.voided", async () => {

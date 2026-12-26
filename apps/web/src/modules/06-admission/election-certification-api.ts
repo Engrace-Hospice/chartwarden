@@ -68,8 +68,21 @@ export interface SignedVisitNote {
   discipline: string;
   serviceDate: string;
   status: string;
+  /** The authoring MEMBERSHIP id (what the encounter list returns under this name). */
   authoredByUserId: string;
   signedAt: string | null;
+  faceToFaceEncounterId: string | null;
+  visitModality?: string | null;
+  visitModalityConfirmed?: boolean;
+}
+
+/** What a note must match to be offered as one face-to-face row's attestation. */
+export interface SignedNoteMatch {
+  faceToFaceId: string;
+  location: F2fEncounterLocation | null;
+  serviceDate: string;
+  /** The performer's membership id; null when the viewer is not the performer. */
+  authorMembershipId: string | null;
 }
 
 const PRIMARY_SIGNED = ["signed", "cosign_pending", "cosigned"];
@@ -97,12 +110,8 @@ export interface ElectionCertificationApi {
   approveFaceToFaceCorrection(id: string, input: { ifVersion: number }): Promise<void>;
   completeFaceToFace(id: string, input: CompleteFaceToFaceInput): Promise<void>;
   attestFaceToFace(id: string, input: AttestFaceToFaceInput): Promise<void>;
-  /** The patient's notes signed on `serviceDate` (optionally by `authorUserId`) — the R-F2F-06 candidates. */
-  signedNotesOn(
-    patientId: string,
-    serviceDate: string,
-    authorUserId?: string | null,
-  ): Promise<SignedVisitNote[]>;
+  /** The patient's notes that can attest this face-to-face (R-F2F-06); the server re-checks each rule. */
+  signedNotesOn(patientId: string, match: SignedNoteMatch): Promise<SignedVisitNote[]>;
 }
 
 /** The server's machine-readable error code, when the envelope carries one. */
@@ -206,7 +215,9 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
       if (error) throw new FaceToFaceWriteError(errorCode(error));
     },
 
-    async signedNotesOn(patientId, serviceDate, authorUserId) {
+    async signedNotesOn(patientId, match) {
+      const { serviceDate } = match;
+      const modality = match.location === "telehealth" ? "video" : "in_person";
       const { data, error } = await client.GET("/api/v1/encounters", {
         params: { query: { patientId, from: serviceDate, to: serviceDate, limit: 50 } },
       });
@@ -217,7 +228,11 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
           PRIMARY_SIGNED.includes(n.status) &&
           n.signedAt !== null &&
           n.serviceDate === serviceDate &&
-          (!authorUserId || n.authoredByUserId === authorUserId),
+          n.encounterType === "face_to_face" &&
+          n.faceToFaceEncounterId === match.faceToFaceId &&
+          n.visitModalityConfirmed === true &&
+          n.visitModality === modality &&
+          n.authoredByUserId === match.authorMembershipId,
       );
     },
   };

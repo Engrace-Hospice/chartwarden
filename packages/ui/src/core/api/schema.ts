@@ -68830,6 +68830,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -68977,6 +68978,7 @@ export interface operations {
                         version: number;
                         authoredByUserId: string;
                         isF2f: boolean;
+                        faceToFaceEncounterId: string | null;
                         signedAt: string | null;
                         cosignedAt: string | null;
                         visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -71353,6 +71355,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -71515,6 +71518,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -79210,6 +79214,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;

@@ -22,6 +22,7 @@ import {
   DegradedError,
   type EncounterBillability,
   type EncounterTimeSource,
+  type EncounterType,
   type EncounterVisitModality,
   type SignedChcClinicalInterval,
   type SignedEncounterDigest,
@@ -30,6 +31,7 @@ import { and, asc, between, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { assertTxScopedToOrg } from "../../../bootstrap/onboarding-credential-port";
 import { evvStateOrMissing } from "../evv-at-sign";
 import { COSIGN_REQUIRED_DISCIPLINES } from "../lifecycle/index";
+import { storedSections } from "../selection-tree";
 import { deliveryViewFields } from "../visit-delivery";
 import { type EncounterStoreOpsDeps, createEncounterStoreOps } from "./drizzle-store-ops";
 import { deriveBillability } from "./readers";
@@ -567,8 +569,9 @@ const PRIMARY_SIGNED_STATUSES: readonly string[] = ["signed", "cosign_pending", 
  * FY2027 R-F2F-06 (42 CFR 418.22(b)(4)) — the facts of ONE clinical note, for M6's signed-note
  * face-to-face attestation: which patient it belongs to, the visit date, whether the author's signature is
  * on it (and when), and the M1 USER who authored + signed it (encounters are self-signed; `signed_at` is the
- * author's signature instant). No narrative crosses (minimum necessary). `null` when no such encounter is in
- * this org. Org-explicit with its own `withOrgContext`, bound into M6's `F2fSignedNotePort` at the
+ * author's signature instant). The type, admission, confirmed modality, face-to-face link and two yes/no
+ * section facts let M6 match the note to one F2F row. No narrative crosses (minimum necessary). `null` when no
+ * such encounter is in this org. Org-explicit with its own `withOrgContext`, bound into M6's `F2fSignedNotePort` at the
  * composition root (M6 does not import M8).
  */
 export async function signedEncounterNoteForOrg(
@@ -582,8 +585,16 @@ export async function signedEncounterNoteForOrg(
   readonly signed: boolean;
   readonly signedAt: string | null;
   readonly signerUserId: string | null;
+  readonly admissionId: string;
+  readonly encounterType: EncounterType;
+  readonly confirmedModality: EncounterVisitModality | null;
+  readonly faceToFaceEncounterId: string | null;
+  readonly clinicalFindingsComplete: boolean;
+  readonly performerAttestationPresent: boolean;
 } | null> {
   const MEM = schema.memberships;
+  const SEL = schema.hearthnoteSelections;
+  const CONF = schema.encounterDraftConfirmations;
   return withOrgContext(
     db,
     { organizationId, userId: ENCOUNTER_READER_SYSTEM_USER_ID },
@@ -596,6 +607,11 @@ export async function signedEncounterNoteForOrg(
           status: E.status,
           signedAt: E.signedAt,
           authorUserId: MEM.userId,
+          admissionId: E.admissionId,
+          encounterType: E.encounterType,
+          visitModality: E.visitModality,
+          visitModalityConfirmedAt: E.visitModalityConfirmedAt,
+          faceToFaceEncounterId: E.faceToFaceEncounterId,
         })
         .from(E)
         .leftJoin(MEM, eq(MEM.id, E.authoredByMembershipId))
@@ -603,7 +619,35 @@ export async function signedEncounterNoteForOrg(
         .limit(1);
       if (!row) return null;
       const signed = PRIMARY_SIGNED_STATUSES.includes(row.status) && row.signedAt !== null;
+      // A section counts as the sign gate counts it: a selection, the clinician's own text, or confirmed drafted text.
+      const [selection] = await tx
+        .select({ selections: SEL.selections })
+        .from(SEL)
+        .where(and(eq(SEL.organizationId, organizationId), eq(SEL.encounterId, encounterId)))
+        .limit(1);
+      const confirmed = await tx
+        .select({ sectionId: CONF.sectionId })
+        .from(CONF)
+        .where(
+          and(
+            eq(CONF.organizationId, organizationId),
+            eq(CONF.encounterId, encounterId),
+            eq(CONF.resolution, "confirmed"),
+          ),
+        );
+      const completed = new Set([
+        ...storedSections(selection?.selections)
+          .filter((s) => (s.entries?.length ?? 0) > 0 || s.hasFreeText === true)
+          .map((s) => s.sectionId),
+        ...confirmed.map((c) => c.sectionId),
+      ]);
       return {
+        admissionId: row.admissionId,
+        encounterType: row.encounterType,
+        confirmedModality: row.visitModalityConfirmedAt ? row.visitModality : null,
+        faceToFaceEncounterId: row.faceToFaceEncounterId,
+        clinicalFindingsComplete: completed.has("prognosis"),
+        performerAttestationPresent: completed.has("f2f_attestation"),
         encounterId: row.encounterId,
         patientId: row.patientId,
         serviceDate: row.serviceDate,

@@ -19,7 +19,7 @@
 //
 // No IO: every fact is resolved by the caller and passed in.
 import type { schema } from "@chartwarden/db";
-import type { LocalDate } from "@chartwarden/types";
+import type { EncounterType, EncounterVisitModality, LocalDate } from "@chartwarden/types";
 import { isNpiCheckDigitValid } from "../discharge/transfer-in";
 import { AdmissionStateError, require_ } from "./errors";
 
@@ -242,44 +242,74 @@ export interface SignedNoteFacts {
   readonly signedAt: string | null;
   /** The M1 user who authored and signed the note; null when the author membership cannot be resolved. */
   readonly signerUserId: string | null;
+  readonly admissionId: string;
+  readonly encounterType: EncounterType;
+  /** How the visit was delivered, only when a clinician confirmed it; null otherwise. */
+  readonly confirmedModality: EncounterVisitModality | null;
+  /** The F2F row the note is linked to (`encounter.face_to_face_encounter_id`). */
+  readonly faceToFaceEncounterId: string | null;
+  /** The note's clinical findings (prognostic indicators) section is completed. */
+  readonly clinicalFindingsComplete: boolean;
+  /** The note's face-to-face attestation section is completed. */
+  readonly performerAttestationPresent: boolean;
 }
 
 /**
- * R-F2F-06 — a linked clinical note satisfies § 418.22(b)(4) only when it is the SAME patient's, is signed
- * (with a signature date), is signed by the F2F performer, and documents a visit on the F2F encounter date.
- * `note === null` means the reader found no such encounter in this org.
+ * R-F2F-06 — a linked clinical note satisfies § 418.22(b)(4) only when it is a signed face-to-face note linked
+ * to THIS F2F row, for the same patient and admission, signed by the F2F performer, documenting a visit on the
+ * encounter date, delivered as the row says (video for telehealth, otherwise in person), with its clinical
+ * findings and performer attestation completed. `note === null` means the reader found no such encounter.
  */
 export function checkF2fSignedNote(input: {
   readonly note: SignedNoteFacts | null;
+  readonly f2fId: string;
   readonly patientId: string;
+  readonly admissionId: string;
   readonly performerUserId: string;
   readonly encounterDate: LocalDate | null;
+  readonly encounterLocation: F2fEncounterLocation | null;
 }): void {
   const { note } = input;
+  const must = (condition: boolean, message: string): void =>
+    require_(condition, "F2F_ATTESTATION_NOTE_INVALID", message);
   if (note === null) {
     throw new AdmissionStateError(
       "F2F_ATTESTATION_NOTE_INVALID",
       "The linked clinical note was not found",
     );
   }
-  require_(
+  must(
     note.patientId === input.patientId,
-    "F2F_ATTESTATION_NOTE_INVALID",
     "The linked clinical note belongs to a different patient",
   );
-  require_(
-    note.signed && note.signedAt !== null,
-    "F2F_ATTESTATION_NOTE_INVALID",
-    "The linked clinical note is not signed",
+  must(
+    note.admissionId === input.admissionId,
+    "The linked clinical note belongs to a different admission",
   );
-  require_(
+  must(note.signed && note.signedAt !== null, "The linked clinical note is not signed");
+  must(
     note.signerUserId !== null && note.signerUserId === input.performerUserId,
-    "F2F_ATTESTATION_NOTE_INVALID",
     "The linked clinical note was not signed by the face-to-face performer",
   );
-  require_(
+  must(
     input.encounterDate !== null && note.serviceDate === input.encounterDate,
-    "F2F_ATTESTATION_NOTE_INVALID",
     "The linked clinical note's visit date does not match the face-to-face encounter date",
   );
+  must(
+    note.encounterType === "face_to_face",
+    "The linked clinical note is not a face-to-face note",
+  );
+  must(
+    note.faceToFaceEncounterId === input.f2fId,
+    "The linked clinical note is not linked to this face-to-face encounter",
+  );
+  must(
+    note.confirmedModality === (input.encounterLocation === "telehealth" ? "video" : "in_person"),
+    "The linked clinical note's confirmed visit modality does not match the face-to-face encounter",
+  );
+  must(
+    note.clinicalFindingsComplete,
+    "The linked clinical note has no completed clinical findings",
+  );
+  must(note.performerAttestationPresent, "The linked clinical note has no performer attestation");
 }
