@@ -146,6 +146,9 @@ export function createFaceToFaceReader(store: AdmissionReaderStore): FaceToFaceR
       const f2f = await store.attestedF2f(electionPeriodId);
       return f2f?.status === "attested";
     },
+    getF2fLinkTarget(organizationId, faceToFaceEncounterId) {
+      return store.f2fLinkTarget(organizationId, faceToFaceEncounterId);
+    },
   };
 }
 

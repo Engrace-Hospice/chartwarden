@@ -112,6 +112,19 @@ export interface ElectionCertificationApi {
   attestFaceToFace(id: string, input: AttestFaceToFaceInput): Promise<void>;
   /** The patient's notes that can attest this face-to-face (R-F2F-06); the server re-checks each rule. */
   signedNotesOn(patientId: string, match: SignedNoteMatch): Promise<SignedVisitNote[]>;
+  /** The patient's face-to-face notes on one day, whatever their status (to open, link or start one). */
+  faceToFaceNotesOn(patientId: string, serviceDate: string): Promise<SignedVisitNote[]>;
+  /** A new draft face-to-face note already linked to this face-to-face. */
+  startFaceToFaceNote(input: StartFaceToFaceNoteInput): Promise<string>;
+  linkFaceToFaceNote(encounterId: string, faceToFaceId: string): Promise<void>;
+}
+
+export interface StartFaceToFaceNoteInput {
+  patientId: string;
+  admissionId: string;
+  faceToFaceId: string;
+  discipline: "md" | "np";
+  serviceDate: string;
 }
 
 /** The server's machine-readable error code, when the envelope carries one. */
@@ -216,24 +229,50 @@ export function createElectionCertificationApi(client: ApiClient): ElectionCerti
     },
 
     async signedNotesOn(patientId, match) {
-      const { serviceDate } = match;
       const modality = match.location === "telehealth" ? "video" : "in_person";
-      const { data, error } = await client.GET("/api/v1/encounters", {
-        params: { query: { patientId, from: serviceDate, to: serviceDate, limit: 50 } },
-      });
-      if (error || !data) throw new Error("NOTES_LOAD_FAILED");
-      const rows = (data as { encounters?: SignedVisitNote[] }).encounters ?? [];
+      const rows = await faceToFaceNotes(client, patientId, match.serviceDate);
       return rows.filter(
         (n) =>
           PRIMARY_SIGNED.includes(n.status) &&
           n.signedAt !== null &&
-          n.serviceDate === serviceDate &&
-          n.encounterType === "face_to_face" &&
           n.faceToFaceEncounterId === match.faceToFaceId &&
           n.visitModalityConfirmed === true &&
           n.visitModality === modality &&
           n.authoredByUserId === match.authorMembershipId,
       );
     },
+
+    faceToFaceNotesOn(patientId, serviceDate) {
+      return faceToFaceNotes(client, patientId, serviceDate);
+    },
+
+    async startFaceToFaceNote({ faceToFaceId, ...input }) {
+      const { data, error } = await client.POST("/api/v1/encounters", {
+        body: { ...input, encounterType: "face_to_face", faceToFaceEncounterId: faceToFaceId },
+      });
+      if (error || !data) throw new FaceToFaceWriteError(errorCode(error));
+      return (data as { id: string }).id;
+    },
+
+    async linkFaceToFaceNote(encounterId, faceToFaceId) {
+      const { error } = await client.POST("/api/v1/encounters/{encounterId}/face-to-face-link", {
+        params: { path: { encounterId } },
+        body: { faceToFaceEncounterId: faceToFaceId },
+      });
+      if (error) throw new FaceToFaceWriteError(errorCode(error));
+    },
   };
+}
+
+async function faceToFaceNotes(
+  client: ApiClient,
+  patientId: string,
+  serviceDate: string,
+): Promise<SignedVisitNote[]> {
+  const { data, error } = await client.GET("/api/v1/encounters", {
+    params: { query: { patientId, from: serviceDate, to: serviceDate, limit: 50 } },
+  });
+  if (error || !data) throw new Error("NOTES_LOAD_FAILED");
+  const rows = (data as { encounters?: SignedVisitNote[] }).encounters ?? [];
+  return rows.filter((n) => n.serviceDate === serviceDate && n.encounterType === "face_to_face");
 }

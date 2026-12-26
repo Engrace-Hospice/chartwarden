@@ -106,6 +106,14 @@ export const CreateEncounterSchema = Type.Object({
   reasonCode: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 });
 
+export const LinkFaceToFaceSchema = Type.Object({
+  faceToFaceEncounterId: Type.String({ format: "uuid" }),
+});
+export const LinkFaceToFaceResponseSchema = Type.Object({
+  encounterId: Type.String(),
+  faceToFaceEncounterId: Type.String(),
+});
+
 /** The reasons for visit offered on one (encounter type × discipline) pair — read before the encounter exists. */
 export const VisitReasonsQuerySchema = Type.Object({
   encounterType: lit(ENCOUNTER_TYPE),

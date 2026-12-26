@@ -1687,6 +1687,8 @@ import {
   HearthnoteEnhanceResponseSchema as M8HearthnoteEnhanceResponseSchema,
   HearthnoteEnhanceSchema as M8HearthnoteEnhanceSchema,
   LateEntryOverrideSchema as M8LateEntryOverrideSchema,
+  LinkFaceToFaceResponseSchema as M8LinkFaceToFaceResponseSchema,
+  LinkFaceToFaceSchema as M8LinkFaceToFaceSchema,
   MileageResultResponseSchema as M8MileageResultResponseSchema,
   MileageViewResponseSchema as M8MileageViewResponseSchema,
   ModificationDecisionSchema as M8ModificationDecisionSchema,
@@ -5988,6 +5990,12 @@ Object.assign(ROUTE_ENRICHMENTS, {
       "One-time confirmation of how an already-signed visit was delivered, for a legacy visit whose delivery mode is still unconfirmed (author only; writes only the modality columns); a visit whose delivery mode is already confirmed answers 409 MODALITY_ALREADY_CONFIRMED and is left unchanged (a confirmed mode is not correctable through this route), the guard being part of the same UPDATE so two concurrent calls cannot both win; in person / video is refused on a telephonic encounter type (422 MODALITY_CONFLICTS_WITH_VISIT_TYPE; telephonic is always allowed); an encounter that is not signed answers 409 ILLEGAL_TRANSITION",
     body: M8ConfirmVisitModalitySchema,
     response: M8ConfirmVisitModalityResponseSchema,
+  },
+  "POST /api/v1/encounters/:encounterId/face-to-face-link": {
+    summary:
+      "Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422",
+    body: M8LinkFaceToFaceSchema,
+    response: M8LinkFaceToFaceResponseSchema,
   },
   "POST /api/v1/encounters/:encounterId/late-entry-override": {
     summary: "Significant late-entry tier override (supervisor)",
