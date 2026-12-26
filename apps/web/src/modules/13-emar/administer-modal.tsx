@@ -139,9 +139,16 @@ export function AdministerModal({
   const medClass: MedClass = order?.medClass ?? "standard";
   const isControlled = medClass === "controlled_substance";
 
-  // Reset per opening — a ceremony must never inherit the previous dose's fields.
-  useEffect(() => {
-    if (!open) return;
+  // The five-rights ticks confirm ONE order with ONE content: anything else clears them, before a commit can
+  // see them (#1449: a reload that returns the same order must not).
+  const confirming = JSON.stringify([patientId, scheduledDoseId, order ?? orderId]);
+  const [confirmedFor, setConfirmedFor] = useState(confirming);
+  if (confirmedFor !== confirming) {
+    setConfirmedFor(confirming);
+    setConfirmed({});
+  }
+
+  function resetForm(): void {
     setOrderId(initialOrderId ?? orders[0]?.id ?? "");
     setAt(nowLocalInput());
     setNotes("");
@@ -155,7 +162,20 @@ export function AdministerModal({
     setError(null);
     setWristbandCode(null);
     setBusy(false);
-  }, [open, initialOrderId, orders]);
+  }
+
+  // Reset per opening — a ceremony must never inherit the previous dose's fields.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: per opening only, never per orders reload (#1449)
+  useEffect(() => {
+    if (open) resetForm();
+  }, [open, initialOrderId]);
+
+  // The picked order is not in a (re)loaded list (or none was picked yet): start over on the default.
+  const orderGone = orders.length > 0 && !orders.some((o) => o.id === orderId);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when the order drops out, not on each reload
+  useEffect(() => {
+    if (open && orderGone) resetForm();
+  }, [orderGone]);
 
   // Route/dose/unit default from the selected order so the common case is a confirmation rather than
   // transcription. Re-applied when the clinician switches order (the previous order's values are wrong for
