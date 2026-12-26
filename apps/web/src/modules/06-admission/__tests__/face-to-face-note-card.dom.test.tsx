@@ -69,7 +69,9 @@ describe("F2F note card", () => {
   });
 
   it("offers a new note when the signed one records another modality", async () => {
-    mount([{ ...DRAFT, faceToFaceEncounterId: "f-1", status: "signed", visitModality: "in_person" }]);
+    mount([
+      { ...DRAFT, faceToFaceEncounterId: "f-1", status: "signed", visitModality: "in_person" },
+    ]);
     expect(await screen.findByRole("button", { name: "Start face-to-face note" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open note" })).toBeTruthy();
   });
