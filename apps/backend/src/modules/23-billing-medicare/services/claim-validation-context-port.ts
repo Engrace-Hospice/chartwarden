@@ -48,6 +48,18 @@ export interface ClaimValidationContextPortDeps {
   /** True only when a HETS eligibility path is live; false → the eligibility rule skips (never fails). */
   readonly eligibilityBound: boolean;
   readonly now?: () => Date;
+  /**
+   * Test-composition seam only. Production bootstrap never supplies this dependency. It is consulted only when
+   * the tenant-scoped NOE history contains no row at all, so it cannot replace an accepted, pending, rejected,
+   * or cancelled operational NOE. It is deliberately not part of a route or queue payload contract.
+   */
+  readonly isolatedSyntheticNoeTestEvidence?: (input: {
+    readonly organizationId: string;
+    readonly providerEntityId: string;
+    readonly admissionId: string;
+    readonly electionEffectiveDate: IsoDate;
+    readonly validationAt: Date;
+  }) => NoeStatusSnapshot | null | Promise<NoeStatusSnapshot | null>;
 }
 
 export function buildClaimValidationContextPort(
@@ -120,6 +132,33 @@ export function buildClaimValidationContextPort(
       // validate as "No Notice of Election".
       const noeRepo = new repositories.NoeRepository(tx);
       const noeRow = await noeRepo.findEffectiveByAdmission(facts.admission.admissionId);
+      let noeSnapshot: NoeStatusSnapshot | null = noeRow
+        ? noeStatusSnapshot(
+            noeRow,
+            await noeClockStart((id) => noeRepo.findById(id), noeRow),
+            facts.admission.hospiceAdmissionDate,
+            asOf,
+          )
+        : null;
+      if (!noeRow && deps.isolatedSyntheticNoeTestEvidence) {
+        // A rejected/cancelled operational NOE is not effective for billing, but its existence must still
+        // prevent a simulated acknowledgment from overwriting the real filing history in a test composition.
+        const history = await noeRepo.listByOrgPage(
+          orgId,
+          { admissionId: facts.admission.admissionId },
+          undefined,
+          1,
+        );
+        if (history.items.length === 0) {
+          noeSnapshot = await deps.isolatedSyntheticNoeTestEvidence({
+            organizationId: orgId,
+            providerEntityId: claim.providerEntityId,
+            admissionId: facts.admission.admissionId,
+            electionEffectiveDate: facts.admission.hospiceAdmissionDate,
+            validationAt: asOf,
+          });
+        }
+      }
 
       const context = assembleValidationContext({
         orgId,
@@ -147,14 +186,7 @@ export function buildClaimValidationContextPort(
               ageDays: wholeDaysBetween(latestEligibility.checkedAt, asOf),
             }
           : null,
-        noe: noeRow
-          ? noeStatusSnapshot(
-              noeRow,
-              await noeClockStart((id) => noeRepo.findById(id), noeRow),
-              facts.admission.hospiceAdmissionDate,
-              asOf,
-            )
-          : null,
+        noe: noeSnapshot,
         eligibilityBound: deps.eligibilityBound,
         rhcCarryOver: rhcCarryOverSnapshot(rhcCarryOver),
       });
