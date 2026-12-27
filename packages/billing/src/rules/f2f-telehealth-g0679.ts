@@ -18,7 +18,7 @@
 // guidance and update the constants.
 //
 // PURE: reads ctx only.
-import type { FaceToFaceSnapshot, Rule } from "./types";
+import type { FaceToFaceSnapshot, Rule, TelehealthF2fSource } from "./types";
 import { fail, pass } from "./types";
 
 const KEY = "f2f_telehealth_g0679";
@@ -48,29 +48,42 @@ export const G0679_UNITS_PER_ENCOUNTER = 1;
  */
 export const G0679_UNIT_CHARGE_CENTS = 0;
 
-/**
- * The encounter dates that need a G0679 line on a claim spanning [serviceFrom, serviceTo]: every TELEHEALTH
- * face-to-face whose encounter date is inside the span and on/after {@link G0679_EFFECTIVE_FROM}. In-person
- * encounters are never reported (CMS-1851-F). Sorted and de-duplicated by date — one separately dated line
- * per encounter date.
- */
-export function telehealthF2fDatesRequiringG0679(
+/** Every telehealth face-to-face record dated inside the span and on/after {@link G0679_EFFECTIVE_FROM}. */
+export function telehealthSourcesInSpan(
   faceToFace: readonly FaceToFaceSnapshot[],
   span: { readonly serviceFrom: string; readonly serviceTo: string },
-): readonly string[] {
-  const dates = new Set<string>();
-  for (const f of faceToFace) {
-    if (f.modality !== "telehealth" || f.encounterDate === null) continue;
-    const d = f.encounterDate;
-    if (d < G0679_EFFECTIVE_FROM || d < span.serviceFrom || d > span.serviceTo) continue;
-    dates.add(d);
-  }
-  return [...dates].sort();
+): readonly TelehealthF2fSource[] {
+  return faceToFace
+    .flatMap((f) => f.telehealthSources)
+    .filter(
+      (s) =>
+        s.encounterDate >= G0679_EFFECTIVE_FROM &&
+        s.encounterDate >= span.serviceFrom &&
+        s.encounterDate <= span.serviceTo,
+    );
+}
+
+/**
+ * The encounters that need a G0679 line on a claim spanning [serviceFrom, serviceTo]: every ATTESTED
+ * telehealth face-to-face in the span, one line each, in date order. In-person encounters are never reported
+ * (CMS-1851-F).
+ */
+export function telehealthSourcesRequiringG0679(
+  faceToFace: readonly FaceToFaceSnapshot[],
+  span: { readonly serviceFrom: string; readonly serviceTo: string },
+): readonly TelehealthF2fSource[] {
+  return telehealthSourcesInSpan(faceToFace, span)
+    .filter((s) => s.status === "attested")
+    .sort(
+      (a, b) =>
+        a.encounterDate.localeCompare(b.encounterDate) ||
+        a.faceToFaceId.localeCompare(b.faceToFaceId),
+    );
 }
 
 export const f2fTelehealthG0679: Rule = {
   key: KEY,
-  version: 1,
+  version: 2,
   category: "f2f",
   title: "Telehealth face-to-face reported as G0679",
   description:
@@ -79,16 +92,21 @@ export const f2fTelehealthG0679: Rule = {
     "(42 CFR §418.22(a)(4)(ii); CR 14495).",
   severity: "error",
   regulatoryRequired: true,
-  overrideRoleRequired: "billing_manager",
   check: (ctx) => {
+    // A void cancels what was billed; its copied lines carry no source.
+    if (ctx.claim.tob === "818") return pass(KEY, "error", "A void claim reports nothing new.");
     const defects: string[] = [];
     const g0679Lines = ctx.lines.filter((l) => l.hcpcs === G0679_HCPCS);
 
-    for (const date of telehealthF2fDatesRequiringG0679(ctx.faceToFace, ctx.claim)) {
+    for (const source of telehealthSourcesRequiringG0679(ctx.faceToFace, ctx.claim)) {
       const reported = g0679Lines.some(
-        (l) => l.serviceDate === date && l.revenueCode === G0679_REVENUE_CODE,
+        (l) =>
+          l.sourceFaceToFaceId === source.faceToFaceId &&
+          l.serviceDate === source.encounterDate &&
+          l.revenueCode === G0679_REVENUE_CODE,
       );
-      if (!reported) defects.push(`${date}: telehealth face-to-face has no G0679/0657 line`);
+      if (!reported)
+        defects.push(`${source.encounterDate}: telehealth face-to-face has no G0679/0657 line`);
     }
     for (const line of g0679Lines) {
       if (line.revenueCode !== G0679_REVENUE_CODE) {

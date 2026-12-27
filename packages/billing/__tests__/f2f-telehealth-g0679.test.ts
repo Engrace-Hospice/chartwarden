@@ -1,5 +1,6 @@
-// @chartwarden/billing — FY2027 CR 14495: the `f2f_telehealth_g0679` rule + the pure G0679 date derivation
-// claim assembly uses (docs/research/FY2027_HOSPICE_COP_RESEARCH.md §4). Pure; no DB, no clock.
+// @chartwarden/billing — FY2027 CR 14495: the `f2f_telehealth_g0679` rule, the pure G0679 source derivation claim
+// assembly uses, and the `f2f_g0679_hold` rule (docs/research/FY2027_HOSPICE_COP_RESEARCH.md §4). Pure; no DB,
+// no clock.
 import type {
   ClaimLineSnapshot,
   FaceToFaceSnapshot,
@@ -7,28 +8,44 @@ import type {
   ValidationContext,
 } from "@chartwarden/billing";
 import {
+  G0679_BILLING_CONFIRMED,
   G0679_EFFECTIVE_FROM,
   G0679_HCPCS,
   G0679_REVENUE_CODE,
   G0679_UNITS_PER_ENCOUNTER,
   G0679_UNIT_CHARGE_CENTS,
   createDefaultBillingRegistry,
+  f2fG0679Hold,
+  f2fHoldsSend,
   f2fTelehealthG0679,
+  g0679HoldReasons,
   levelOfCareCoherence,
-  telehealthF2fDatesRequiringG0679,
+  telehealthSourcesRequiringG0679,
 } from "@chartwarden/billing";
 import { describe, expect, it } from "vitest";
 import { passingContext } from "./_fixtures";
 
 const SPAN_2027 = { serviceFrom: "2027-01-01", serviceTo: "2027-01-31" } as const;
 
-function f2f(overrides: Partial<FaceToFaceSnapshot> = {}): FaceToFaceSnapshot {
+type Source = FaceToFaceSnapshot["telehealthSources"][number];
+
+function source(overrides: Partial<Source> = {}): Source {
+  return {
+    faceToFaceId: "f2f-1",
+    encounterDate: "2027-01-20",
+    status: "attested",
+    supersededByInPerson: false,
+    ...overrides,
+  };
+}
+
+function f2f(...telehealthSources: readonly Source[]): FaceToFaceSnapshot {
   return {
     electionPeriodSequence: 3,
     attested: true,
     encounterDate: "2027-01-20",
     modality: "telehealth",
-    ...overrides,
+    telehealthSources,
   };
 }
 
@@ -46,6 +63,7 @@ function g0679Line(overrides: Partial<ClaimLineSnapshot> = {}): ClaimLineSnapsho
     lineChargeCents: G0679_UNITS_PER_ENCOUNTER * G0679_UNIT_CHARGE_CENTS,
     icdPointerPositions: [1],
     backingEncounterIds: [],
+    sourceFaceToFaceId: "f2f-1",
     ...overrides,
   };
 }
@@ -70,85 +88,68 @@ function run(c: ValidationContext): RuleResult {
   return f2fTelehealthG0679.check(c, f2fTelehealthG0679.defaultParameters ?? {});
 }
 
-describe("telehealthF2fDatesRequiringG0679 — which encounters need a G0679 line", () => {
-  it("returns a telehealth encounter dated inside the span on/after 2027-01-01", () => {
-    expect(telehealthF2fDatesRequiringG0679([f2f()], SPAN_2027)).toEqual(["2027-01-20"]);
-  });
+describe("telehealthSourcesRequiringG0679 — which encounters need a G0679 line", () => {
+  const ids = (
+    sources: readonly Source[],
+    span: { serviceFrom: string; serviceTo: string } = SPAN_2027,
+  ) => telehealthSourcesRequiringG0679([f2f(...sources)], span).map((s) => s.faceToFaceId);
 
-  it("never reports an in-person or unrecorded-modality encounter", () => {
+  it("returns only attested records, one each, in date order", () => {
     expect(
-      telehealthF2fDatesRequiringG0679(
-        [f2f({ modality: "in_person" }), f2f({ modality: null })],
-        SPAN_2027,
-      ),
-    ).toEqual([]);
+      ids([
+        source({ faceToFaceId: "b", encounterDate: "2027-01-31" }),
+        source({ faceToFaceId: "a", encounterDate: "2027-01-01" }),
+        source({ faceToFaceId: "done", status: "completed" }),
+        source({ faceToFaceId: "wrong", status: "entered_in_error" }),
+      ]),
+    ).toEqual(["a", "b"]);
   });
 
-  it("does not report a telehealth encounter before the 2027-01-01 effective date (boundary)", () => {
+  it("ignores dates before 2027-01-01 or outside the claim span", () => {
     const span = { serviceFrom: "2026-12-01", serviceTo: "2027-01-31" };
     expect(
-      telehealthF2fDatesRequiringG0679(
-        [f2f({ encounterDate: "2026-12-31" }), f2f({ encounterDate: G0679_EFFECTIVE_FROM })],
+      ids(
+        [
+          source({ faceToFaceId: "early", encounterDate: "2026-12-31" }),
+          source({ faceToFaceId: "first", encounterDate: G0679_EFFECTIVE_FROM }),
+          source({ faceToFaceId: "late", encounterDate: "2027-02-01" }),
+        ],
         span,
       ),
-    ).toEqual(["2027-01-01"]);
-  });
-
-  it("ignores an encounter outside the claim span (either side) and one with no date", () => {
-    expect(
-      telehealthF2fDatesRequiringG0679(
-        [
-          f2f({ encounterDate: "2027-02-01" }),
-          f2f({ encounterDate: "2026-12-31" }),
-          f2f({ encounterDate: null }),
-        ],
-        SPAN_2027,
-      ),
-    ).toEqual([]);
-  });
-
-  it("includes both span edges and de-duplicates a date", () => {
-    expect(
-      telehealthF2fDatesRequiringG0679(
-        [
-          f2f({ encounterDate: "2027-01-31" }),
-          f2f({ encounterDate: "2027-01-01", electionPeriodSequence: 4 }),
-          f2f({ encounterDate: "2027-01-31", electionPeriodSequence: 5 }),
-        ],
-        SPAN_2027,
-      ),
-    ).toEqual(["2027-01-01", "2027-01-31"]);
+    ).toEqual(["first"]);
   });
 });
 
 describe("f2f_telehealth_g0679 rule", () => {
-  it("is registered in the default registry as a regulatory error rule", () => {
+  it("is a regulatory error rule that no role can override", () => {
     const rule = createDefaultBillingRegistry().getRule("f2f_telehealth_g0679");
     expect(rule?.severity).toBe("error");
     expect(rule?.regulatoryRequired).toBe(true);
+    expect(rule?.overrideRoleRequired).toBeUndefined();
   });
 
   it("passes when no telehealth encounter is in the span and no G0679 line is present", () => {
-    expect(run(ctx2027([f2f({ modality: "in_person" })])).passed).toBe(true);
+    expect(run(ctx2027([f2f()])).passed).toBe(true);
   });
 
   it("passes when the telehealth encounter carries its dated G0679/0657 line", () => {
-    expect(run(ctx2027([f2f()], [g0679Line()])).passed).toBe(true);
+    expect(run(ctx2027([f2f(source())], [g0679Line()])).passed).toBe(true);
   });
 
-  it("fails when a telehealth encounter dated on/after 2027-01-01 has no G0679 line", () => {
-    const r = run(ctx2027([f2f()]));
+  it("fails when an attested telehealth encounter has no G0679 line", () => {
+    const r = run(ctx2027([f2f(source())]));
     expect(r.passed).toBe(false);
     expect(r.severity).toBe("error");
   });
 
-  it("fails when the G0679 line is dated on a different day than the encounter", () => {
-    expect(run(ctx2027([f2f()], [g0679Line({ serviceDate: "2027-01-21" })])).passed).toBe(false);
+  it("fails when the line is dated differently or names another record", () => {
+    const facts = [f2f(source())];
+    expect(run(ctx2027(facts, [g0679Line({ serviceDate: "2027-01-21" })])).passed).toBe(false);
+    expect(run(ctx2027(facts, [g0679Line({ sourceFaceToFaceId: "other" })])).passed).toBe(false);
   });
 
   it("fails when G0679 is reported on a revenue code other than 0657 (BR 14495.3)", () => {
-    const r = run(ctx2027([], [g0679Line({ revenueCode: "0651" })]));
-    expect(r.passed).toBe(false);
+    expect(run(ctx2027([], [g0679Line({ revenueCode: "0651" })])).passed).toBe(false);
   });
 
   it("fails when G0679 is dated before 2027-01-01 (BR 14495.1)", () => {
@@ -161,25 +162,76 @@ describe("f2f_telehealth_g0679 rule", () => {
   });
 
   it("fails when G0679 is on a TOB other than 81X/82X (BR 14495.2)", () => {
-    const r = run(
-      ctx2027([f2f()], [g0679Line()], "331" as unknown as ValidationContext["claim"]["tob"]),
-    );
-    expect(r.passed).toBe(false);
+    const tob = "331" as unknown as ValidationContext["claim"]["tob"];
+    expect(run(ctx2027([f2f(source())], [g0679Line()], tob)).passed).toBe(false);
+  });
+});
+
+describe("f2f_g0679_hold — every source ends as a line or a named hold", () => {
+  const reasons = (
+    sources: readonly Source[],
+    lines: readonly ClaimLineSnapshot[] = [g0679Line()],
+  ) => g0679HoldReasons(ctx2027([f2f(...sources)], lines));
+
+  it("holds every claim that needs a G0679 line while units and charge are unconfirmed", () => {
+    expect(G0679_BILLING_CONFIRMED).toBe(false);
+    expect(reasons([source()])).toEqual(["units_and_charge_unconfirmed"]);
   });
 
-  it("does not require a line for a telehealth encounter before 2027 (claim span in 2026)", () => {
-    const base = passingContext();
-    const c: ValidationContext = {
-      ...base,
-      faceToFace: [f2f({ encounterDate: "2026-03-10" })],
-    };
-    expect(run(c).passed).toBe(true);
+  it("does not hold a claim with no telehealth encounter and no G0679 line, or a void", () => {
+    expect(reasons([], [])).toEqual([]);
+    expect(g0679HoldReasons(ctx2027([f2f(source())], [g0679Line()], "818"))).toEqual([]);
+  });
+
+  it("names a completed encounter that is not attested", () => {
+    expect(reasons([source({ status: "completed" })], [])).toContain("encounter_not_attested");
+  });
+
+  it("names two encounters on one date", () => {
+    expect(reasons([source(), source({ faceToFaceId: "f2f-2", status: "completed" })])).toContain(
+      "two_encounters_one_date",
+    );
+  });
+
+  it("names an encounter superseded by an attested in-person one", () => {
+    const held = reasons([source({ status: "completed", supersededByInPerson: true })], []);
+    expect(held).toContain("superseded_by_in_person");
+    expect(held).not.toContain("encounter_not_attested");
+  });
+
+  it("names a line whose record was entered in error, even with a same-date replacement", () => {
+    expect(
+      reasons([source({ status: "entered_in_error" }), source({ faceToFaceId: "replacement" })]),
+    ).toContain("line_source_not_attested");
+  });
+
+  it("names a G0679 line assembled without a source", () => {
+    expect(reasons([source()], [g0679Line({ sourceFaceToFaceId: null })])).toContain(
+      "line_without_source",
+    );
+  });
+
+  it("names two lines that report the same record", () => {
+    expect(reasons([source()], [g0679Line(), g0679Line({ claimLineId: "line-2" })])).toContain(
+      "two_lines_one_source",
+    );
+  });
+
+  it("is registered, regulatory and not overridable", () => {
+    expect(createDefaultBillingRegistry().getRule("f2f_g0679_hold")).toBeDefined();
+    expect(f2fG0679Hold.regulatoryRequired).toBe(true);
+    expect(f2fG0679Hold.overrideRoleRequired).toBeUndefined();
+  });
+
+  it("holds the send on the same facts, and leaves a claim without telehealth alone", () => {
+    expect(f2fHoldsSend(ctx2027([f2f(source())], [g0679Line()]))).toBe(true);
+    expect(f2fHoldsSend(ctx2027([]))).toBe(false);
   });
 });
 
 describe("level_of_care_coherence leaves the G0679 line to f2f_telehealth_g0679", () => {
   it("a G0679 line on revenue code 0657 is not a per-diem revenue-code defect", () => {
-    const c = ctx2027([f2f()], [g0679Line()]);
+    const c = ctx2027([f2f(source())], [g0679Line()]);
     const r = levelOfCareCoherence.check(c, levelOfCareCoherence.defaultParameters ?? {});
     expect(r.passed).toBe(true);
   });

@@ -56,6 +56,7 @@ import {
   parkNotice,
   patchExternalFiling,
 } from "../services/external-notice-filing";
+import { carryF2fSources } from "../services/f2f-line-sources";
 import { buildNoticeCorrectionService } from "../services/notice-correction-service";
 import {
   PriorElectionNotClosedError,
@@ -208,8 +209,11 @@ function mapLines(
   lines: readonly AssembledClaimLineInput[],
   organizationId: string,
   claimId: string,
+  stored: Parameters<typeof carryF2fSources>[1] = [],
 ): repositories.NewClaimLineInput[] {
-  return lines.map((l) => ({
+  const sources = carryF2fSources(lines, stored);
+  return lines.map((l, i) => ({
+    sourceFaceToFaceId: sources[i] ?? null,
     organizationId,
     claimId,
     lineNumber: l.lineNumber,
@@ -677,6 +681,8 @@ export function buildDrizzleM23WriteService(
       totalExpectedPaymentCents?: number;
       replacesClaimId?: string;
       replacementReason?: string;
+      /** The replaced claim's lines, for their face-to-face sources. */
+      storedLines?: Parameters<typeof carryF2fSources>[1];
     },
   ): Promise<repositories.ClaimRecord> => {
     const claimId = randomUUID();
@@ -730,7 +736,7 @@ export function buildDrizzleM23WriteService(
     });
     if (input.lines.length > 0) {
       await new repositories.ClaimLineRepository(tx).insertBatch(
-        mapLines(input.lines, actor.organizationId, claim.id),
+        mapLines(input.lines, actor.organizationId, claim.id, input.storedLines),
       );
     }
     await emit(tx, {
@@ -769,6 +775,7 @@ export function buildDrizzleM23WriteService(
         }
         // Internal-write-only re-assembly: replace the line set wholesale (the assembly service owns the
         // delete; there is no external line-mutation route). RLS already scopes; the org clause is belt.
+        const stored = await new repositories.ClaimLineRepository(tx).listForClaim(claimId);
         await tx
           .delete(schema.claimLine)
           .where(
@@ -779,7 +786,7 @@ export function buildDrizzleM23WriteService(
           );
         if (args.lines.length > 0) {
           await new repositories.ClaimLineRepository(tx).insertBatch(
-            mapLines(args.lines, actor.organizationId, claimId),
+            mapLines(args.lines, actor.organizationId, claimId, stored),
           );
         }
         const totalCharge = args.totalChargeCents ?? sumCharges(args.lines);
@@ -890,11 +897,14 @@ export function buildDrizzleM23WriteService(
       }
       if (ports.f2fHold) {
         // Outside the write transaction: the port takes its own connection.
-        const target = await inOrgCtx(actor, (tx) => loadClaim(tx, actor, claimId));
-        if (target.tob !== "818" && (await ports.f2fHold(actor.organizationId, target))) {
+        const { target, lines } = await inOrgCtx(actor, async (tx) => ({
+          target: await loadClaim(tx, actor, claimId),
+          lines: await new repositories.ClaimLineRepository(tx).listForClaim(claimId),
+        }));
+        if (target.tob !== "818" && (await ports.f2fHold(actor.organizationId, target, lines))) {
           throw new ChartWardenError(
             "GUARD_FAILED",
-            "a face-to-face for this claim was entered in error or needs accepting again",
+            "a face-to-face for this claim is held for review",
             422,
           );
         }
@@ -1069,6 +1079,7 @@ export function buildDrizzleM23WriteService(
           totalExpectedPaymentCents: args.totalExpectedPaymentCents,
           replacesClaimId: original.id,
           replacementReason: args.reason,
+          storedLines: await new repositories.ClaimLineRepository(tx).listForClaim(original.id),
         });
         // The ORIGINAL transitions to REPLACED only when the 277CA accepts the replacement (the ack consumer).
         return buildClaimDetail(tx, replacement);

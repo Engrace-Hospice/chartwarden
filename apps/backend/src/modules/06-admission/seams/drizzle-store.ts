@@ -328,6 +328,13 @@ export interface ClaimRangeFaceToFace {
   readonly encounterDate: string | null;
   /** FY2027 (CR 14495) — `telehealth` / `in_person` from `encounter_location`; `null` when not recorded. */
   readonly modality: "in_person" | "telehealth" | null;
+  /** Every telehealth record of this period dated in the range: the G0679 lines and holds are per record. */
+  readonly telehealthSources: readonly {
+    readonly faceToFaceId: string;
+    readonly encounterDate: string;
+    readonly status: "scheduled" | "completed" | "attested" | "entered_in_error";
+    readonly supersededByInPerson: boolean;
+  }[];
   /** A record this period relied on was entered in error and nothing attested replaces it yet. */
   readonly correctionHold?: boolean;
   /** Encounter dates of this period's telehealth records that were entered in error. */
@@ -378,7 +385,7 @@ export async function claimAssemblyRangeContextForOrg(
   db: DbClient,
   organizationId: string,
   patientId: string,
-  range: { readonly from: string; readonly to: string },
+  range: { readonly from: string; readonly to: string; readonly admissionId?: string },
 ): Promise<ClaimAssemblyRangeContext | null> {
   return withOrgContext(db, { organizationId, ...ADMISSION_SYSTEM_ACTOR }, async (tx) => {
     const admRows = await tx
@@ -420,6 +427,7 @@ export async function claimAssemblyRangeContextForOrg(
         } => r.start !== null,
       )
       .find((r) => {
+        if (range.admissionId && r.id !== range.admissionId) return false;
         const start = localDate(r.start);
         const end = r.end ? localDate(r.end) : null;
         return start <= range.to && (end === null || end >= range.from);
@@ -591,6 +599,7 @@ export async function claimAssemblyRangeContextForOrg(
       const overlappingSet = new Set(overlappingIds);
       const f2fRows = await tx
         .select({
+          id: F2F.id,
           electionPeriodId: F2F.electionPeriodId,
           status: F2F.status,
           encounterDate: F2F.encounterDate,
@@ -636,12 +645,24 @@ export async function claimAssemblyRangeContextForOrg(
               inRange(r),
           )
           .map((r) => localDateN(r.encounterDate)!);
-        if (!held && corrected.length === 0 && (!pick || (!overlaps && !inRange(pick)))) continue;
+        const inPersonAttested = rows.some(
+          (r) => r.status === "attested" && f2fModalityOf(r.encounterLocation) === "in_person",
+        );
+        const telehealthSources = rows.filter(inRange).map((r) => ({
+          faceToFaceId: r.id,
+          encounterDate: localDateN(r.encounterDate)!,
+          status: r.status,
+          supersededByInPerson: inPersonAttested,
+        }));
+        const unreported = !pick || (!overlaps && !inRange(pick));
+        if (!held && corrected.length === 0 && telehealthSources.length === 0 && unreported)
+          continue;
         faceToFace.push({
           electionPeriodSequence: sequenceOf.get(periodId)!,
           attested: pick?.status === "attested",
           encounterDate: pick ? localDateN(pick.encounterDate) : null,
           modality: pick ? f2fModalityOf(pick.encounterLocation) : null,
+          telehealthSources,
           ...(held ? { correctionHold: true } : {}),
           ...(corrected.length > 0 ? { correctedTelehealthDates: corrected } : {}),
         });

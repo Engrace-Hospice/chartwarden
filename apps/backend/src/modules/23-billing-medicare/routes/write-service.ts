@@ -10,7 +10,7 @@
 // (D2 outbox-only); the MAC-portal dispatch + the X12 generation are deferred to the §4.8 workers (the
 // service emits the `*_requested` outbox row + records the submission attempt; the worker uploads and emits
 // the terminal `submitted`/`accepted`/`rejected`).
-import type { repositories } from "@chartwarden/billing";
+import type { TypeOfBill, repositories } from "@chartwarden/billing";
 import type { BillsOutsidePort } from "../services/external-notice-filing";
 import type { PriorLiveEndedStayPort } from "../services/prior-election-closure";
 import type { M23WriteActor } from "./actor";
@@ -135,12 +135,24 @@ export interface AuditEventPort {
 }
 
 /**
- * Does M6 hold this claim's service range for a face-to-face that was entered in error or needs accepting again?
- * Read live at submit: the validation run a READY claim rests on may predate the change.
+ * Do the face-to-face hold rules refuse this claim on M6's facts as they stand now? Read live at submit and
+ * send: the validation run a READY claim rests on may predate a change.
  */
 export type ClaimF2fHoldPort = (
   organizationId: string,
-  claim: { readonly patientId: string; readonly serviceFrom: string; readonly serviceTo: string },
+  claim: {
+    readonly patientId: string;
+    readonly admissionId: string;
+    readonly serviceFrom: string;
+    readonly serviceTo: string;
+    readonly tob: TypeOfBill;
+  },
+  lines: readonly {
+    readonly hcpcsCode: string | null;
+    readonly revenueCode: string;
+    readonly serviceDateFrom: string;
+    readonly sourceFaceToFaceId: string | null;
+  }[],
 ) => Promise<boolean>;
 
 /** Deps the production M23 write service binds at boot (P3) — every cross-boundary edge is a port. */
