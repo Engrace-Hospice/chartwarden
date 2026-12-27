@@ -13,9 +13,17 @@ import {
 import { signedAgreement, syntheticRegister } from "./vendor-register-fixture";
 
 const VISIT = "55555555-5555-4555-8555-555555555555";
+const WEBHOOK_SECRET = Buffer.from("synthetic-webhook-key").toString("base64");
+/** A correctly signed delivery, so a refusal below is the gate's and not a bad signature's. */
+const signedHeaders = (raw: string) => ({
+  "x-webhook-timestamp": "1798300000",
+  "x-webhook-signature": createHmac("sha256", Buffer.from(WEBHOOK_SECRET, "base64"))
+    .update(`1798300000.${raw}`)
+    .digest("base64"),
+});
 const SECRETS = {
   TELEHEALTH_DAILY_API_KEY: "key",
-  TELEHEALTH_DAILY_WEBHOOK_SECRET: "whsec",
+  TELEHEALTH_DAILY_WEBHOOK_SECRET: WEBHOOK_SECRET,
   TELEHEALTH_ROOM_NAME_SECRET: "roomsec",
 };
 const PRODUCTION_ENV = {
@@ -53,7 +61,7 @@ function fakeVendor() {
     endpoint: "https://api.daily.test/v1",
     apiKey: "key",
     roomNameSecret: "roomsec",
-    webhookSecret: "whsec",
+    webhookSecret: WEBHOOK_SECRET,
     now: () => "2026-10-08T12:00:00.000Z",
     fetchImpl,
   });
@@ -172,8 +180,7 @@ describe("buildDailyTelehealthAdapter - binding", () => {
     }
     expect(fetch).not.toHaveBeenCalled();
     const raw = '{"type":"meeting.ended"}';
-    const signature = createHmac("sha256", "whsec").update(raw, "utf8").digest("hex");
-    expect(adapter.verifyWebhookSignature({ "x-webhook-signature": signature }, raw)).toBe(false);
+    expect(adapter.verifyWebhookSignature(signedHeaders(raw), raw)).toBe(false);
     await adapter.endRoom("tlh_room");
     await adapter.stopRecording("tlh_room", "rec");
 
@@ -293,12 +300,9 @@ describe("toTelehealthAdapterPort", () => {
     const { provider } = fakeVendor();
     const port = toTelehealthAdapterPort(provider, allow);
     const raw = '{"type":"meeting.ended"}';
-    const signature = createHmac("sha256", "whsec").update(raw, "utf8").digest("hex");
 
-    expect(port.verifyWebhookSignature({ "x-webhook-signature": signature }, raw)).toBe(true);
-    expect(port.verifyWebhookSignature({ "x-webhook-signature": signature }, `${raw} `)).toBe(
-      false,
-    );
+    expect(port.verifyWebhookSignature(signedHeaders(raw), raw)).toBe(true);
+    expect(port.verifyWebhookSignature(signedHeaders(raw), `${raw} `)).toBe(false);
     expect(port.verifyWebhookSignature({}, raw)).toBe(false);
   });
 });
