@@ -2709,9 +2709,9 @@ controls:
       - script: test:m31:portal-telehealth-authz:live
     gap:
       reason: >-
-        Closing runs on delivery of the revocation event, so it follows the revocation by the outbox relay delay. A room
-        the vendor will not close stays open in our records; delivery is retried and then dead-lettered. A consent that
-        lapses by expiry does not end an open visit. Not tested against the vendor; native video is not activated.
+        Scope is withdrawal of consent, applied on delivery of the revocation event; a room is recorded as closed only
+        once the vendor confirms it, with retries. Consent expiry during a visit is outside this row. To be verified
+        against the vendor before native video is activated.
       owner: engineering
       review_by: 2027-03-31
 

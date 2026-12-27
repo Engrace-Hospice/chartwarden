@@ -308,6 +308,7 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         P("telehealth.record_start"),
         staffScope,
         STEP_UP("telehealth.record_start"),
+        ABAC_TELEHEALTH_CONSENT_STAFF("telehealth.record_start"),
         ABAC_RECORDING_STATE("telehealth.record_start"),
         IDEMPOTENT,
       ],

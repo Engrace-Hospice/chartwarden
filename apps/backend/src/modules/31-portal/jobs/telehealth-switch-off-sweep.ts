@@ -203,8 +203,9 @@ export async function endVisitsForRevokedConsent(
         now,
         M31_CONSENT_REVOKED_CORRELATION_ID,
       );
-      // As in the sweep: an unconfirmed recording stop needs a person, so it is not passed over.
-      if (!result.recordingStopped) failed += 1;
+      // As in the sweep: an unconfirmed recording stop fails once, for a person to check. The room is gone by
+      // then, so a redelivery cannot stop it and must be able to complete.
+      if (result.endedVisit && !result.recordingStopped) failed += 1;
     } catch (error) {
       failed += 1;
       deps.warn?.("m31.telehealth-consent-revoked: room not closed, will retry", {

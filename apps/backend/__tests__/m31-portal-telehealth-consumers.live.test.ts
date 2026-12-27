@@ -388,7 +388,9 @@ describe.skipIf(!DB_URL)(
       expect((await visitRow(rowId)).lifecycle_state).toBe("ended_clean");
     });
     /** The `m39.consent.revoked` consumer wired to the real visit closer, over a recording vendor double. */
-    function consentConsumer(opts: { stillConsented?: boolean; vendorDown?: boolean } = {}) {
+    function consentConsumer(
+      opts: { stillConsented?: boolean; vendorDown?: boolean; recordingStuck?: boolean } = {},
+    ) {
       const closedRooms: string[] = [];
       const acks: string[] = [];
       const consumer = buildM31ConsentRevokedGrantCascadeConsumer({
@@ -402,7 +404,10 @@ describe.skipIf(!DB_URL)(
                   if (opts.vendorDown) throw new Error("vendor unavailable");
                   closedRooms.push(roomId);
                 },
-                stopRecording: async () => ({ recordingUrl: "", durationSec: 0 }),
+                stopRecording: async () => {
+                  if (opts.recordingStuck) throw new Error("stop not confirmed");
+                  return { recordingUrl: "", durationSec: 0 };
+                },
               },
               roomCipher: { decrypt: async (_org, _column, cipher) => cipher },
               consentActive: async () => opts.stillConsented === true,
@@ -452,6 +457,23 @@ describe.skipIf(!DB_URL)(
         [rowId],
       );
       expect(rows.length).toBeGreaterThan(0);
+    });
+
+    it("m39.consent.revoked reports an unconfirmed recording stop once, then the redelivery completes", async () => {
+      const patientId = crypto.randomUUID();
+      const rowId = await openVisit(patientId);
+      await admin.query(
+        `UPDATE telehealth_visit SET recording_enabled = true, recording_requested = true,
+           vendor_recording_id = 'rec-1' WHERE id = $1`,
+        [rowId],
+      );
+      const { revoke, acks } = consentConsumer({ recordingStuck: true });
+
+      await expect(revoke(patientId)).rejects.toThrow("not fully closed");
+      expect((await visitRow(rowId)).lifecycle_state).toBe("ended_aborted");
+
+      await revoke(patientId);
+      expect(acks).toHaveLength(1);
     });
 
     it("m39.consent.revoked leaves visits open for another consent type or while consent is still live", async () => {
