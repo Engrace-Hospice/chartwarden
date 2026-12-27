@@ -20,6 +20,8 @@ import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { endVisitsForRevokedConsent } from "../src/modules/31-portal/jobs/telehealth-switch-off-sweep";
+import { buildM31ConsentRevokedGrantCascadeConsumer } from "../src/modules/31-portal/outbox-consumers/m39-consent-revoked";
 import { buildM31EncounterSignedTelehealthConsumer } from "../src/modules/31-portal/outbox-consumers/m8-encounter-signed-telehealth";
 import { buildM31VisitCancelledTelehealthConsumer } from "../src/modules/31-portal/outbox-consumers/m17-visit-cancelled-telehealth";
 import { buildM31VisitRescheduledTelehealthConsumer } from "../src/modules/31-portal/outbox-consumers/m17-visit-rescheduled-telehealth";
@@ -83,6 +85,7 @@ describe.skipIf(!DB_URL)(
       m17VisitId: string;
       lifecycleState?: string;
       visitStartedAt?: Date | null;
+      patientId?: string;
     }): Promise<string> {
       const lifecycleState = opts.lifecycleState ?? "room_minted";
       // `telehealth_visit_ended_requires_end_reason` requires a non-null end_reason for either ended
@@ -101,7 +104,7 @@ describe.skipIf(!DB_URL)(
           opts.organizationId,
           opts.providerEntityId,
           opts.m17VisitId,
-          crypto.randomUUID(),
+          opts.patientId ?? crypto.randomUUID(),
           crypto.randomUUID(),
           lifecycleState,
           opts.visitStartedAt ?? null,
@@ -383,6 +386,93 @@ describe.skipIf(!DB_URL)(
       });
 
       expect((await visitRow(rowId)).lifecycle_state).toBe("ended_clean");
+    });
+    /** The `m39.consent.revoked` consumer wired to the real visit closer, over a recording vendor double. */
+    function consentConsumer(opts: { stillConsented?: boolean; vendorDown?: boolean } = {}) {
+      const closedRooms: string[] = [];
+      const acks: string[] = [];
+      const consumer = buildM31ConsentRevokedGrantCascadeConsumer({
+        db: handle.db,
+        endTelehealthVisits: (organizationId, patientId) =>
+          endVisitsForRevokedConsent(
+            {
+              db: handle.db,
+              vendor: {
+                endRoom: async (roomId) => {
+                  if (opts.vendorDown) throw new Error("vendor unavailable");
+                  closedRooms.push(roomId);
+                },
+                stopRecording: async () => ({ recordingUrl: "", durationSec: 0 }),
+              },
+              roomCipher: { decrypt: async (_org, _column, cipher) => cipher },
+              consentActive: async () => opts.stillConsented === true,
+            },
+            organizationId,
+            patientId,
+          ),
+        ackCascade: async ({ consentRecordId }) => acks.push(consentRecordId),
+      });
+      const revoke = (patientId: string, typeKey = "telehealth_consent") =>
+        consumer.handle({
+          organizationId: ORG_A,
+          payload: { consentRecordId: crypto.randomUUID(), patientId, typeKey },
+        });
+      return { revoke, closedRooms, acks };
+    }
+
+    async function openVisit(patientId: string, organizationId = ORG_A) {
+      return seedTelehealthVisit({
+        organizationId,
+        providerEntityId: organizationId === ORG_A ? peA : peB,
+        m17VisitId: crypto.randomUUID(),
+        patientId,
+        lifecycleState: "in_progress",
+        visitStartedAt: new Date(Date.now() - 60_000),
+      });
+    }
+
+    it("m39.consent.revoked (telehealth) ends the patient's open visit, closes the room and audits it", async () => {
+      const patientId = crypto.randomUUID();
+      const rowId = await openVisit(patientId);
+      const otherPatient = await openVisit(crypto.randomUUID());
+      const otherOrg = await openVisit(patientId, ORG_B);
+      const { revoke, closedRooms, acks } = consentConsumer();
+
+      await revoke(patientId);
+
+      expect(closedRooms).toEqual(["cipher:room"]);
+      expect(acks).toHaveLength(1);
+      const row = await visitRow(rowId);
+      expect(row.lifecycle_state).toBe("ended_aborted");
+      expect(row.end_reason).toBe("other");
+      expect((await visitRow(otherPatient)).lifecycle_state).toBe("in_progress");
+      expect((await visitRow(otherOrg)).lifecycle_state).toBe("in_progress");
+      const { rows } = await admin.query(
+        `SELECT 1 FROM audit_event WHERE resource_id = $1 AND correlation_id = 'telehealth-consent-revoked'`,
+        [rowId],
+      );
+      expect(rows.length).toBeGreaterThan(0);
+    });
+
+    it("m39.consent.revoked leaves visits open for another consent type or while consent is still live", async () => {
+      const patientId = crypto.randomUUID();
+      const rowId = await openVisit(patientId);
+
+      await consentConsumer().revoke(patientId, "media_release");
+      await consentConsumer({ stillConsented: true }).revoke(patientId);
+
+      expect((await visitRow(rowId)).lifecycle_state).toBe("in_progress");
+    });
+
+    it("m39.consent.revoked fails the delivery, without acking, when the vendor will not close the room", async () => {
+      const patientId = crypto.randomUUID();
+      const rowId = await openVisit(patientId);
+      const { revoke, acks } = consentConsumer({ vendorDown: true });
+
+      await expect(revoke(patientId)).rejects.toThrow("not fully closed");
+
+      expect(acks).toHaveLength(0);
+      expect((await visitRow(rowId)).lifecycle_state).toBe("in_progress");
     });
   },
 );

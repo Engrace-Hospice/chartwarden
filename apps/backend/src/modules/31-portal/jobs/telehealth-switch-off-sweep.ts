@@ -43,7 +43,12 @@ export interface VendorSwitchOffResult {
 
 type Room = typeof TV.$inferSelect;
 
-function roomsToClose(deps: VendorSwitchOffSweepDeps, organizationId: string, now: Date) {
+function roomsToClose(
+  deps: Pick<VendorSwitchOffSweepDeps, "db">,
+  organizationId: string,
+  now: Date,
+  patientId?: string,
+) {
   return withOrgContext(
     deps.db,
     { organizationId, userId: M31_WORKER_SYSTEM_USER_ID },
@@ -54,6 +59,7 @@ function roomsToClose(deps: VendorSwitchOffSweepDeps, organizationId: string, no
         .where(
           and(
             eq(TV.organizationId, organizationId),
+            patientId ? eq(TV.patientId, patientId) : undefined,
             or(
               notInArray(TV.lifecycleState, [...TELEHEALTH_ENDED_STATES]),
               gt(TV.roomMintedAt, new Date(now.getTime() - ENDED_ROOM_LOOKBACK_MS)),
@@ -66,10 +72,11 @@ function roomsToClose(deps: VendorSwitchOffSweepDeps, organizationId: string, no
 
 /** Records a closed room. Returns true when this ended the visit; false when it was already ended. */
 function recordClosed(
-  deps: VendorSwitchOffSweepDeps,
+  deps: Pick<VendorSwitchOffSweepDeps, "db" | "events">,
   room: Room,
   recordingStopped: boolean,
   now: Date,
+  correlationId: string,
 ): Promise<boolean> {
   const organizationId = room.organizationId;
   return withOrgContext(
@@ -78,7 +85,7 @@ function recordClosed(
     async (scoped) => {
       const tx = scoped as unknown as DbClient;
       await tx.execute(
-        sql`SELECT set_config('app.correlation_id', ${M31_SWITCH_OFF_CORRELATION_ID}, true)`,
+        sql`SELECT set_config('app.correlation_id', ${correlationId}, true)`,
       );
       // A recording is written down as stopped only when the vendor confirmed it in this pass. Otherwise
       // the flags and the id stay as they are, for follow-up in the vendor's console.
@@ -128,9 +135,11 @@ function recordClosed(
 }
 
 async function closeRoom(
-  deps: VendorSwitchOffSweepDeps & Required<Pick<VendorSwitchOffSweepDeps, "vendor">>,
+  deps: Pick<VendorSwitchOffSweepDeps, "db" | "roomCipher" | "events" | "warn"> &
+    Required<Pick<VendorSwitchOffSweepDeps, "vendor">>,
   room: Room,
   now: Date,
+  correlationId: string,
 ): Promise<{ endedVisit: boolean; recordingStopped: boolean }> {
   const roomId = await deps.roomCipher.decrypt(
     room.organizationId,
@@ -144,7 +153,7 @@ async function closeRoom(
     } catch {
       // Deleting the room below still puts everyone out.
       recordingStopped = false;
-      deps.warn?.("m31.telehealth-switch-off: recording stop not confirmed", {
+      deps.warn?.("m31.telehealth-close: recording stop not confirmed", {
         organizationId: room.organizationId,
         telehealthVisitId: room.id,
       });
@@ -152,9 +161,61 @@ async function closeRoom(
   }
   await deps.vendor.endRoom(roomId);
   return {
-    endedVisit: await recordClosed(deps, room, recordingStopped, now),
+    endedVisit: await recordClosed(deps, room, recordingStopped, now, correlationId),
     recordingStopped,
   };
+}
+
+/** The audit rows of a visit ended by a consent revocation carry this correlation id. */
+export const M31_CONSENT_REVOKED_CORRELATION_ID = "telehealth-consent-revoked";
+
+export type ConsentRevokedVisitCloseDeps = Pick<
+  VendorSwitchOffSweepDeps,
+  "db" | "vendor" | "roomCipher" | "events" | "now" | "warn"
+> & {
+  /** Is `telehealth_consent` still live for the patient (renewal, or a later re-signature)? */
+  readonly consentActive: (organizationId: string, patientId: string) => Promise<boolean>;
+};
+
+/**
+ * Consent is a condition of the whole visit: once no telehealth consent is live, close the patient's rooms
+ * and record open visits as ended. Throws when anything is left open, so the event delivery is retried.
+ */
+export async function endVisitsForRevokedConsent(
+  deps: ConsentRevokedVisitCloseDeps,
+  organizationId: string,
+  patientId: string,
+): Promise<void> {
+  if (await deps.consentActive(organizationId, patientId)) return;
+  const now = (deps.now ?? (() => new Date()))();
+  const { vendor } = deps;
+  let failed = 0;
+  for (const room of await roomsToClose(deps, organizationId, now, patientId)) {
+    const context = { organizationId, telehealthVisitId: room.id };
+    if (!vendor) {
+      if (!isTelehealthEnded(room.lifecycleState)) failed += 1;
+      continue;
+    }
+    try {
+      const result = await closeRoom(
+        { ...deps, vendor },
+        room,
+        now,
+        M31_CONSENT_REVOKED_CORRELATION_ID,
+      );
+      // As in the sweep: an unconfirmed recording stop needs a person, so it is not passed over.
+      if (!result.recordingStopped) failed += 1;
+    } catch (error) {
+      failed += 1;
+      deps.warn?.("m31.telehealth-consent-revoked: room not closed, will retry", {
+        ...context,
+        error: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+  if (failed > 0) {
+    throw new Error(`m31.telehealth-consent-revoked: ${failed} video visit(s) not fully closed`);
+  }
 }
 
 /** One pass per call. Keeps the rooms this process already closed, so they are not deleted every tick. */
@@ -185,7 +246,12 @@ export function createVendorSwitchOffSweep(
             continue;
           }
           try {
-            const result = await closeRoom({ ...deps, vendor }, room, now);
+            const result = await closeRoom(
+              { ...deps, vendor },
+              room,
+              now,
+              M31_SWITCH_OFF_CORRELATION_ID,
+            );
             if (result.endedVisit) ended += 1;
             // The room is gone, but someone has to check the recording: fail the job once.
             if (!result.recordingStopped) failed += 1;

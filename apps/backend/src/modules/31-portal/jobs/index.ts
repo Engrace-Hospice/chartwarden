@@ -11,6 +11,10 @@ export {
   scheduleM31VendorSwitchOffJob,
 } from "./cron-workers";
 export {
+  type ConsentRevokedVisitCloseDeps,
+  endVisitsForRevokedConsent,
+} from "./telehealth-switch-off-sweep";
+export {
   M31_LATE_JOIN_WINDOW_MS,
   lateJoinEndReason,
   runLateJoinWatchdogOnce,

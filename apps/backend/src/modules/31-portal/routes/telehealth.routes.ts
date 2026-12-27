@@ -24,6 +24,7 @@ import {
   ABAC_IN_ORG,
   ABAC_RECORDING_STATE,
   ABAC_TELEHEALTH_CONSENT,
+  ABAC_TELEHEALTH_CONSENT_STAFF,
   P,
   STEP_UP,
 } from "./guards";
@@ -275,6 +276,7 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         P("telehealth.join_clinician"),
         ABAC_IN_ORG("telehealth.join_clinician"),
         staffJoinScope,
+        ABAC_TELEHEALTH_CONSENT_STAFF("telehealth.join_clinician"),
         IDEMPOTENT,
       ],
       // Keep the shared claim fence, but never persist or replay participant bearer credentials.

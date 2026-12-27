@@ -86,6 +86,19 @@ export const ABAC_TELEHEALTH_CONSENT = (action: string, idParam = "visitId"): Pr
     notFoundOnDeny: false,
   }) as PreHandler;
 
+/**
+ * The clinician join: consent is a condition of the visit for staff too. The patient comes from the visit
+ * facts the staff scope guard loaded (the visit may not have a room yet). No break-glass into live video.
+ */
+export const ABAC_TELEHEALTH_CONSENT_STAFF = (action: string): PreHandler =>
+  requireAbac(action, "telehealth_consent_active", {
+    getTarget: ((r: FastifyRequest & { telehealthPatientId?: string }) => ({
+      patientId: r.telehealthPatientId ?? "",
+    })) as never,
+    notFoundOnDeny: false,
+    breakGlassBypassable: false,
+  }) as PreHandler;
+
 /** §4.7 / D9 `state_two_party_recording_consent_present` — the Record button gate. */
 export const ABAC_RECORDING_STATE = (action: string, idParam = "visitId"): PreHandler =>
   requireAbac(action, "state_two_party_recording_consent_present", {
