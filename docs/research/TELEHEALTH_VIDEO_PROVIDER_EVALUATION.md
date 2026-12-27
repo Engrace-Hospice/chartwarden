@@ -6,7 +6,8 @@ Base: `main` at `5d3155be001a007a9f115282a506ae2234d6a8d1`. All external sources
 Labels used: **Verified** (read in the cited vendor or government source), **Estimate** (our arithmetic on stated assumptions),
 **Assumption**, **Proposal**, **Unverified** (not found or not read; do not rely on it), **Quote** (no public price).
 A statement with a source link is Verified unless it says otherwise. Sources were read through a page-summarising fetch or
-search tool; re-read the original before quoting a term in a contract.
+search tool; re-read the original before quoting a term in a contract. The two HHS pages could not be loaded directly and
+were read as search excerpts.
 
 ## 1. Owner decisions already in force (reported, not reopened)
 
@@ -28,8 +29,8 @@ search tool; re-read the original before quoting a term in a contract.
 
 ## 3. Integration boundary and requirements
 
-A video vendor is reached only through the `TelehealthProvider` port
-([ADR-0041](../adr/ADR-0041-telehealth-vendor-daily-co.md)).
+[ADR-0041](../adr/ADR-0041-telehealth-vendor-daily-co.md) requires a video vendor to be reached only through the
+`TelehealthProvider` port.
 
 **Proposal:** before Daily is treated as usable, room creation, webhook verification (#1460), recording control and
 participant removal must follow the vendor's documented behaviour ([D-HIPAA], [D-WH], [D-RSTART], [D-RSTOP], [D-TOKEN],
@@ -73,17 +74,17 @@ narrow ([HHS-CLOUD]).
 | Residency | Room `geo` region choice ([D-ROOM]) | Region pinning on Scale; routing only, not storage ([LK-PIN]) | Where we deploy |
 | Encryption | TLS; AES-256 media ([D-SEC]) | WebRTC and TLS transport | Same, our certificates |
 | E2EE | Offered; limits **unverified** ([D-SEC]) | Supported; we distribute keys; the server still reads signalling ([LK-E2EE]). Server-side recording or AI would need the key (**Assumption**; test) | Same |
-| Metadata | 22 listed subprocessors, all US, including AI-model and analytics vendors ([D-SUB]); HIPAA mode keeps names and non-UUID ids out of logs | Vendor holds it | Ours; keep names out of identity and metadata |
+| Metadata | 22 subprocessor companies across products, all US; the WebRTC group includes AI-model vendors, website analytics is listed separately ([D-SUB]); HIPAA mode keeps names and non-UUID ids out of logs | Vendor holds it | Ours; keep names out of identity and metadata |
 | Short-lived credentials | Token `exp`; always set `room_name`, else the token opens any room in the domain ([D-TOKEN]) | JWT; server refreshes connected clients ([LK-TOKEN]) | Same |
-| Revocation | Eject with ban; no token revocation documented | Revocation on remove ([LK-TOKEN]) | **None.** A removed participant's token works until it expires ([LK-TOKEN], [LK-CMP]) |
+| Revocation | Eject with ban; no token revocation documented | Revoked on remove for 10 minutes; a longer-lived unexpired token works again after that ([LK-TOKEN]) | **None.** A removed participant's token works until it expires ([LK-TOKEN], [LK-CMP]) |
 | Participant authorization | Ours, plus knocking | Ours, via grants; publish and subscribe are allowed unless set false ([LK-TOKEN]) | Same |
-| Audit | Short vendor log window, days ([D-DASH]); our audit trail must be primary | Vendor analytics | Ours entirely |
+| Audit | Dashboard API logs kept 3 days ([D-DASH]); other vendor log windows **unverified**; our audit trail must be primary | Vendor analytics | Ours entirely |
 | Retention/deletion | Media stored only if recorded; deletion on written request; no periods published ([D-DPA], [D-SEC]) | **Unverified** | Ours |
-| Incident response | Status page; no breach-notice period in the DPA page read, so the BAA must state one ([D-DPA]) | **Unverified** | Ours; under [DR/BCP](../architecture/CHARTWARDEN_DR_BCP_v0.1.md) |
+| Incident response | Status page; DPA breach notice reads "without undue delay", no fixed period (**Unverified**: search excerpt only), so the BAA must state one ([D-DPA]) | **Unverified** | Ours; under [DR/BCP](../architecture/CHARTWARDEN_DR_BCP_v0.1.md) |
 | Advisories | SDK changelog notes security fixes ([D-LOG]) | As self-hosted | No GitHub advisories for the server ([LK-ADV]), yet v1.14.0 is a broad security release and Egress 1.15.0/1.16.0 fix browser bugs, some exploited ([LK-REL], [LK-EGREL]). Watch releases, not only advisories |
 
 **Proposal for self-hosted:** token lifetime of minutes, minted per join after our own authorization (the server's refresh
-extends a connected client, so lifetime alone is not revocation); never reuse a room name; on a removal that must hold, delete
+gives a connected client a token of at least 10 minutes, so lifetime alone is not revocation); never reuse a room name; on a removal that must hold, delete
 the room and create a new one; refuse re-mint for removed identities; test that a removed client cannot return.
 
 ## 6. Operational comparison (self-hosted LiveKit carries this; Daily and Cloud mostly do not)
@@ -112,8 +113,9 @@ the room and create a new one; refuse re-mint for removed identities; test that 
 "Sessions" is peak concurrency; each peak session-slot is busy 100 hours a month. 1:1 is 2 participants at 0.75 Mbps received
 each. Multiparty is 4 participants at 1.25 Mbps each. Planning capacity is 500 Mbps out per 16 vCPU node (below the vendor
 benchmark of about 744 Mbps at 85% CPU for a 150-person room, [LK-BENCH]), at least 2 nodes, one spare. Redis and load
-balancer $200/month. Staff: 0.25 engineer to 25 sessions, 0.5 at 100, 1.0 at 500, at $15,000 per engineer-month. No
-recording, AI, volume discount or separate relay charge.
+balancer $200/month. Staff: 0.25 engineer to 25 sessions, 0.5 at 100, 1.0 at 500, at $15,000 per engineer-month (a round,
+generic planning assumption; not a quote, a salary figure or any organisation's own number). No recording, AI, volume
+discount or separate relay charge.
 
 ### 7.3 Monthly load and cost (estimates, USD)
 
@@ -150,6 +152,21 @@ weight × score, divided by 5.
 
 Sensitivity: self-hosted leads Daily (72 to 66) if security is weighted 35 and portability 15, with operations and cost at 5
 each and the rest unchanged. Scoring self-hosted 4 on weak networks after a good test gives 69, still under Daily.
+
+### 8.1 Reweighting (owner decision)
+
+Which of these weightings applies is the owner's choice; none changes the direction in force or the status of section 9.
+Column order: security, weak networks, operations, features, cost, portability, Scribe, BAA availability.
+
+| Owner emphasises | Weights | Daily | Self-hosted | LiveKit Cloud (excluded) | Candidate ranking |
+|---|---|---|---|---|---|
+| Cost | 20 / 15 / 10 / 10 / **30** / 10 / 5 / 0 | 67 | 61 | 84 | Daily, then self-hosted |
+| Operations burden | 20 / 15 / **30** / 10 / 10 / 10 / 5 / 0 | 75 | 61 | 84 | Daily, then self-hosted |
+| BAA availability | 20 / 15 / 10 / 10 / 10 / 10 / 5 / **20** | 67 | 73 | 76 | Self-hosted, then Daily |
+
+The BAA row adds a line not in section 8, scored Daily 3, LiveKit Cloud 3, self-hosted 5 (judgement: no media-vendor BAA to
+obtain, though hosting and relay providers still need one). The cost row uses section 8's cost scores; if only the 500-session
+case mattered and cost were scored self-hosted 4, Daily 2, that row would read Daily 61, self-hosted 73.
 
 ## 9. Recommendation (proposal)
 
