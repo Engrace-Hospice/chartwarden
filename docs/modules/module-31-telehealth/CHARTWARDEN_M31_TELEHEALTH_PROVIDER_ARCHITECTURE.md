@@ -99,7 +99,7 @@ interface ConnectDescriptor {
   room id, API key, webhook secret or vendor error text. The URL and token are necessarily provider-specific;
   they are read by one client module per `transport` and nothing else, and are never persisted or logged.
 
-An `embedded_frame` client checks the frame host before loading it.
+An `embedded_frame` client must check the frame host before loading it.
 
 **Assumed:** self-hosted LiveKit has no hosted room page, so it needs a client SDK and our own room UI.
 **Unresolved:** U-2 the client SDK, room UI ownership, and the content-security and permissions policy changes
@@ -211,8 +211,10 @@ lifetime remains. Ending the room, with automatic creation off, is the hard stop
 
 **Proposed:** a periodic job over `creating`, `open` and `ending` attempts (and recently `ended` or `failed`
 ones), using `inspectRoom` on the attempt's own provider where a handle is stored. An **orphan sweep** also calls
-`listRooms` and closes every room that matches no stored handle and is older than the creation timeout. It
-requires a provider account used by one deployment only, and a `createRoom` deadline shorter than that timeout.
+`listRooms` and closes every room that matches no stored handle and is older than the creation timeout. It lists
+rooms first, then reads every stored handle (every tenant, every state, and every other record that holds a room),
+and closes nothing if any read or unseal fails or is incomplete. It requires a provider account used by one
+deployment only, and a `createRoom` deadline shorter than that timeout.
 
 | ChartWarden | Provider | Action |
 |---|---|---|
@@ -269,7 +271,7 @@ Reconciliation only removes, narrows or closes. It never creates, admits, widens
   visibly "recording" and is retried.
 - No authorization, no provider-side recording feature enabled on the room. No transcription by any provider.
 
-The jurisdiction rule is evaluated from the patient's residence and each participant's consent.
+The jurisdiction rule must be evaluated from the patient's residence and each participant's consent.
 
 **Verified:** self-hosted LiveKit recording is a
 [separate Egress service](https://docs.livekit.io/home/self-hosting/egress/) with its own capacity and object
@@ -332,8 +334,8 @@ Not found and not yours both stay 404. A provider failure never blocks charting.
 
 **Proposed**
 
-- Face-to-face completion is an M6 attestation with its own facts (performer, two-way audio-video, patient
-  presence, exclusions). G0679 derivation reads M6 face-to-face records, never video records.
+- Face-to-face completion must stay an M6 attestation with its own facts (performer, two-way audio-video, patient
+  presence, exclusions). G0679 derivation must never read video records.
 - A connected room, a duration or a `media connected` flag never shows that a qualifying encounter happened and
   never pre-fills that attestation.
 - A face-to-face done on any outside platform stays fully recordable with no `TelehealthSession`.
