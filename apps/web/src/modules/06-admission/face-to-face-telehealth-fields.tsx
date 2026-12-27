@@ -142,6 +142,7 @@ export function TelehealthEvidenceFields({
         <legend>Telehealth eligibility — 42 CFR 418.22(a)(4)(ii)(A)–(C)</legend>
         <SelectField
           label="Is the patient in a hospice enrollment-moratorium area?"
+          hint="Answer No for the CMS nationwide moratorium alone; Yes if CMS has named a moratorium for the patient’s specific area; if unsure, ask Compliance."
           options={YES_NO}
           {...field("moratorium")}
         />

@@ -371,7 +371,12 @@ describe("Patient Election & Certification workspace", () => {
     });
     fireEvent.change(within(rail).getByLabelText(/Modality/), { target: { value: "telehealth" } });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(within(rail).getByLabelText(/moratorium/), { target: { value: "no" } });
+    const moratorium = within(rail).getByLabelText(/moratorium/);
+    const guidance = document.getElementById(moratorium.getAttribute("aria-describedby") ?? "");
+    expect(guidance?.textContent).toBe(
+      "Answer No for the CMS nationwide moratorium alone; Yes if CMS has named a moratorium for the patient’s specific area; if unsure, ask Compliance.",
+    );
+    fireEvent.change(moratorium, { target: { value: "no" } });
     fireEvent.change(within(rail).getByLabelText(/enhanced oversight/), {
       target: { value: "no" },
     });
