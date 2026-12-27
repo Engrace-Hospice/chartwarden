@@ -206,10 +206,11 @@ export function ArDashboard(): JSX.Element {
     const missing = [...new Set(claims.map((c) => c.patientId))].filter((id) => !patients.has(id));
     if (missing.length === 0) return;
     let active = true;
+    const controller = new AbortController();
     void Promise.all(
       missing.slice(0, 60).map((id) =>
         client
-          .GET("/api/v1/patients/{id}", { params: { path: { id } } })
+          .GET("/api/v1/patients/{id}", { params: { path: { id } }, signal: controller.signal })
           .then((r) => [id, (r.data ?? {}) as PatientName] as const)
           .catch(() => [id, {} as PatientName] as const),
       ),
@@ -218,6 +219,7 @@ export function ArDashboard(): JSX.Element {
     });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [client, claims, patients]);
 
