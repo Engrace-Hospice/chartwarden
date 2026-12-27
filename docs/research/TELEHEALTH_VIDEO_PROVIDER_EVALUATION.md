@@ -1,6 +1,6 @@
 # Telehealth video provider evaluation (Daily.co, LiveKit Cloud, self-hosted LiveKit)
 
-Status: research and proposal. It changes no decision, enables nothing and asserts no agreement.
+Status: research with a proposed recommendation; direction unchanged. It changes no decision, enables nothing and asserts no agreement.
 Base: `main` at `5d3155be001a007a9f115282a506ae2234d6a8d1`. All external sources were accessed **2026-12-26**.
 
 Labels used: **Verified** (read in the cited vendor or government source), **Estimate** (our arithmetic on stated assumptions),
@@ -15,17 +15,18 @@ were read as search excerpts.
 - LiveKit Cloud is excluded from production and from any patient information. It is scored below for reference only.
 - The Daily.co BAA is pending. No adapter may open media without the authorization gate ([runbook](../runbooks/m31-video-vendor-switch.md)).
 
-## 2. Selection weights (proposal, for the owner to confirm)
+## 2. Selection weights (confirmed by the owner 2026-12-26)
 
 | # | Criterion | Weight | Reason |
 |---|---|---|---|
-| 1 | Security, privacy and contractual HIPAA fit | 25 | Without it a provider cannot carry PHI at all. |
+| 1 | Security, privacy and HIPAA fit | 25 | Without it a provider cannot carry PHI at all. |
 | 2 | Reliability on weak networks | 20 | A visit that drops in a rural service area is a failed visit. |
-| 3 | Operational burden and resilience | 15 | Self-hosting moves every outage and patch onto the team. |
-| 4 | Feature and integration fit | 15 | Sets how much product code we write and maintain. |
-| 5 | Total cost of ownership, 5 to 500 sessions | 10 | It matters, but cannot buy back a failure in 1 or 2. |
-| 6 | Portability, lock-in and licensing | 10 | Keeps the choice reversible. |
-| 7 | AI Scribe and recording path | 5 | Future scope; a tie-breaker. |
+| 3 | BAA and agreement availability | 15 | No agreement in force, no PHI. |
+| 4 | Operational burden and resilience | 15 | Self-hosting moves every outage and patch onto the team. |
+| 5 | Feature and integration fit | 10 | Sets how much product code we write and maintain. |
+| 6 | Total cost of ownership, 5 to 500 sessions | 5 | It matters, but cannot buy back a failure in 1 to 3. |
+| 7 | Portability, lock-in and licensing | 5 | Keeps the choice reversible. |
+| 8 | AI Scribe and recording path | 5 | Future scope; a tie-breaker. |
 
 ## 3. Integration boundary and requirements
 
@@ -134,62 +135,67 @@ Reading: with staff counted, self-hosting costs more than Daily's list price for
 for 4-party it is about even at 100 and cheaper at 500. Staff time is the least certain input. Recording adds vendor minutes
 (Daily) or about one 4 CPU worker per concurrent room recording (self-hosted).
 
-## 8. Weighted matrix (proposal)
+## 8. Weighted matrix (owner-confirmed weights, proposed scores)
 
 Scores 1 (poor) to 5 (strong), our judgement from the evidence above; none rests on a measured call. Total is the sum of
 weight × score, divided by 5.
 
 | Criterion (weight) | Daily | LiveKit Cloud | Self-hosted | Why |
 |---|---|---|---|---|
-| Security/HIPAA (25) | 3 | 3 | 4 | Self-hosted adds no media vendor but lacks revocation. Vendors need a BAA and hold metadata. |
+| Security/HIPAA (25) | 3 | 3 | 4 | Self-hosted adds no media vendor but lacks revocation. Vendors hold metadata. |
 | Weak networks (20) | 4 | 4 | 3 | Managed edge and relays against one region we tune ourselves. Unmeasured. |
+| BAA availability (15) | 3 | 3 | 5 | Self-hosted needs no media-vendor BAA (hosting and relay providers still need one). Vendors offer one with a paid add-on or plan; Daily's is pending. |
 | Operations (15) | 5 | 5 | 2 | Section 6. |
-| Features (15) | 4 | 4 | 3 | Daily has a lobby and hosted UI; self-hosted needs both built and has no revocation. |
-| Cost (10) | 3 | 5 | 2 | Section 7.3. |
-| Portability (10) | 2 | 4 | 5 | Proprietary; open protocol and server; fully ours. |
+| Features (10) | 4 | 4 | 3 | Daily has a lobby and hosted UI; self-hosted needs both built and has no revocation. |
+| Cost (5) | 3 | 5 | 2 | Section 7.3. |
+| Portability (5) | 2 | 4 | 5 | Proprietary; open protocol and server; fully ours. |
 | Scribe/recording (5) | 3 | 4 | 4 | Raw audio everywhere; self-hosted keeps it in our boundary but we run Egress. |
-| **Total** | **71** | **80** (excluded) | **65** | |
+| **Total** | **71** | **76** (excluded) | **70** | |
 
-Sensitivity: self-hosted leads Daily (72 to 66) if security is weighted 35 and portability 15, with operations and cost at 5
-each and the rest unchanged. Scoring self-hosted 4 on weak networks after a good test gives 69, still under Daily.
+The security scores also weigh each vendor's contract terms, so BAA availability counts partly twice.
 
-### 8.1 Reweighting (owner decision)
+**Daily and self-hosted LiveKit are a near tie.** One point is within the error of these judgements. For example, scoring
+self-hosted 4 on weak networks after a good test gives 74 to 71, and scoring cost on the 500-session case alone (self-hosted
+4, Daily 2) gives 72 to 70.
 
-Which of these weightings applies is the owner's choice; none changes the direction in force or the status of section 9.
-Column order: security, weak networks, operations, features, cost, portability, Scribe, BAA availability.
+### 8.1 Sensitivity to the weights
 
-| Owner emphasises | Weights | Daily | Self-hosted | LiveKit Cloud (excluded) | Candidate ranking |
+Column order: security, weak networks, operations, features, cost, portability, Scribe, BAA availability. The confirmed
+weights apply; the other rows show how the result would move.
+
+| Weighting | Weights | Daily | Self-hosted | LiveKit Cloud (excluded) | Candidate ranking |
 |---|---|---|---|---|---|
+| Confirmed (section 2) | 25 / 20 / 15 / 10 / 5 / 5 / 5 / 15 | 71 | 70 | 76 | Near tie (Daily by one) |
+| Original proposal | 25 / 20 / 15 / 15 / 10 / 10 / 5 / 0 | 71 | 65 | 80 | Daily, then self-hosted |
 | Cost | 20 / 15 / 10 / 10 / **30** / 10 / 5 / 0 | 67 | 61 | 84 | Daily, then self-hosted |
 | Operations burden | 20 / 15 / **30** / 10 / 10 / 10 / 5 / 0 | 75 | 61 | 84 | Daily, then self-hosted |
 | BAA availability | 20 / 15 / 10 / 10 / 10 / 10 / 5 / **20** | 67 | 73 | 76 | Self-hosted, then Daily |
 
-The BAA row adds a line not in section 8, scored Daily 3, LiveKit Cloud 3, self-hosted 5 (judgement: no media-vendor BAA to
-obtain, though hosting and relay providers still need one). The cost row uses section 8's cost scores; if only the 500-session
-case mattered and cost were scored self-hosted 4, Daily 2, that row would read Daily 61, self-hosted 73.
+All rows use section 8's scores. In the cost row, scoring cost self-hosted 4, Daily 2 instead (the 500-session case alone)
+would read Daily 61, self-hosted 73.
 
-## 9. Recommendation (proposal)
+## 9. Proposed recommendation (direction unchanged)
 
-1. LiveKit Cloud scores highest and stays excluded; it is not a candidate.
-2. Between the two candidates the evidence does **not** show self-hosted LiveKit to be better: Daily leads on these weights, mainly on operations.
-3. Keeping self-hosted as the working direction is reasonable if the owner values control and portability above operating burden. That choice should be explicit.
+1. LiveKit Cloud scores highest (76) and stays excluded; it is not a candidate.
+2. Daily (71) and self-hosted LiveKit (70) are a near tie. The evidence does not show either to be clearly better: Daily leads mainly on operations, self-hosted on BAA availability and portability.
+3. Keep self-hosted LiveKit as the working direction. The score does not argue for changing it, but it carries the operating burden in section 6, which needs a named owner.
 4. Before building on it for real patients, pass with synthetic data: weak-network comparison against Daily; TURN over TLS 443; removal and re-join test; node-loss drill; Egress sandboxed; a named operator and patch deadline.
 5. Keep the provider port. Daily is a fallback only once the section 3 requirements are proven and a BAA is in force.
 
 ## 10. Unresolved decisions (owner)
 
-1. Confirm or change the weights in section 2.
-2. Who operates the media service, with what on-call cover and patch deadline?
-3. Is self-hosting still the direction given the score and the staff cost?
-4. Should Daily be kept as a fallback and, if so, qualified against section 3 now or later?
-5. Is recording in scope for the first release? Is E2EE required, given it may conflict with server-side recording and AI?
-6. Expected peak concurrency and share of multiparty visits (section 7 assumptions).
+1. Who operates the media service, with what on-call cover and patch deadline?
+2. Is self-hosting still the direction, given the near tie and the staff cost?
+3. Should Daily be kept as a fallback and, if so, qualified against section 3 now or later?
+4. Is recording in scope for the first release? Is E2EE required, given it may conflict with server-side recording and AI?
+5. Expected peak concurrency and share of multiparty visits (section 7 assumptions).
 
 ## 11. Not verified
 
 Call quality on weak networks; Daily E2EE limits, breach-notice period, service-level target and whether deleting a room ejects
 participants; LiveKit Cloud BAA text and retention; node-failure behaviour; accessibility conformance of any UI; current terms
-behind any **Quote**.
+behind any **Quote**. No score in section 8 rests on a measured call, so a one-point difference is not evidence of a better
+option.
 
 ## Sources (accessed 2026-12-26)
 
