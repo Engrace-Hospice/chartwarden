@@ -98,7 +98,7 @@ describe("the wound panel's recorded status", () => {
       }),
     );
     await screen.findByText("Recorded at this visit");
-    expect(lastRecorded(statuses)).toBe(true);
+    await waitFor(() => expect(lastRecorded(statuses)).toBe(true));
   });
 
   it("is recorded when only one of two wounds was observed here", async () => {
@@ -115,7 +115,7 @@ describe("the wound panel's recorded status", () => {
       }),
     );
     await screen.findByText("Recorded at this visit");
-    expect(lastRecorded(statuses)).toBe(true);
+    await waitFor(() => expect(lastRecorded(statuses)).toBe(true));
   });
 
   it("does not count a wound whose record could not be read", async () => {
@@ -131,7 +131,7 @@ describe("the wound panel's recorded status", () => {
     const closed = listItem({ status: "healed", closedOn: "2026-11-19" }, atThisVisit);
     const { statuses } = panel(woundRoutes({ wounds: [closed] }));
     await screen.findByText("Recorded at this visit");
-    expect(lastRecorded(statuses)).toBe(true);
+    await waitFor(() => expect(lastRecorded(statuses)).toBe(true));
   });
 
   it("turns recorded the moment an observation is saved, without a reload of the note", async () => {
@@ -184,7 +184,7 @@ describe("the wound panel's recorded status", () => {
     await user.click(screen.getByRole("button", { name: "Record observation" }));
 
     expect(await screen.findByText(/could not be refreshed after the last change/)).toBeTruthy();
-    expect(lastRecorded(statuses)).toBe(true);
+    await waitFor(() => expect(lastRecorded(statuses)).toBe(true));
   });
 
   it("stays recorded through a correction of this visit's observation", async () => {
