@@ -6,34 +6,13 @@
 - **Scope:** contracts only. No code, route or migration changes come with this document.
 - **Not here:** choosing between providers (a separate comparison), BAA execution, hosting and network sizing.
 
-Each section separates **Verified** (read in this repository, or in vendor documentation on the date above, never
-tested against a vendor), **Assumed**, **Proposed** and **Unresolved** (numbered `U-n`, collected in §19).
-Architecture and accepted ADRs win on conflict.
+Each section separates **Verified** (vendor documentation on the date above, never tested against a vendor),
+**Assumed**, **Proposed** and **Unresolved** (numbered `U-n`, collected in §19). Architecture and accepted ADRs
+win on conflict.
 
-## 1. Where the code is today
+## 1. Starting point
 
-**Verified**
-
-- `packages/telehealth-client` has a `TelehealthProvider` interface (mint room, mint token, end room, start and
-  stop recording, verify webhook), a Daily.co adapter, scaffolds for two other vendors and a circuit breaker
-  held in process memory. The route layer uses a narrower `TelehealthAdapterPort`.
-- One adapter instance is bound per process. The join response returns that adapter's vendor name, not the
-  value stored on the visit, and the participant token is addressed by a room name derived from the visit id.
-- `telehealth_visit` is unique on `m17_visit_id`: one room per visit, no notion of a second attempt.
-- The room is created on the first clinician join of a `telephonic` M17 visit. A patient can join only after that.
-- There is no lobby or admission step, no participant removal, no permission change, no media-status report, no
-  room-state reconciliation and no participant table (the M31 spec proposes one).
-- Join writes the lifecycle (`patient_joined`, `clinician_joined`, `in_progress`) when a token is issued, so
-  `in_progress` means two parties were given credentials, not that media flowed.
-- Opening media needs the gate in `telehealth/vendor-authorization.ts` (agreement rows, deployment switch,
-  authorized endpoint, managed LiveKit domains refused) and the platform switch; see
-  [the runbook](../../runbooks/m31-video-vendor-switch.md). A sweep ends open visits when the switch goes off.
-- ChartWarden stores no recording bytes and has no recording table.
-- The M6 telehealth face-to-face record is its own attestation by the performer and does not read
-  `telehealth_visit`.
-
-**Consequence:** the existing port can swap one vendor for another per deployment. It cannot run two safely, or
-move from one to the other while visits are open.
+The design extends the Module 31 telehealth port.
 
 ## 2. Principles
 
@@ -51,14 +30,14 @@ move from one to the other while visits are open.
 
 **Proposed** (provider-neutral; names are the contract, table layout is decided at build time)
 
-| Model | Meaning | Relation to today |
-|---|---|---|
-| `TelehealthSession` | The intent to meet by video for one care event: subject, assigned clinician, `serviceContext`, outcome | `telehealth_visit` |
-| `SessionAttempt` | One room at one provider: `provider`, room name, sealed room handle, state, times, `endCause`. At most one `creating` or `open` attempt per session | new |
-| `Participant` | A person (or processor, §18) in one attempt: `role`, admission state, opaque `mediaIdentity` | spec's `telehealth_session_participant`, not built |
-| `ProviderEvent` | Inbox row for one verified webhook: `(provider, eventId)`, kind, minimal payload | spec's `telehealth_webhook_event`, not built |
-| `RecordingAuthorization` | Why this attempt may be recorded, by whom, on which consents | new |
-| `ProviderCapabilities` | What an adapter declares it can do (§15) | new |
+| Model | Meaning |
+|---|---|
+| `TelehealthSession` | The intent to meet by video for one care event: subject, assigned clinician, `serviceContext`, outcome |
+| `SessionAttempt` | One room at one provider: `provider`, room name, sealed room handle, state, times, `endCause`. At most one `creating` or `open` attempt per session |
+| `Participant` | A person (or processor, §18) in one attempt: `role`, admission state, opaque `mediaIdentity` |
+| `ProviderEvent` | Inbox row for one verified webhook: `(provider, eventId)`, kind, minimal payload |
+| `RecordingAuthorization` | Why this attempt may be recorded, by whom, on which consents |
+| `ProviderCapabilities` | What an adapter declares it can do (§15) |
 
 `role` is `clinician`, `patient`, `representative`, `interpreter` or `processor`. Clinical roles and permissions
 stay M3's; the role here only selects media permissions.
@@ -69,13 +48,12 @@ tokens and the provider has not yet confirmed closure; it does not block a new a
 
 **Session state** is separate from attempt state. An attempt ending does not end the session; only an explicit
 session end, care-event cancellation or the visit window closing does, and each moves any `creating` or `open`
-attempt to `ending`. Today's forward-only visit states cannot
-express a second attempt, so they are replaced or become a derived summary.
+attempt to `ending`. Session state must allow a further attempt; any visit-level state is a derived summary.
 
 **Vendor models** (room payloads, grants, event shapes, error codes) exist only inside an adapter and are mapped
 at its edge. No domain type, database enum outside `provider`, event payload or API response carries one.
 
-**Unresolved:** U-1 attempt as a new table or columns on `telehealth_visit` (recommended: new table).
+**Unresolved:** U-1 attempt as a new table or columns on the visit record (recommended: new table).
 
 ## 4. The provider port and the frontend boundary
 
@@ -120,7 +98,8 @@ interface ConnectDescriptor {
   room id, API key, webhook secret or vendor error text. The URL and token are necessarily provider-specific;
   they are read by one client module per `transport` and nothing else, and are never persisted or logged.
 
-**Verified:** Daily.co rooms are embedded today as a frame, and the portal checks the frame host.
+An `embedded_frame` client checks the frame host before loading it.
+
 **Assumed:** self-hosted LiveKit has no hosted room page, so it needs a client SDK and our own room UI.
 **Unresolved:** U-2 the client SDK, room UI ownership, and the content-security and permissions policy changes
 it needs.
@@ -129,7 +108,7 @@ it needs.
 
 **Proposed**
 
-- `createSession(careEventRef, serviceContext)`: authorized staff or the existing lazy first-clinician path.
+- `createSession(careEventRef, serviceContext)`: authorized staff, or the first authorized clinician join.
   Idempotent per care event. No provider call.
 - `openAttempt(sessionId, idempotencyKey)`: checks, in order, actor authorization, care event still live, consent,
   vendor gate, platform switch, provider health. Writes `creating` with the chosen provider and `roomName`
@@ -156,16 +135,13 @@ it needs.
   ending, so a token is never released after either has committed.
 - Least privilege: publish audio and video, subscribe; no recording, room administration or hidden presence.
   Every permission is stated explicitly, including the denied ones.
-- Short lifetime, `min(configured, capability maximum)`. A token response is never stored or replayed (today's
-  idempotency setting on join keeps this).
+- Short lifetime, `min(configured, capability maximum)`. A token response is never stored or replayed.
 
 **Verified** ([LiveKit tokens and grants](https://docs.livekit.io/frontends/reference/tokens-grants/)): omitted
 publish and subscribe grants default to allowed; expiry limits only the first connection; the server sends
-connected clients refreshed tokens. Today's Daily.co adapter clamps lifetimes to 30 minutes–2 hours and marks
-the clinician as room owner.
+connected clients refreshed tokens.
 
-**Unresolved:** U-3 the token lifetime for self-hosted LiveKit (recommended: 10 minutes or less), which is below
-today's 30-minute floor.
+**Unresolved:** U-3 the token lifetime for self-hosted LiveKit (recommended: 10 minutes or less).
 
 ## 7. Admission
 
@@ -261,7 +237,7 @@ Reconciliation only removes, narrows or closes. It never creates, admits, widens
 - A dropped participant reconnects to the **same attempt and provider**, using the provider's own reconnect while
   the credential holds, otherwise a new token after the §6 checks. Admission persists; removal persists.
 - If nobody returns within a grace period, the attempt ends with cause `network`.
-- Audio-only is offered after repeated failures (existing D14 planner) and stays in the same attempt. Audio-only
+- Audio-only is offered after repeated failures and stays in the same attempt. Audio-only
   does not satisfy a two-way audio-video requirement; the clinician is told so.
 
 **Unresolved:** U-7 grace period length (recommended: 2 minutes).
@@ -280,8 +256,9 @@ Reconciliation only removes, narrows or closes. It never creates, admits, widens
   visibly "recording" and is retried.
 - No authorization, no provider-side recording feature enabled on the room. No transcription by any provider.
 
-**Verified:** the current route gate reads the patient's residence state and telehealth consent; a pure
-per-participant evaluator exists beside it. Self-hosted LiveKit recording is a
+The jurisdiction rule is evaluated from the patient's residence and each participant's consent.
+
+**Verified:** self-hosted LiveKit recording is a
 [separate Egress service](https://docs.livekit.io/home/self-hosting/egress/) with its own capacity and object
 storage.
 **Unresolved:** U-8 whether recording ships at all for the first release (recommended: declare the capability off
@@ -301,7 +278,6 @@ for self-hosted LiveKit until storage, encryption, retention and destruction are
 - No automatic cross-provider failover. A provider not authorized by the gate is never a fallback.
 - Other fallbacks are clinical choices recorded by their owners: telephone, in person (M17), reschedule.
 
-**Verified:** the breaker is in process memory, so two backend processes can disagree.
 **Unresolved:** U-9 who may choose the other provider, and whether tenants may disable fallback.
 
 ## 15. Capability declarations
@@ -339,15 +315,12 @@ emulated silently. For self-hosted LiveKit, `tokenRevocation` is `false`.
 | `TELEHEALTH_CAPABILITY_UNSUPPORTED` | 422 | no | hide the action |
 
 Not found and not yours both stay 404. A provider failure never blocks charting.
-**Verified:** `TELEHEALTH_VENDOR_UNAVAILABLE` exists today; renaming it is a client-visible change to plan.
-
 ## 17. Clinical separation and non-hospice use
-
-**Verified:** face-to-face completion is an M6 attestation with its own facts (performer, two-way audio-video,
-patient presence, exclusions); G0679 derivation reads M6 face-to-face records, not video records.
 
 **Proposed**
 
+- Face-to-face completion is an M6 attestation with its own facts (performer, two-way audio-video, patient
+  presence, exclusions). G0679 derivation reads M6 face-to-face records, never video records.
 - A connected room, a duration or a `media connected` flag never shows that a qualifying encounter happened and
   never pre-fills that attestation.
 - A face-to-face done on any outside platform stays fully recordable with no `TelehealthSession`.
@@ -355,7 +328,6 @@ patient presence, exclusions); G0679 derivation reads M6 face-to-face records, n
 - `serviceContext` is `hospice` or `palliative`. It selects eligibility and consent policy; a palliative session
   needs no election, certification period, face-to-face or G0679 logic, and can never satisfy one.
 
-**Verified:** M31 and M17 have no palliative service context today.
 **Unresolved:** U-10 which care-event record a palliative session points to.
 
 ## 18. Reserved: authorized audio processor (future AI Scribe)
@@ -386,14 +358,15 @@ Nothing is built or enabled. **Proposed** boundary only:
 | U-7 | Reconnect grace period | 2 minutes |
 | U-8 | Recording in first release | off for self-hosted LiveKit |
 | U-9 | Who chooses fallback provider | assigned clinician; tenant may disable |
-| U-10 | Palliative care-event record | M17 visit, if M17 adds the context |
+| U-10 | Palliative care-event record | an M17 visit carrying that context |
 | U-11 | Processor output versus recording consent | legal review |
+
 ## 20. Build order (each step ships alone)
 
 1. Adapter registry keyed by stored provider; webhook verification per §9.
 2. Attempt model, `ending` state, one close path used by every ender; reconciliation.
 3. Participants, admission, removal; consent revocation ends attempts.
-4. Self-hosted LiveKit adapter and client module, synthetic data only, behind the existing gate.
+4. Self-hosted LiveKit adapter and client module, synthetic data only, behind the vendor authorization gate.
 5. Explicit fallback. Recording and processor only after their own decisions.
 
 Each adapter passes one shared conformance suite (idempotent close, denied permissions, forged and replayed

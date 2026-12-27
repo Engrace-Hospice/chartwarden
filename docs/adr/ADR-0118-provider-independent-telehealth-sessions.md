@@ -9,8 +9,7 @@
 ## Context
 
 ADR-0041 puts video behind a `TelehealthProvider` port and names self-hosted LiveKit as the target, with Daily.co
-behind the same port. As built, one adapter is bound per process, a visit has one room, webhooks change no state
-and there is no admission or removal. Two providers cannot safely coexist that way.
+behind the same port. Two providers must be able to run side by side.
 
 ## Decision (proposed)
 
@@ -33,14 +32,14 @@ Contracts, facts, assumptions and open decisions are in
 ## Consequences
 
 - New M31 storage for attempts, participants and provider events, in `expand` migrations.
-- The `TelehealthProvider` interface is replaced by a wider one and the Daily.co adapter is reworked behind it.
-  Webhook verification follows the vendor's documented scheme and fails closed.
+- Every adapter implements the provider contract in the architecture document.
+- Webhook verification must follow the vendor's documented scheme and fail closed.
 - Self-hosted LiveKit does not revoke tokens on removal: short lifetimes, no automatic room creation and repeat
   removal are required, and a residual window remains.
-- Some error codes and the join response change, so staff and portal clients change with them.
+- Staff and portal clients must follow the error and join contracts.
 
 ## Alternatives considered
 
-- **Keep one provider per deployment:** simpler, but a switch strands open visits.
+- **Keep one provider per deployment:** simpler, but does not meet the side-by-side requirement.
 - **Automatic cross-provider failover:** moves people mid-encounter and can re-open media without fresh consent.
 - **A new telehealth module:** no table, boundary or seam needs it.
