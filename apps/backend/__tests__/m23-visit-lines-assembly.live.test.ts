@@ -275,6 +275,88 @@ describe.skipIf(!DB_URL)(
         )
       ).rows;
 
+    it("traces a telehealth face-to-face to its stored G0679 line, leaving charge and expected payment as they were", async () => {
+      const faceToFaceId = randomUUID();
+      const periodId = randomUUID();
+      const assemble2027 = async (telehealth: boolean) => {
+        const svc = buildClaimAssemblyService(
+          handle.db as never,
+          seams({
+            levelOfCare: {
+              periodsInRange: async () => [
+                {
+                  levelOfCarePeriodId: periodId,
+                  levelOfCare: "routine_home_care",
+                  from: "2027-01-01",
+                  to: "2027-01-07",
+                  chcDocumentedHours: null,
+                  gipAdmissionCriteriaDocumented: null,
+                },
+              ],
+            },
+            faceToFace: {
+              forPatient: async () => [
+                {
+                  electionPeriodSequence: 3,
+                  attested: true,
+                  encounterDate: "2027-01-03",
+                  modality: telehealth ? "telehealth" : "in_person",
+                  telehealthSources: telehealth
+                    ? [
+                        {
+                          faceToFaceId,
+                          encounterDate: "2027-01-03",
+                          status: "attested",
+                          supersededByInPerson: false,
+                        },
+                      ]
+                    : [],
+                },
+              ],
+            },
+            now: () => new Date("2027-01-10T00:00:00.000Z"),
+          }),
+        );
+        const res = await svc.assemble(actor, {
+          ...request(),
+          serviceFrom: "2027-01-01",
+          serviceTo: "2027-01-07",
+        });
+        const claim = (
+          await admin.query(
+            `SELECT tob::text AS tob, total_charge_cents::int AS charge,
+                    total_expected_payment_cents::int AS expected FROM claim WHERE id = $1`,
+            [res.claimId],
+          )
+        ).rows[0];
+        const lines = (
+          await admin.query(
+            `SELECT revenue_code::text AS revenue_code, hcpcs_code, service_date_from::text AS date,
+                    line_charge_cents::int AS charge, source_face_to_face_id AS source
+               FROM claim_line WHERE claim_id = $1 ORDER BY line_number`,
+            [res.claimId],
+          )
+        ).rows;
+        return { claim, lines };
+      };
+
+      const inPerson = await assemble2027(false);
+      const telehealth = await assemble2027(true);
+
+      expect(telehealth.claim).toEqual(inPerson.claim);
+      expect(telehealth.claim.tob).toBe("812");
+      expect(telehealth.lines).toEqual([
+        ...inPerson.lines,
+        {
+          revenue_code: "0657",
+          hcpcs_code: "G0679",
+          date: "2027-01-03",
+          charge: 0,
+          source: faceToFaceId,
+        },
+      ]);
+    });
+
     it("persists an RN visit as a dated 0551/G0299 line in 15-minute units after the per-diem line", async () => {
       const encounterId = randomUUID();
       const svc = buildClaimAssemblyService(

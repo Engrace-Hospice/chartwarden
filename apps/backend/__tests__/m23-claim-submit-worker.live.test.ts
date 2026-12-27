@@ -46,6 +46,7 @@ import {
   runClaimSubmit,
   runClaimSubmitRetry,
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
+import { buildClaimF2fHold } from "../src/modules/23-billing-medicare/services/claim-assembly-seam-adapters";
 import { appRoleConnectionString, dropLiveRoles, resetPublicSchema } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -344,6 +345,101 @@ describe.skipIf(!DB_URL)(
       const sub = await submissionRow(submissionId);
       expect(sub.outcome).toBe("failed_worker");
       expect(sub.outcome_reason).toBe("CLAIM_NO_LONGER_ELIGIBLE");
+    });
+
+    it("a telehealth face-to-face claim is not uploaded at send; the same claim without one is", async () => {
+      const send = async (
+        patient: string,
+        telehealthSources: readonly {
+          faceToFaceId: string;
+          encounterDate: string;
+          status: "attested";
+          supersededByInPerson: boolean;
+        }[],
+      ) => {
+        const { claimId, submissionId, ccn, externalPcn } = await seedReadyClaim({
+          patient,
+          attemptIndex: 0,
+          withBlockingFailure: false,
+        });
+        await admin.query(
+          "UPDATE claim SET service_from = '2027-01-01', service_to = '2027-01-31' WHERE id = $1",
+          [claimId],
+        );
+        let uploads = 0;
+        const deps: M23WorkerDeps = {
+          connection: {} as never,
+          db: handle.db as unknown as repositories.BillingDb,
+          outbox: { publish: async () => {} },
+          f2fHold: buildClaimF2fHold({
+            forRange: async () =>
+              ({
+                faceToFace: [
+                  {
+                    electionPeriodSequence: 3,
+                    attested: telehealthSources.length > 0,
+                    encounterDate: telehealthSources[0]?.encounterDate ?? null,
+                    modality: telehealthSources.length > 0 ? "telehealth" : null,
+                    telehealthSources,
+                  },
+                ],
+              }) as never,
+          }),
+          x12: {
+            generate837i: async () => ({ x12: "ISA*00*...", correlationId: "corr-f2f" }),
+            generateNoe: async () => ({ x12: "", correlationId: "" }),
+            generateNotr: async () => ({ x12: "", correlationId: "" }),
+            parse999: async () => [],
+            parse277ca: async () => [],
+          },
+          macPortal: {
+            upload: async () => {
+              uploads += 1;
+              return { accepted: true, generatedFileUri: "s3://claims/x.837" };
+            },
+            pullPending999: async () => [],
+            pullPending277ca: async () => [],
+            probeHealth: async () => true,
+          },
+        };
+        await runClaimSubmit(handle.db as unknown as repositories.BillingDb, deps, {
+          organizationId: ORG,
+          claimId,
+          submissionId,
+          claimControlNumber: ccn,
+          externalPatientControlNumber: externalPcn,
+          attemptIndex: 0,
+        });
+        const sub = await submissionRow(submissionId);
+        return {
+          uploads,
+          state: (await claimRow(claimId)).state,
+          outcome: sub.outcome,
+          reason: sub.outcome_reason,
+        };
+      };
+
+      expect(
+        await send("adadadad-adad-adad-adad-adadadadadad", [
+          {
+            faceToFaceId: randomUUID(),
+            encounterDate: "2027-01-20",
+            status: "attested",
+            supersededByInPerson: false,
+          },
+        ]),
+      ).toEqual({
+        uploads: 0,
+        state: "READY",
+        outcome: "failed_worker",
+        reason: "CLAIM_NO_LONGER_ELIGIBLE",
+      });
+      expect(await send("aeaeaeae-aeae-aeae-aeae-aeaeaeaeaeae", [])).toEqual({
+        uploads: 1,
+        state: "SUBMITTED",
+        outcome: "submitted",
+        reason: null,
+      });
     });
 
     it("holds a legacy queued attempt without an external PCN instead of inventing a send identity", async () => {
