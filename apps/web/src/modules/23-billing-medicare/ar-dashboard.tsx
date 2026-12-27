@@ -137,6 +137,8 @@ export function ArDashboard(): JSX.Element {
   // biome-ignore lint/correctness/useExhaustiveDependencies: retryKey re-runs the load on "Retry".
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const settle = <T,>(
       p: Promise<{ data?: unknown; error?: unknown }>,
       set: (v: Load<T>) => void,
@@ -147,22 +149,22 @@ export function ArDashboard(): JSX.Element {
         .catch(() => active && set("error"));
     setClaims(null);
     void settle<MetricsBucket[]>(
-      client.GET("/api/v1/billing/metrics"),
+      client.GET("/api/v1/billing/metrics", { signal }),
       setBuckets,
       (d) => (d as { buckets?: MetricsBucket[] })?.buckets ?? [],
     );
     void settle<NoticeWindowRecord[]>(
-      client.GET("/api/v1/noe-records"),
+      client.GET("/api/v1/noe-records", { signal }),
       setNoe,
       (d) => (d as { items?: NoticeWindowRecord[] })?.items ?? [],
     );
     void settle<NoticeWindowRecord[]>(
-      client.GET("/api/v1/notr-records"),
+      client.GET("/api/v1/notr-records", { signal }),
       setNotr,
       (d) => (d as { items?: NoticeWindowRecord[] })?.items ?? [],
     );
     void client
-      .GET("/api/v1/billing/claims", { params: { query: { limit: 50 } } } as never)
+      .GET("/api/v1/billing/claims", { params: { query: { limit: 50 } }, signal } as never)
       .then((r) => {
         if (!active) return;
         if (r.error) return setClaims("error");
@@ -177,6 +179,7 @@ export function ArDashboard(): JSX.Element {
       .catch(() => active && setClaims("error"));
     return () => {
       active = false;
+      controller.abort();
     };
   }, [client, retryKey]);
 
