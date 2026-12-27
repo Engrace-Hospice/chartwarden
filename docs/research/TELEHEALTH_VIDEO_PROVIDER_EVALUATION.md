@@ -10,7 +10,7 @@ search tool; re-read the original before quoting a term in a contract.
 
 ## 1. Owner decisions already in force (reported, not reopened)
 
-- Self-hosted LiveKit is the working direction ([ADR-0041](../adr/ADR-0041-telehealth-vendor-daily-co.md), amendment 2026-12-23). Nothing of it is built.
+- Self-hosted LiveKit is the working direction ([ADR-0041](../adr/ADR-0041-telehealth-vendor-daily-co.md), amendment 2026-12-23).
 - LiveKit Cloud is excluded from production and from any patient information. It is scored below for reference only.
 - The Daily.co BAA is pending. No adapter may open media without the authorization gate ([runbook](../runbooks/m31-video-vendor-switch.md)).
 
@@ -26,25 +26,14 @@ search tool; re-read the original before quoting a term in a contract.
 | 6 | Portability, lock-in and licensing | 10 | Keeps the choice reversible. |
 | 7 | AI Scribe and recording path | 5 | Future scope; a tie-breaker. |
 
-## 3. What exists today (verified in this repository)
+## 3. Integration boundary and requirements
 
-- One port, `TelehealthProvider` (`packages/telehealth-client`): mint room, mint token, end room, start/stop recording, verify webhook. Only a Daily.co adapter is implemented; it is unbound unless configured and authorized.
-- The portal embeds Daily's hosted room in an iframe with the meeting token in the URL (`apps/portal/src/screens/telehealth-embed.ts`). The "waiting room" is a consent checklist before joining, not a host-admits lobby.
-- The port has no operation to list, mute or remove one participant.
+A video vendor is reached only through the `TelehealthProvider` port
+([ADR-0041](../adr/ADR-0041-telehealth-vendor-daily-co.md)).
 
-### 3.1 Daily adapter differs from Daily's current documentation
-
-Found by reading code against documentation; none was run against Daily.
-
-| Adapter does | Daily documents | Effect |
-|---|---|---|
-| Sends its own room name `tlh_<hmac>` and derives the token's room from it | In HIPAA mode Daily assigns random names; setting one is an error ([D-HIPAA]) | Room creation would fail; token minting must use the returned name. |
-| Verifies a hex HMAC of the raw body | Base64 HMAC-SHA256 of `timestamp.body`, base64-decoded secret, `X-Webhook-Timestamp` ([D-WH]) | Real webhooks would be rejected. |
-| `POST /rooms/{name}/recordings/{id}/stop`; reads an id from start | `POST /rooms/{name}/recordings/stop`; start returns a status ([D-RSTART], [D-RSTOP]) | Stop would fail; no recording id is captured. |
-| `enable_recording: "cloud"` with no bucket | HIPAA mode requires a customer bucket ([D-HIPAA]) | Recording would not work as written. |
-| Token `exp` only, no eject option | Tokens are not server-side objects; `eject_at_token_exp` and an eject/ban call exist ([D-TOKEN], [D-EJECT]) | Expiry alone does not remove a joined participant. |
-
-**Proposal:** fix these, with a synthetic-data vendor test, before Daily is ever treated as usable, whatever the choice below.
+**Proposal:** before Daily is treated as usable, room creation, webhook verification (#1460), recording control and
+participant removal must follow the vendor's documented behaviour ([D-HIPAA], [D-WH], [D-RSTART], [D-RSTOP], [D-TOKEN],
+[D-EJECT]), proven by a synthetic-data vendor test.
 
 ## 4. Technical comparison
 
@@ -168,14 +157,14 @@ each and the rest unchanged. Scoring self-hosted 4 on weak networks after a good
 2. Between the two candidates the evidence does **not** show self-hosted LiveKit to be better: Daily leads on these weights, mainly on operations.
 3. Keeping self-hosted as the working direction is reasonable if the owner values control and portability above operating burden. That choice should be explicit.
 4. Before building on it for real patients, pass with synthetic data: weak-network comparison against Daily; TURN over TLS 443; removal and re-join test; node-loss drill; Egress sandboxed; a named operator and patch deadline.
-5. Keep the provider port. Daily is a fallback only after section 3.1 is fixed and a BAA is in force.
+5. Keep the provider port. Daily is a fallback only once the section 3 requirements are proven and a BAA is in force.
 
 ## 10. Unresolved decisions (owner)
 
 1. Confirm or change the weights in section 2.
 2. Who operates the media service, with what on-call cover and patch deadline?
 3. Is self-hosting still the direction given the score and the staff cost?
-4. Should the Daily adapter be fixed now, or left unbound until it is wanted as a fallback?
+4. Should Daily be kept as a fallback and, if so, qualified against section 3 now or later?
 5. Is recording in scope for the first release? Is E2EE required, given it may conflict with server-side recording and AI?
 6. Expected peak concurrency and share of multiparty visits (section 7 assumptions).
 
