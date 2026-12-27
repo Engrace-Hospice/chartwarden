@@ -34,6 +34,8 @@ Contracts, facts, assumptions and open decisions are in
 - New M31 storage for attempts, participants and provider events, in `expand` migrations.
 - Every adapter implements the provider contract in the architecture document.
 - Webhook verification must follow the vendor's documented scheme and fail closed.
+- Room creation and cleanup must work when a provider's HIPAA mode forbids caller-chosen room names: the assigned
+  name is recorded atomically, and a crash between create and store has a defined recovery.
 - Self-hosted LiveKit does not revoke tokens on removal: short lifetimes, no automatic room creation and repeat
   removal are required, and a residual window remains.
 - Staff and portal clients must follow the error and join contracts.

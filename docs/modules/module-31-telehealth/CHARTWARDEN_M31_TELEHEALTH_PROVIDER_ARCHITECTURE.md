@@ -33,7 +33,7 @@ The design extends the Module 31 telehealth port.
 | Model | Meaning |
 |---|---|
 | `TelehealthSession` | The intent to meet by video for one care event: subject, assigned clinician, `serviceContext`, outcome |
-| `SessionAttempt` | One room at one provider: `provider`, room name, sealed room handle, state, times, `endCause`. At most one `creating` or `open` attempt per session |
+| `SessionAttempt` | One room at one provider: `provider`, sealed room handle (holds the room name; empty until creation succeeds), state, times, `endCause`. At most one `creating` or `open` attempt per session |
 | `Participant` | A person (or processor, §18) in one attempt: `role`, admission state, opaque `mediaIdentity` |
 | `ProviderEvent` | Inbox row for one verified webhook: `(provider, eventId)`, kind, minimal payload |
 | `RecordingAuthorization` | Why this attempt may be recorded, by whom, on which consents |
@@ -65,7 +65,8 @@ type ProviderId = "daily_co" | "livekit_self_hosted";
 interface MediaProvider {
   readonly id: ProviderId;
   capabilities(): ProviderCapabilities;
-  createRoom(i: { roomName: string; expiresAt: string; maxParticipants: number }): Promise<RoomHandle>;
+  createRoom(i: { expiresAt: string; maxParticipants: number }): Promise<RoomHandle>; // name may be provider-assigned
+  listRooms(): Promise<ReadonlyArray<{ room: RoomHandle; createdAt: string }>>; // all pages
   issueToken(i: { room: RoomHandle; mediaIdentity: string; permissions: MediaPermissions; ttlSeconds: number }): Promise<ConnectDescriptor>;
   updatePermissions(room: RoomHandle, mediaIdentity: string, permissions: MediaPermissions): Promise<void>;
   removeParticipant(room: RoomHandle, mediaIdentity: string): Promise<void>;
@@ -86,8 +87,8 @@ interface ConnectDescriptor {
 }
 ```
 
-- `closeRoom` and `inspectRoom` must also work from the room name alone, for a `creating` or `failed` attempt that
-  never received a handle.
+- No step depends on ChartWarden choosing or predicting a room name. Where a provider requires the caller to
+  supply one, the adapter generates a random one and nothing else relies on it.
 - A registry maps `ProviderId` to a bound adapter. Every operation on an attempt resolves the adapter from the
   attempt's stored `provider`, never from configuration. An unbound provider refuses with
   `TELEHEALTH_PROVIDER_UNAVAILABLE`.
@@ -111,17 +112,25 @@ it needs.
 - `createSession(careEventRef, serviceContext)`: authorized staff, or the first authorized clinician join.
   Idempotent per care event. No provider call.
 - `openAttempt(sessionId, idempotencyKey)`: checks, in order, actor authorization, care event still live, consent,
-  vendor gate, platform switch, provider health. Writes `creating` with the chosen provider and `roomName`
-  **before** calling `createRoom`, so a crash leaves a row reconciliation can find and a room it can close by
-  name. Success → `open`, only if the row is still `creating` and the session has not ended; otherwise the new room is closed. Failure or
+  vendor gate, platform switch, provider health. Writes `creating` with the chosen provider
+  **before** calling `createRoom`. Success stores the returned handle and moves to `open` in one conditional write,
+  only if the row is still `creating` and the session has not ended; otherwise the new room is closed. Failure or
   timeout → `failed`.
-- `roomName` is random, unique per attempt, never reused and never derived from an identifier that leaves
-  ChartWarden.
+- A room name never contains or derives from patient, clinician, organisation or care-event data.
+- Every room refuses entry without a token and is created with a bounded expiry.
+- **Crash between create and store:** the attempt has no handle, so no token can be issued for that room. It
+  becomes `failed` after the creation timeout, and the orphan sweep (§10) closes the room.
 - A second concurrent `openAttempt` loses on the one-live-attempt constraint and gets the winner.
 - Self-hosted LiveKit must run with automatic room creation off, so a token cannot bring back a closed room.
 
 **Verified:** LiveKit creates rooms on first join by default (`room.auto_create`, default true)
-([config sample](https://github.com/livekit/livekit/blob/master/config-sample.yaml)).
+([config sample](https://github.com/livekit/livekit/blob/master/config-sample.yaml)). Daily.co's HIPAA mode
+assigns random room names and rejects a caller-chosen one
+([HIPAA guide](https://docs.daily.co/docs/guides/privacy-and-security/hipaa)). Daily.co documents a paginated
+[room list](https://docs.daily.co/reference/rest-api/rooms/list-rooms) with each room's name and creation time.
+
+**Unverified:** that the list is complete and shows a just-created room promptly, its behaviour in HIPAA mode and
+for expired rooms, and the equivalent on self-hosted LiveKit. Each must be tested before an adapter is bound.
 
 ## 6. Participant token issuance
 
@@ -201,11 +210,15 @@ lifetime remains. Ending the room, with automatic creation off, is the hard stop
 ## 10. Room-state reconciliation
 
 **Proposed:** a periodic job over `creating`, `open` and `ending` attempts (and recently `ended` or `failed`
-ones), using `inspectRoom` on the attempt's own provider.
+ones), using `inspectRoom` on the attempt's own provider where a handle is stored. An **orphan sweep** also calls
+`listRooms` and closes every room that matches no stored handle and is older than the creation timeout. It
+requires a provider account used by one deployment only, and a `createRoom` deadline shorter than that timeout.
 
 | ChartWarden | Provider | Action |
 |---|---|---|
-| `creating` past a timeout | any | `closeRoom`, then `failed` |
+| `creating` past a timeout | unknown (no handle) | `failed` |
+| `ending`, no handle, past the timeout | unknown | `ended` |
+| no matching handle | room past the timeout | `closeRoom` |
 | `open` | absent | `ended`, cause `provider_lost` |
 | `open` | participant not admitted, or no longer authorized | remove it |
 | `ending` | present | retry `closeRoom` |
@@ -369,5 +382,5 @@ Nothing is built or enabled. **Proposed** boundary only:
 4. Self-hosted LiveKit adapter and client module, synthetic data only, behind the vendor authorization gate.
 5. Explicit fallback. Recording and processor only after their own decisions.
 
-Each adapter passes one shared conformance suite (idempotent close, denied permissions, forged and replayed
+Each adapter passes one shared conformance suite (provider-assigned room names, crash between create and store, idempotent close, denied permissions, forged and replayed
 webhooks, removal, unreachable provider) before it can be bound.
