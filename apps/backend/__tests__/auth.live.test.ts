@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isSealed } from "@chartwarden/auth";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 // apps/backend/__tests__/auth.live.test.ts — AUTH-T06 (ADR-0033) live-Postgres auth integration.
 // Proves the Better Auth ↔ M1 schema reconciliation (migration 0024): a real email+password sign-up
 // writes user/account/session rows against the migrated schema, and sign-in + the DB-backed session
@@ -99,6 +100,67 @@ describe.skipIf(!DB_URL)(
     afterAll(async () => {
       await close?.();
       await admin?.end();
+    });
+
+    // The breached-password range service is stubbed so a runner's network cannot fail this suite. The stub
+    // lists one password; every other request passes through to the real fetch.
+    const BREACH_RANGE_URL = "https://api.pwnedpasswords.com/range/";
+    const BREACHED_PASSWORD = "listed-breached-password-1";
+    const breachedHash = createHash("sha1").update(BREACHED_PASSWORD).digest("hex").toUpperCase();
+    const realFetch = globalThis.fetch;
+
+    beforeEach(() => {
+      vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+        const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+        if (!url.startsWith(BREACH_RANGE_URL)) return realFetch(...args);
+        const listed = url.slice(BREACH_RANGE_URL.length) === breachedHash.slice(0, 5);
+        return new Response(listed ? `${breachedHash.slice(5)}:42` : "");
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function expectSignUpRefused(password: string, refusal: Record<string, unknown>) {
+      const email = `no${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
+      await expect(
+        auth.api.signUpEmail({ body: { email, password, name: "Refused" } }),
+      ).rejects.toMatchObject(refusal);
+      const u = await admin.query('SELECT id FROM "user" WHERE email = $1', [email]);
+      expect(u.rowCount).toBe(0);
+    }
+
+    it("a breached password is rejected and no account is written", async () => {
+      await expectSignUpRefused(BREACHED_PASSWORD, {
+        statusCode: 400,
+        body: { code: "PASSWORD_COMPROMISED" },
+      });
+    });
+
+    it.each([
+      {
+        failure: "answers 503",
+        answer: async () => new Response("", { status: 503 }),
+        message: "Failed to check password. Status: 503",
+      },
+      {
+        failure: "cannot be reached",
+        answer: async (): Promise<Response> => {
+          throw new TypeError("fetch failed");
+        },
+        message: "Failed to check password. Please try again later.",
+      },
+      {
+        failure: "times out",
+        answer: async (): Promise<Response> => {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+        message: "Failed to check password. Please try again later.",
+      },
+    ])("fails closed when the breach service $failure", async ({ answer, message }) => {
+      vi.stubGlobal("fetch", answer);
+      await expectSignUpRefused(`Wx9$${crypto.randomUUID()}Qz!`, { statusCode: 500, message });
     });
 
     it("sign-up writes user + account + session rows against the migrated schema", async () => {
