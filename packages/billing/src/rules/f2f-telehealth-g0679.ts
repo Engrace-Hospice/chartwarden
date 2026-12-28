@@ -12,10 +12,8 @@
 // Plus the reporting obligation itself (§ 418.22(a)(4)(ii) "must report ... on the claim"): every telehealth
 // recert F2F with an encounter date in the claim span, on/after 2027-01-01, needs its G0679 line.
 //
-// UNCONFIRMED (research §4 / summary items 1, 2, 4): units, charge, benefit-period edit and modifier GV are
-// NOT specified by CR 14495 or MM14495. The units/charge below are placeholders behind named constants; no
-// benefit-period edit and no GV modifier are applied. TODO(CR 14495): confirm against the MAC's January 2027
-// guidance and update the constants.
+// UNCONFIRMED (research §4 / summary items 2, 4): the benefit-period edit and modifier GV are NOT specified by
+// CR 14495 or MM14495, so neither is applied.
 //
 // PURE: reads ctx only.
 import type { FaceToFaceSnapshot, Rule, TelehealthF2fSource } from "./types";
@@ -36,17 +34,12 @@ export const G0679_EFFECTIVE_FROM = "2027-01-01";
 export const G0679_ALLOWED_TOB_PREFIXES: readonly string[] = ["81", "82"];
 
 /**
- * UNCONFIRMED — units per G0679 line. Neither CR 14495 nor MM14495 states units; one per encounter is the
- * research file's working assumption (FY2027_HOSPICE_COP_RESEARCH.md §4 "Units"). TODO(CR 14495): confirm.
+ * Units per G0679 line and its charge in cents: 1 unit, $0.01, for every provider and MAC. Owner decision
+ * (2026-12-27), not national guidance: CR 14495 / MM14495 state neither. Palmetto GBA (JM HHH, 2026-12-23)
+ * publishes these values; revisit if another MAC publishes different ones.
  */
 export const G0679_UNITS_PER_ENCOUNTER = 1;
-
-/**
- * UNCONFIRMED — the G0679 line charge, in cents. The encounter is "an administrative expense" (not separately
- * paid) and the CR states no charge convention; $0.00 is the placeholder (FY2027_HOSPICE_COP_RESEARCH.md §4
- * "Charges"). TODO(CR 14495): confirm $0.00 vs a nominal charge with the MAC.
- */
-export const G0679_UNIT_CHARGE_CENTS = 0;
+export const G0679_UNIT_CHARGE_CENTS = 1;
 
 /** Every telehealth face-to-face record dated inside the span and on/after {@link G0679_EFFECTIVE_FROM}. */
 export function telehealthSourcesInSpan(
