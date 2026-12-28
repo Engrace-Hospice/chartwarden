@@ -146,7 +146,7 @@ Key dates:
 - **Claims and bill types:** hospice claims, TOB **81X** (freestanding) or **82X** (hospital-based).
 - **Revenue code:** **0657** only.
 - **Line item date:** a separately dated line, so the line-item date of service is the date of the telehealth F2F encounter. That date is inferred from "separately dated line"; the CR does not literally say "date of the encounter".
-- **Units and charges:** not specified by the CR or MM14495. Palmetto GBA (JM HHH) article "Reporting Face-to-Face Encounters via Telecommunications Technology on Hospice Claims" (2026-12-23) states one unit and a nominal charge of one cent. Owner decision (2026-12-27): ChartWarden bills 1 unit at $0.01 for every provider and MAC. That is a product decision, not guidance from the other MACs.
+- **Units and charges:** not specified by the CR or MM14495. ChartWarden uses 1 unit at $0.01 per the MAC's written answer, reference to be recorded (the answer's date and reference are not yet recorded). G0679 submission stays held until a release switch is turned on.
 - **Benefit-period scope:** the code reports recertification F2F encounters only, which § 418.22(a)(4)(i) limits to the 3rd benefit period and later. **No CR business requirement adds a benefit-period edit.** Whether MACs edit G0679 against the benefit period is **UNCONFIRMED**.
 - **Deleted BR 14495.4:** its original wording is **UNCONFIRMED**. The R13860 PDF on cms.gov now contains only the rescission notice. A secondary source (hccbuddy.com) says it was an RTP when only revenue code 0657 appears with no other services, but this could not be verified from a primary source.
 - **Not in the CR:** practitioner NPI/enrollment checks. FR-F says "the use of the G-code is not intended to be used to check provider identification or enrollment status."
@@ -255,7 +255,7 @@ Key dates:
 
 ## Summary of UNCONFIRMED items
 
-1. G0679 units and charge-amount conventions. Neither the CR nor the MM specifies them (1 unit / $0.01 adopted by owner decision, §4).
+1. G0679 units and charge-amount conventions. Neither the CR nor the MM specifies them (1 unit / $0.01 per the MAC's written answer, reference to be recorded, §4).
 2. Whether MACs edit G0679 against the benefit period (3rd period or later). No business requirement does.
 3. The original text of the deleted BR 14495.4.
 4. Whether modifier GV is expected with G0679 when an NP performs the encounter.

@@ -36,7 +36,7 @@ import { eligibilityCheckFreshness30d } from "./eligibility-freshness";
 import { evvBracketCoherence } from "./evv-coherence";
 import { f2fAttestedForRecert } from "./f2f-attested";
 import { f2fCorrectionHold } from "./f2f-correction-hold";
-import { f2fG0679Hold, g0679HoldReasons } from "./f2f-g0679-hold";
+import { G0679_BILLING_CONFIRMED, f2fG0679Hold, g0679HoldReasons } from "./f2f-g0679-hold";
 import { f2fHoldsSend } from "./f2f-send-hold";
 import {
   G0679_ALLOWED_TOB_PREFIXES,
@@ -75,6 +75,7 @@ export {
   ADDENDUM_ENFORCE_FROM,
   CMS_HOSPICE_MODIFIER_VALUE_SET,
   G0679_ALLOWED_TOB_PREFIXES,
+  G0679_BILLING_CONFIRMED,
   G0679_EFFECTIVE_FROM,
   G0679_HCPCS,
   G0679_REVENUE_CODE,

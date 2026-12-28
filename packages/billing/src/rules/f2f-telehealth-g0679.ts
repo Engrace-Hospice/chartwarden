@@ -34,9 +34,8 @@ export const G0679_EFFECTIVE_FROM = "2027-01-01";
 export const G0679_ALLOWED_TOB_PREFIXES: readonly string[] = ["81", "82"];
 
 /**
- * Units per G0679 line and its charge in cents: 1 unit, $0.01, for every provider and MAC. Owner decision
- * (2026-12-27), not national guidance: CR 14495 / MM14495 state neither. Palmetto GBA (JM HHH, 2026-12-23)
- * publishes these values; revisit if another MAC publishes different ones.
+ * Units per G0679 line and its charge in cents: 1 unit, $0.01, per the MAC's written answer, reference to be
+ * recorded. CR 14495 / MM14495 state neither. Submission stays held until `G0679_BILLING_CONFIRMED` is on.
  */
 export const G0679_UNITS_PER_ENCOUNTER = 1;
 export const G0679_UNIT_CHARGE_CENTS = 1;
