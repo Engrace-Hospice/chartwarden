@@ -109,7 +109,8 @@ All 41 module specs live in [`modules/`](./modules/) — see the full versioned 
 [provider-independent telehealth architecture](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_PROVIDER_ARCHITECTURE.md),
 [telehealth session domain](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_SESSION_DOMAIN.md),
 [telehealth workflow contracts](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_WORKFLOW_CONTRACTS.md),
-[telehealth security requirements](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_SECURITY_REQUIREMENTS.md)
+[telehealth security requirements](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_SECURITY_REQUIREMENTS.md),
+[telehealth UX specification](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_UX_SPEC.md)
 and [AI Scribe media readiness](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_SCRIBE_READINESS.md)
 are in `modules/module-31-telehealth/`.
 

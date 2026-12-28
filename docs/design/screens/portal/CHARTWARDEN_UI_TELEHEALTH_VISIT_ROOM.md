@@ -10,6 +10,9 @@ Module: Telehealth
 
 Supports secure virtual hospice visits.
 
+A proposed, unbuilt redesign of the wider telehealth experience is in the
+[telehealth UX specification](../../../modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_UX_SPEC.md).
+
 ---
 
 ## Primary Users
