@@ -84,7 +84,8 @@ architecture document's error codes. A failed connection is never recorded as a 
 Emergencies follow the existing clinical and on-call procedure, not the video screen.
 
 **Palliative.** `service_context = palliative` needs no election, certification period or face-to-face record
-and can never satisfy one. Its care-event record and rules belong to TH-106; until then it is refused.
+and can never satisfy one. It is refused; what stays open for it is in
+[ADR-0120](../../adr/ADR-0120-telehealth-palliative-compatibility.md) (**Proposed**).
 
 ## 3. Contracts
 

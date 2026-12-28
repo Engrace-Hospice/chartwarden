@@ -283,7 +283,8 @@ After a lapse, token and admission requests return `TELEHEALTH_CONSENT_REQUIRED`
 
 ## 9. Not covered
 
-Per-workflow policy (TH-105), palliative care-event record (TH-106), threat model, UX.
+Per-workflow policy (TH-105), palliative compatibility
+([ADR-0120](../../adr/ADR-0120-telehealth-palliative-compatibility.md), Proposed), threat model, UX.
 
 ## 10. Corrections ADR-0118 and the architecture document need
 
