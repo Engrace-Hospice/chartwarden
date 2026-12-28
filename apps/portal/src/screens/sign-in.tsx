@@ -195,6 +195,11 @@ export function PortalSignIn(): JSX.Element {
             <Button tone="tertiary" disabled={busy} onClick={() => changeStep("email")}>
               Email me a sign-in link instead
             </Button>
+            {/* The reset page belongs to the staff app served on the same host, so this is a full page load. */}
+            <p className="wx-portal-auth-note">
+              <a href="/forgot">Forgot or need to set a password?</a> After resetting, come back to
+              this family portal to sign in.
+            </p>
           </form>
         ) : (
           <form onSubmit={onLink} aria-label="Sign in" className="wx-portal-auth-form">

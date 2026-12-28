@@ -446,7 +446,7 @@ describe("portal invitations", () => {
         ensured.push(input);
         return { userId: USER };
       },
-      markEmailVerified: async (_org, userId) => {
+      claimMailboxInTx: async (_tx, userId) => {
         verified.push(userId);
       },
     };

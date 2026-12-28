@@ -414,17 +414,14 @@ export function createPortalInvitations(deps: PortalInvitationsDeps): PortalInvi
           floorVersion: PORTAL_SCOPE_FLOOR_VERSION,
           nowMs: nowDate.getTime(),
         });
-        const result = (replayed: boolean, userId: string | null) => ({
-          accepted: {
-            portalAccountId: row.portalAccountId,
-            patientId: row.patientId,
-            grantKind: decision.grantKind,
-            status: "active" as const,
-            replayed,
-          },
-          verifyUserId: userId,
+        const result = (replayed: boolean) => ({
+          portalAccountId: row.portalAccountId,
+          patientId: row.patientId,
+          grantKind: decision.grantKind,
+          status: "active" as const,
+          replayed,
         });
-        if (decision.replayed) return result(true, null);
+        if (decision.replayed) return result(true);
 
         const consent = await deps.consent.governingConsent({
           organizationId,
@@ -525,14 +522,12 @@ export function createPortalInvitations(deps: PortalInvitationsDeps): PortalInvi
             );
           }
         }
-        return result(false, account.userId);
+        // Same transaction: a failed claim leaves the invitation unconsumed.
+        await deps.users.claimMailboxInTx(tx as unknown as DbClient, account.userId);
+        return result(false);
       });
 
-      // The token reached the invitee's inbox, so possessing it verifies the address.
-      if (outcome.verifyUserId) {
-        await deps.users.markEmailVerified(organizationId, outcome.verifyUserId);
-      }
-      return outcome.accepted;
+      return outcome;
     },
   };
 }

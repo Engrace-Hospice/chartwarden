@@ -29,6 +29,7 @@ function fixture(
       state: "password_change_required" as const,
       reason: "admin_reset",
       version: 4,
+      emailVerified: false,
     })),
     requirePasswordChange: vi.fn(async () => 4),
     restoreCredentialState: vi.fn(async () => undefined),
@@ -142,7 +143,7 @@ describe("direct user provisioning and credential lifecycle", () => {
       auditContext,
     };
     type Credential = NonNullable<Awaited<ReturnType<CredentialLifecycleStore["state"]>>>;
-    const active: Credential = { state: "active", reason: null, version: 2 };
+    const active: Credential = { state: "active", reason: null, version: 2, emailVerified: true };
 
     function stateful(initial: Credential = active) {
       let credential = initial;
@@ -153,6 +154,7 @@ describe("direct user provisioning and credential lifecycle", () => {
             state: "password_change_required",
             reason,
             version: credential.version + 1,
+            emailVerified: false,
           };
           return credential.version;
         }),
@@ -190,6 +192,7 @@ describe("direct user provisioning and credential lifecycle", () => {
         state: "password_change_required",
         reason: "admin_provisioned",
         version: 1,
+        emailVerified: false,
       };
       const f = stateful(earlier);
       f.credentials.replacePassword.mockRejectedValueOnce(breachCheckDown);
@@ -219,6 +222,7 @@ describe("direct user provisioning and credential lifecycle", () => {
         state: "password_change_required",
         reason: "admin_reset",
         version: 3,
+        emailVerified: false,
       });
       expect(f.auditRows.at(-1)).toMatchObject({
         eventType: "m2.user.password_reset",

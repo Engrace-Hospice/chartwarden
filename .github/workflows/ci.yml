@@ -1203,10 +1203,12 @@ jobs:
                 "M3 break-glass outbox (GAP-010)",
                 "M3 auditor engagement (GAP-093)",
                 "M2 auditor link redemption",
+                "M2 account tenant scoping",
               ],
               scripts:
                 "test:m37:death-recorded:live test:m3:break-glass:live test:m3:break-glass-outbox:live
-                test:m3:auditor-engagement:live test:m2:auditor-redemption:live",
+                test:m3:auditor-engagement:live test:m2:auditor-redemption:live
+                test:m2:account-scoping:live",
             }
           # ── M2 screen-lock unlock ──
           # #589 / #600: the idle screen-lock unlock resumes the SAME session (no org-less second session), audited,
