@@ -107,7 +107,8 @@ All 41 module specs live in [`modules/`](./modules/) — see the full versioned 
 **[`modules/README.md`](./modules/README.md)**. The Module 29 forward-engineering sub-tasks
 (T-29.01–T-29.13) are in [`modules/module-29-tasks/`](./modules/module-29-tasks/). The proposed Module 31
 [provider-independent telehealth architecture](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_PROVIDER_ARCHITECTURE.md)
-is in `modules/module-31-telehealth/`.
+and [telehealth session domain](./modules/module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_SESSION_DOMAIN.md)
+are in `modules/module-31-telehealth/`.
 
 ---
 
