@@ -275,7 +275,7 @@ describe.skipIf(!DB_URL)(
         )
       ).rows;
 
-    it("traces a telehealth face-to-face to its stored G0679 line, leaving charge and expected payment as they were", async () => {
+    it("traces a telehealth face-to-face to its stored one-cent G0679 line, leaving expected payment as it was", async () => {
       const faceToFaceId = randomUUID();
       const periodId = randomUUID();
       const assemble2027 = async (telehealth: boolean) => {
@@ -343,7 +343,8 @@ describe.skipIf(!DB_URL)(
       const inPerson = await assemble2027(false);
       const telehealth = await assemble2027(true);
 
-      expect(telehealth.claim).toEqual(inPerson.claim);
+      // The one-cent line adds to the charge and never to the expected payment.
+      expect(telehealth.claim).toEqual({ ...inPerson.claim, charge: inPerson.claim.charge + 1 });
       expect(telehealth.claim.tob).toBe("812");
       expect(telehealth.lines).toEqual([
         ...inPerson.lines,
@@ -351,7 +352,7 @@ describe.skipIf(!DB_URL)(
           revenue_code: "0657",
           hcpcs_code: "G0679",
           date: "2027-01-03",
-          charge: 0,
+          charge: 1,
           source: faceToFaceId,
         },
       ]);
