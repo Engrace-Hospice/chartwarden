@@ -17,9 +17,9 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.2",
-    "@fontsource-variable/manrope": "^5.3.2",
-    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@chartwarden/auth": "workspace:*",
     "@chartwarden/types": "workspace:*",
     "@chartwarden/ui": "workspace:*",
