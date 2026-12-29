@@ -45,7 +45,8 @@ export const TELEHEALTH_F2F_ALLOWED_THROUGH: LocalDate = "2027-12-31" as LocalDa
 export const TELEHEALTH_F2F_EXCLUSIONS_FROM: LocalDate = "2026-01-31" as LocalDate;
 
 /** The rule text the answers are given under; stored with each telehealth completion. */
-export const TELEHEALTH_F2F_POLICY_VERSION = "42CFR418.22(a)(4)(ii); CMS-1851-F; CAA2026-6209(f)";
+export const TELEHEALTH_F2F_POLICY_VERSION =
+  "42CFR418.22(a)(4)(ii); CMS-1851-F; CAA2026-6209(f); CMS hospice moratorium FAQ Q15 (rev. 2026-12-21)";
 
 export const F2F_PLATFORM_SOURCES = ["external", "chartwarden_room"] as const;
 export const F2F_ENROLLMENT_BASES = ["medicare_enrolled", "opted_out"] as const;

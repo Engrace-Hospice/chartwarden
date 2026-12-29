@@ -155,6 +155,10 @@ describe("telehealth completion evidence (version 2 record)", () => {
     });
   });
 
+  it("names the CMS moratorium FAQ revision the answers are given under", () => {
+    expect(record().policyVersion).toContain("CMS hospice moratorium FAQ Q15 (rev. 2026-12-21)");
+  });
+
   it("accepts an external platform with no room, and copies no unknown key", () => {
     const r = record({ claim: { ...CLAIM, roomId: "x" } as TelehealthEligibilityAttestation });
     expect(r.platformSource).toBe("external");
