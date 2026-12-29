@@ -159621,9 +159621,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "faceToFaceEncounterId"
-                ],
                 "properties": {
                   "faceToFaceEncounterId": {
                     "format": "uuid",

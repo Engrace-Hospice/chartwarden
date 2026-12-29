@@ -74,6 +74,7 @@ export interface SignedVisitNote {
   authoredByUserId: string;
   signedAt: string | null;
   faceToFaceEncounterId: string | null;
+  admissionId: string;
   visitModality?: string | null;
   visitModalityConfirmed?: boolean;
   /** Its signed addenda when listed for acceptance; sent back so a later one refuses the acceptance. */

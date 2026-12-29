@@ -21,6 +21,7 @@ export interface Encounter {
   lateEntryTier: string;
   version: number;
   isF2f: boolean;
+  faceToFaceEncounterId?: string | null;
   signedAt: string | null;
   cosignedAt: string | null;
   /** How the visit was delivered, as seeded or confirmed; null = unknown. */
@@ -198,6 +199,7 @@ export async function readEncounter(
     lateEntryTier: data.lateEntryTier,
     version: data.version,
     isF2f: data.isF2f,
+    faceToFaceEncounterId: data.faceToFaceEncounterId ?? null,
     signedAt: data.signedAt ?? null,
     cosignedAt: data.cosignedAt ?? null,
     visitModality: data.visitModality ?? null,

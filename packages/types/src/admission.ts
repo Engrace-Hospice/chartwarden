@@ -518,6 +518,15 @@ export interface FaceToFaceReader {
     organizationId: string,
     faceToFaceEncounterId: string,
   ): Promise<F2fLinkTarget | null>;
+  /**
+   * The admission's open rows a note of `serviceDate` can document: those dated that day, else the undated
+   * (scheduled) ones. ORG-EXPLICIT, as above.
+   */
+  getLinkableF2fs(
+    organizationId: string,
+    admissionId: string,
+    serviceDate: string,
+  ): Promise<ReadonlyArray<F2fLinkTarget>>;
 }
 
 /** §4.7 — active-admission census/list reads (M30 dashboards, M22 form prep). */

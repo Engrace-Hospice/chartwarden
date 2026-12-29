@@ -33,7 +33,7 @@ import type {
   LevelOfCare,
   LevelOfCarePeriodSummary,
 } from "@chartwarden/types";
-import { and, asc, desc, eq, gt, inArray, isNotNull, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { pickCertification, pickFaceToFace } from "../certification/adequacy";
 import { rhcCarryOver } from "../intake/benefit-period";
 import { F2F_REQUIRED_FROM_SEQUENCE } from "./idg-recert-windows-for-org";
@@ -1266,6 +1266,33 @@ export function createDrizzleAdmissionReaderStore(db: DbClient): AdmissionReader
           .limit(1);
         return rows[0] ?? null;
       });
+    },
+
+    async openF2fs(organizationId, admissionId) {
+      return withOrgContext(db, { organizationId, userId: "" }, async (tx) =>
+        (tx as unknown as DbClient)
+          .select({
+            faceToFaceEncounterId: F2F.id,
+            patientId: ADM.patientId,
+            admissionId: ADM.id,
+            electionPeriodId: F2F.electionPeriodId,
+            status: F2F.status,
+            encounterDate: F2F.encounterDate,
+            linkableFrom: sql<
+              string | null
+            >`to_char(coalesce(${EP.effectiveAt}, ${EP.expectedStart}) - 30, 'YYYY-MM-DD')`,
+          })
+          .from(F2F)
+          .innerJoin(EP, eq(F2F.electionPeriodId, EP.id))
+          .innerJoin(ADM, eq(EP.admissionId, ADM.id))
+          .where(
+            and(
+              eq(F2F.organizationId, organizationId),
+              eq(ADM.id, admissionId),
+              inArray(F2F.status, ["scheduled", "completed"]),
+            ),
+          ),
+      );
     },
 
     async activeAdmissions(scope) {
