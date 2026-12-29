@@ -722,6 +722,13 @@ describe.skipIf(!DB_URL)(
         await svc.attestF2f(ORG_A, replacementId, done.version, USER, F2F_ATTESTATION_NARRATIVE);
         expect(await projected(c.patientId)).toMatchObject({ attested: true });
         expect((await projected(c.patientId))?.correctionHold).toBeUndefined();
+        // Both same-date records stay distinguishable by id: the original never becomes billable again.
+        expect(
+          (await projected(c.patientId))?.telehealthSources.map((s) => [s.faceToFaceId, s.status]),
+        ).toEqual([
+          [c.f2fId, "entered_in_error"],
+          [replacementId, "attested"],
+        ]);
       });
 
       it("holds the claim when the record is not replaced", async () => {
@@ -735,6 +742,14 @@ describe.skipIf(!DB_URL)(
           modality: null,
           correctionHold: true,
           correctedTelehealthDates: [dayOffset(-1)],
+          telehealthSources: [
+            {
+              faceToFaceId: c.f2fId,
+              encounterDate: dayOffset(-1),
+              status: "entered_in_error",
+              supersededByInPerson: false,
+            },
+          ],
         });
         // The patient screen shows the period with no face-to-face, so a new one can be scheduled.
         const screen = await svc.getPatientElectionCertification(ORG_A, c.patientId);
@@ -985,7 +1000,38 @@ describe.skipIf(!DB_URL)(
           attested: false,
           encounterDate: dayOffset(-1),
           modality: "telehealth",
+          telehealthSources: [
+            {
+              faceToFaceId: f.id,
+              encounterDate: dayOffset(-1),
+              status: "completed",
+              supersededByInPerson: false,
+            },
+          ],
         });
+        // Another tenant reads nothing of it.
+        await expect(
+          claimAssemblyRangeContextForOrg(handle.db, ORG_B, p.patientId, {
+            from: dayOffset(-5),
+            to: dayOffset(0),
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it("reports every telehealth record of one period, not only the one that represents it", async () => {
+        const p = await pending3();
+        await setStart(p.periodId, dayOffset(10));
+        const first = await schedule(p.periodId);
+        await completeTelehealth(first);
+        const second = await schedule(p.periodId);
+        await completeTelehealth(second);
+        const ctx = await claimAssemblyRangeContextForOrg(handle.db, ORG_A, p.patientId, {
+          from: dayOffset(-5),
+          to: dayOffset(0),
+        });
+        expect(
+          ctx?.faceToFace.flatMap((x) => x.telehealthSources.map((s) => s.faceToFaceId)).sort(),
+        ).toEqual([first.id, second.id].sort());
       });
 
       it("does not report a pending period's IN-PERSON F2F outside the period", async () => {

@@ -15,6 +15,7 @@ const held: FaceToFaceSnapshot = {
   attested: false,
   encounterDate: null,
   modality: null,
+  telehealthSources: [],
   correctionHold: true,
 };
 
@@ -40,6 +41,7 @@ describe("f2f_correction_hold", () => {
       attested: true,
       encounterDate: "2027-02-10",
       modality: "in_person",
+      telehealthSources: [],
       correctedTelehealthDates: ["2027-02-03"],
     };
     const context = passingContext();

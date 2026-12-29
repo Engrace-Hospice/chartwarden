@@ -21,6 +21,7 @@ import {
   type ElectionPeriodReader,
   type EvvComplianceReader,
   type FaceToFaceReader,
+  type FaceToFaceSnapshot,
   type LevelOfCareReader,
   type MdmEntityProvider,
   type MedicarePrimaryResolution,
@@ -30,6 +31,7 @@ import {
   type SignedEncountersReader,
   type TerminologyProvider,
   applyWageIndexToLaborShare,
+  f2fHoldsSend,
   hasLaborShares,
   repositories,
   toPerDiemRateTable,
@@ -191,7 +193,8 @@ export interface M6ClaimRangeReader {
   forRange(
     orgId: string,
     patientId: string,
-    range: DateRange,
+    /** `admissionId` pins the stay. */
+    range: DateRange & { readonly admissionId?: string },
   ): Promise<{
     readonly admission: {
       readonly admissionId: string;
@@ -245,6 +248,7 @@ export interface M6ClaimRangeReader {
       readonly encounterDate: string | null;
       /** FY2027 (CR 14495) — drives the G0679 telehealth-F2F claim line. */
       readonly modality: "in_person" | "telehealth" | null;
+      readonly telehealthSources: FaceToFaceSnapshot["telehealthSources"];
       readonly correctionHold?: boolean;
       readonly correctedTelehealthDates?: readonly string[];
     }[];
@@ -272,12 +276,22 @@ export interface M6ClaimRangeReader {
  * (no admission overlaps the range) is what `assemble()` turns into `PATIENT_NOT_ELECTED` (409).
  */
 export function buildClaimF2fHold(reader: M6ClaimRangeReader): ClaimF2fHoldPort {
-  return async (organizationId, claim) => {
+  return async (organizationId, claim, lines) => {
     const ctx = await reader.forRange(organizationId, claim.patientId, {
       from: claim.serviceFrom,
       to: claim.serviceTo,
+      admissionId: claim.admissionId,
     });
-    return ctx?.faceToFace.some((f) => f.correctionHold === true) ?? false;
+    return f2fHoldsSend({
+      claim,
+      faceToFace: ctx?.faceToFace ?? [],
+      lines: lines.map((l) => ({
+        hcpcs: l.hcpcsCode,
+        revenueCode: l.revenueCode,
+        serviceDate: l.serviceDateFrom,
+        sourceFaceToFaceId: l.sourceFaceToFaceId,
+      })),
+    });
   };
 }
 

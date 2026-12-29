@@ -139,6 +139,7 @@ import {
 
 const {
   ClaimRepository,
+  ClaimLineRepository,
   ClaimSubmissionRepository,
   ClaimAcknowledgmentRepository,
   EligibilityCheckRepository,
@@ -1978,11 +1979,14 @@ export async function runClaimSubmit(
   // validation run the claim is READY on.
   let f2fHeld = false;
   if (deps.f2fHold) {
-    const target = await withOrgContext(deps.db, ctx, (tx) =>
-      new ClaimRepository(tx as unknown as BillingDb).findById(job.claimId),
-    );
+    const { target, lines } = await withOrgContext(deps.db, ctx, async (tx) => ({
+      target: await new ClaimRepository(tx as unknown as BillingDb).findById(job.claimId),
+      lines: await new ClaimLineRepository(tx as unknown as BillingDb).listForClaim(job.claimId),
+    }));
     f2fHeld =
-      target && target.tob !== "818" ? await deps.f2fHold(job.organizationId, target) : false;
+      target && target.tob !== "818"
+        ? await deps.f2fHold(job.organizationId, target, lines)
+        : false;
   }
   const prepared = await withOrgContext(deps.db, ctx, async (tx) => {
     const claims = new ClaimRepository(tx as unknown as BillingDb);
