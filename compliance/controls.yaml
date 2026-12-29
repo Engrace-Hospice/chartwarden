@@ -2720,7 +2720,7 @@ controls:
       owner: privacy-officer
       review_by: 2027-03-31
 
-  - id: CW-AC-59
+  - id: CW-AC-60
     title: >-
       Telehealth consent is a condition of the whole video visit: both joins require it, and withdrawing it ends the patient's open video visits at the vendor and records them as ended, with the visit's audit trail
     hipaa: ["164.508(b)(5)", "164.312(a)(1)"]
