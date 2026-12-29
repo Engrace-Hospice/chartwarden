@@ -189,6 +189,12 @@ export function FaceToFaceRail({
                 encounterLocation={location}
               />
             ) : null}
+            {detail.noteChanged ? (
+              <InlineAlert>
+                The accepted visit note changed. It has to be reviewed and attested again; the claim
+                is held until then.
+              </InlineAlert>
+            ) : null}
             {canManage && (state === "scheduled" || state === "completed") ? (
               <section className="wx-drawer-card">
                 <h3>{state === "scheduled" ? "Record completion" : "Attest encounter"}</h3>
@@ -212,6 +218,7 @@ export function FaceToFaceRail({
                     performerUserId={snapshot.performerUserId ?? null}
                     onDone={done}
                     onError={setError}
+                    onStale={() => void load()}
                   />
                 )}
               </section>

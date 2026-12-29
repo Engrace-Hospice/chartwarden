@@ -172,7 +172,7 @@ export const M8_OUTBOX_EVENTS: ModuleEventContribution = [
     eventName: "m8.encounter.addendum_signed",
     moduleOwner: "m8",
     description:
-      "An addendum on a signed encounter was signed (D2); M22 re-renders the PDF appended.",
+      "An addendum on a signed encounter was signed (D2); M22 re-renders the PDF appended and M6 invalidates a face-to-face accepted from the note.",
     payloadSchema: Type.Object({
       encounterId: Type.String({ minLength: 1 }),
       addendumId: Type.String({ minLength: 1 }),
@@ -198,7 +198,7 @@ export const M8_OUTBOX_EVENTS: ModuleEventContribution = [
       }),
     }),
     // F-115 (#248) — m28 removed: never subscribes to anything (F-035).
-    declaredConsumers: ["m22"],
+    declaredConsumers: ["m6", "m22"],
     seamConsumers: ["m33"],
     isOutboxOnly: true,
   },

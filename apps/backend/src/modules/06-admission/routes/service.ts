@@ -669,6 +669,8 @@ export interface F2fCorrectionFacts {
     readonly replacementFaceToFaceId: string | null;
   } | null;
   readonly correctsFaceToFaceId: string | null;
+  /** The accepted note changed afterwards, so the encounter must be reviewed and accepted again. */
+  readonly noteChanged?: boolean;
 }
 
 export interface SummaryRow {
@@ -1222,6 +1224,8 @@ export interface AdmissionRouteService {
     actorUserId: string,
     attestationNarrative: string | null,
     signedNoteEncounterId?: string | null,
+    /** The linked note's version the performer was shown; required with `signedNoteEncounterId`. */
+    signedNoteVersion?: number | null,
   ): Promise<MutationResult>;
   overrideF2fWindow(
     organizationId: string,

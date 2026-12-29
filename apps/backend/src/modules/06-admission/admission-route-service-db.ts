@@ -2702,6 +2702,7 @@ export function createDbAdmissionRouteService(
             withinWindow: F2F.withinWindow,
             windowOverride: F2F.windowOverride,
             attestationSignedAt: F2F.attestationSignedAt,
+            attestationNoteChangedAt: F2F.attestationNoteChangedAt,
           })
           .from(F2F)
           .where(eq(F2F.id, id))
@@ -2726,6 +2727,7 @@ export function createDbAdmissionRouteService(
           withinWindow: r.withinWindow,
           windowOverride: r.windowOverride,
           attestationSignedAt: r.attestationSignedAt?.toISOString() ?? null,
+          noteChanged: r.attestationNoteChangedAt !== null,
         };
       });
     },
@@ -5424,6 +5426,7 @@ export function createDbAdmissionRouteService(
       actorUserId,
       attestationNarrative,
       signedNoteEncounterId = null,
+      signedNoteVersion = null,
     ): Promise<MutationResult> {
       // R-F2F-06 — exactly one § 418.22(b)(4) attestation source: the written narrative OR a linked note.
       const hasNarrative = (attestationNarrative ?? "").trim().length > 0;
@@ -5457,7 +5460,9 @@ export function createDbAdmissionRouteService(
           })
           .from(F2F)
           .where(eq(F2F.id, id))
-          .limit(1);
+          .limit(1)
+          // The addendum consumer writes this row too; losing that race must answer a version mismatch.
+          .for("update");
         if (!cur) throw new ResourceNotFoundError(id);
         assertVersion(id, Number(cur.version), ifVersion);
         const [period] = await tx
@@ -5481,6 +5486,7 @@ export function createDbAdmissionRouteService(
                 performerUserId: cur.performer,
                 encounterDate: cur.encounterDate as LocalDate | null,
                 encounterLocation: cur.location,
+                acceptedVersion: signedNoteVersion,
               }
             : null,
           performerIsActor: actorUserId !== "" && cur.performer === actorUserId,
@@ -5494,8 +5500,10 @@ export function createDbAdmissionRouteService(
               status: "attested",
               ...(signedNoteEncounterId
                 ? { encounterId: signedNoteEncounterId, attestationNarrative: null }
-                : { attestationNarrative: (attestationNarrative ?? "").trim() }),
+                : { encounterId: null, attestationNarrative: (attestationNarrative ?? "").trim() }),
               attestationSignedAt: attestedAt,
+              attestationNoteVersion: note?.noteVersion ?? null,
+              attestationNoteChangedAt: null,
               version: sql`${F2F.version} + 1`,
               updatedAt: now(),
             })

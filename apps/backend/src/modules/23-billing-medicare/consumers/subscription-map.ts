@@ -172,6 +172,15 @@ export const M23_OUTBOX_SUBSCRIPTIONS: Readonly<Record<string, M23TopicSubscript
         },
       ],
     },
+    "m6.f2f.attestation_invalidated": {
+      status: "live",
+      effects: [
+        {
+          kind: "revalidate",
+          note: "The accepted face-to-face note changed — re-validate open claims so `f2f_correction_hold` holds them. Nothing is voided or resubmitted.",
+        },
+      ],
+    },
     "m6.loc.changed": {
       status: "live",
       effects: [

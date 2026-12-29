@@ -888,6 +888,17 @@ export function buildDrizzleM23WriteService(
           409,
         );
       }
+      if (ports.f2fHold) {
+        // Outside the write transaction: the port takes its own connection.
+        const target = await inOrgCtx(actor, (tx) => loadClaim(tx, actor, claimId));
+        if (target.tob !== "818" && (await ports.f2fHold(actor.organizationId, target))) {
+          throw new ChartWardenError(
+            "GUARD_FAILED",
+            "a face-to-face for this claim was entered in error or needs accepting again",
+            422,
+          );
+        }
+      }
       return inOrgCtx(actor, async (tx) => {
         const claim = await loadClaim(tx, actor, claimId);
         if (claim.version !== route.expectedVersion) throw staleVersion(claim.version);

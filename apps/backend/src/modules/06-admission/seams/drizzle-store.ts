@@ -596,6 +596,7 @@ export async function claimAssemblyRangeContextForOrg(
           encounterDate: F2F.encounterDate,
           encounterLocation: F2F.encounterLocation,
           createdAt: F2F.createdAt,
+          noteChangedAt: F2F.attestationNoteChangedAt,
         })
         .from(F2F)
         .where(inArray(F2F.electionPeriodId, allPeriodIds))
@@ -614,15 +615,26 @@ export async function claimAssemblyRangeContextForOrg(
             on <= range.to
           );
         };
-        // A record entered in error holds the claim that would have used it, until an attested row replaces it.
-        // Only a period that needs a face-to-face can be held: nothing would ever release another.
+        // A record entered in error, or whose accepted note changed, holds the claim that would have used it
+        // until an attested row stands. Only a period that needs a face-to-face can be held: nothing would
+        // ever release another.
         const overlaps = overlappingSet.has(periodId);
         const held =
           sequenceOf.get(periodId)! >= F2F_REQUIRED_FROM_SEQUENCE &&
           pick?.status !== "attested" &&
-          rows.some((r) => r.status === "entered_in_error" && (overlaps || inRange(r)));
+          rows.some(
+            (r) =>
+              (r.status === "entered_in_error" || r.noteChangedAt !== null) &&
+              (overlaps || inRange(r)),
+          );
         const corrected = rows
-          .filter((r) => r.status === "entered_in_error" && inRange(r))
+          // Also one awaiting re-acceptance: another attested record must not leave its line billable.
+          .filter(
+            (r) =>
+              (r.status === "entered_in_error" ||
+                (r.status !== "attested" && r.noteChangedAt !== null)) &&
+              inRange(r),
+          )
           .map((r) => localDateN(r.encounterDate)!);
         if (!held && corrected.length === 0 && (!pick || (!overlaps && !inRange(pick)))) continue;
         faceToFace.push({

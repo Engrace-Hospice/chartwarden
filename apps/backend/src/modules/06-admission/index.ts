@@ -307,6 +307,11 @@ export {
   type M6AdmissionEventApplierBinding,
   buildM6ProposalAcceptedConsumer,
 } from "./outbox-consumers/live-binding";
+// A later addendum on the accepted face-to-face note invalidates the acceptance.
+export {
+  M6_F2F_NOTE_ADDENDUM_CONSUMER,
+  buildM6F2fNoteAddendumConsumer,
+} from "./outbox-consumers/m8-f2f-note-addendum";
 // F-159 (#248) — the §2.3.5 LCP transition M11 D9's signed level-of-care-change order drives.
 export {
   M6_LEVEL_OF_CARE_CHANGE_SIGNED_CONSUMER,

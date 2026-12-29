@@ -1087,7 +1087,10 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
 
     const { claimId } = await readySyntheticClaim();
     const jobs: Record<string, unknown>[] = [];
+    // M6's face-to-face hold, read live at submit and again before the worker transmits.
+    let f2fHeld = false;
     const writeService = buildDrizzleM23WriteService(makeFakeDb() as never, {
+      f2fHold: async () => f2fHeld,
       providerCcn: { ccnForProviderEntity: async () => "123456" },
       jobs: {
         enqueue: async (queue, key, payload) => {
@@ -1212,6 +1215,10 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
     expect((await submit("session-a", "http-route-drift")).statusCode).toBe(409); // HTTP-08
     currentRouteFingerprint = route.routeFingerprint;
     expect(store.submissions.size).toBe(0);
+    f2fHeld = true;
+    expect((await submit("session-a", "http-f2f-held")).statusCode).toBe(422);
+    expect(store.submissions.size).toBe(0);
+    f2fHeld = false;
 
     const accepted = await submit("session-a", "http-accepted-submit");
     expect(accepted.statusCode).toBe(202); // HTTP-05
@@ -1252,6 +1259,7 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
     let workerControlNumber = acceptedBody.externalPatientControlNumber;
     const workerDeps = {
       db: makeFakeDb(),
+      f2fHold: async () => f2fHeld,
       transport: {
         binding: { vendor: "claimmd", account: "tenant", transport },
         contexts: { contextFor: async () => context, providerEntitiesFor: async () => [PROVIDER] },
@@ -1316,6 +1324,17 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
     acceptedBody = retry.json() as typeof acceptedBody;
     workerControlNumber = acceptedBody.externalPatientControlNumber;
     queuedJob = jobs[1]?.payload as ClaimSubmitJob;
+    // Held after the route accepted it: the worker fails the attempt and transmits nothing.
+    f2fHeld = true;
+    await runClaimSubmit(makeFakeDb() as never, workerDeps, queuedJob);
+    expect(vendor.uploadCalls()).toBe(1);
+    f2fHeld = false;
+
+    const released = await submit("session-a", "http-accepted-after-hold");
+    expect(released.statusCode).toBe(202);
+    acceptedBody = released.json() as typeof acceptedBody;
+    workerControlNumber = acceptedBody.externalPatientControlNumber;
+    queuedJob = jobs[2]?.payload as ClaimSubmitJob;
     await runClaimSubmit(makeFakeDb() as never, workerDeps, queuedJob);
     expect(vendor.uploadCalls()).toBe(2);
 
@@ -1418,11 +1437,11 @@ describe("M23-CM5-T1 synthetic Claim.MD 837I rehearsal", () => {
       },
     });
     expect(ambiguousAccepted.statusCode).toBe(202);
-    expect(jobs).toHaveLength(3);
+    expect(jobs).toHaveLength(4);
     const ambiguousBody = ambiguousAccepted.json() as typeof acceptedBody;
     workerClaimId = ambiguousClaim.claimId;
     workerControlNumber = ambiguousBody.externalPatientControlNumber;
-    queuedJob = jobs[2]?.payload as ClaimSubmitJob;
+    queuedJob = jobs[3]?.payload as ClaimSubmitJob;
     vendor.setMode("lost_after_upload");
     const callsBeforeAmbiguous = vendor.uploadCalls();
     await runClaimSubmit(makeFakeDb() as never, workerDeps, queuedJob);
