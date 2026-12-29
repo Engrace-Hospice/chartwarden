@@ -34,6 +34,7 @@ import {
   decideOrgBoundedDeactivation,
   liveMembershipOrganizationIds,
 } from "./identity-ports";
+import { holdsPortalAccountElsewhere } from "./portal-invitee-user";
 
 /** 72h invite TTL — the same window the in-memory slice used (§7.11). */
 const INVITE_TTL_MS = 72 * 3600 * 1000;
@@ -275,10 +276,6 @@ export function createDbUserIdentityReader(db: DbClient): UserIdentityReader {
         .limit(1);
       return row?.email ?? null;
     },
-    async markEmailVerified(userId) {
-      if (!UUID_RE.test(userId)) return;
-      await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, userId));
-    },
   };
 }
 
@@ -356,6 +353,9 @@ export function createDbUserDirectory(db: DbClient): UserDirectory {
           organizationId,
         );
         if (outcome !== "deactivated") return outcome;
+        // Deactivation is global, so portal access held at another organization counts like a membership there.
+        if (await holdsPortalAccountElsewhere(tx as unknown as DbClient, userId, organizationId))
+          return "member_elsewhere";
         await tx.update(U).set({ status: "deactivated" }).where(eq(U.id, userId));
         await revokeMembershipsIn(tx as unknown as DbClient, userId, [organizationId]);
         return outcome;

@@ -13,6 +13,7 @@ import type {
   ProposedRoleGuard,
   SessionWriter,
 } from "./identity-ports";
+import { holdsPortalAccountElsewhere } from "./portal-invitee-user";
 
 export type CredentialState = "active" | "password_change_required";
 export type CredentialStateReason = "admin_provisioned" | "admin_reset";
@@ -24,12 +25,18 @@ export interface CredentialLifecycleStore {
     state: CredentialState;
     reason: string | null;
     version: number;
+    emailVerified: boolean;
   } | null>;
   requirePasswordChange(userId: string, reason: CredentialStateReason): Promise<number | null>;
   /** Puts back what `requirePasswordChange` replaced, only while `flaggedVersion` is still current. */
   restoreCredentialState(
     userId: string,
-    previous: { state: CredentialState; reason: string | null; version: number },
+    previous: {
+      state: CredentialState;
+      reason: string | null;
+      version: number;
+      emailVerified: boolean;
+    },
     flaggedVersion: number,
   ): Promise<void>;
   completePasswordChange(userId: string, expectedVersion: number): Promise<boolean>;
@@ -153,6 +160,7 @@ export function createDbCredentialLifecycleStore(
           state: schema.users.credentialState,
           reason: schema.users.credentialStateReason,
           version: schema.users.credentialVersion,
+          emailVerified: schema.users.emailVerified,
         })
         .from(schema.users)
         .where(eq(schema.users.id, userId))
@@ -165,6 +173,8 @@ export function createDbCredentialLifecycleStore(
         .set({
           credentialState: "password_change_required",
           credentialStateReason: reason,
+          // An admin-set password: the address is to be verified again.
+          emailVerified: false,
           credentialVersion: sql`${schema.users.credentialVersion} + 1`,
           updatedAt: new Date(),
         })
@@ -179,6 +189,7 @@ export function createDbCredentialLifecycleStore(
           credentialState: previous.state,
           credentialStateReason: previous.reason,
           credentialVersion: previous.version,
+          emailVerified: previous.emailVerified,
           updatedAt: new Date(),
         })
         // Still flagged: a user who completed a change meanwhile must not be flagged again.
@@ -226,6 +237,8 @@ export function createDbCredentialLifecycleStore(
         ).rows?.filter((row) => row.status !== "revoked") ?? [];
       if (!live.some((row) => row.organization_id === organizationId)) return "not_member";
       if (live.some((row) => row.organization_id !== organizationId)) return "shared_identity";
+      // Tenant scoping covers every kind of account the user holds.
+      if (await holdsPortalAccountElsewhere(db, userId, organizationId)) return "shared_identity";
       return "eligible";
     },
   };
@@ -387,7 +400,7 @@ export function createUserProvisioningService(deps: {
       if (eligibility === "shared_identity")
         throw new ChartWardenError(
           "SHARED_IDENTITY_RESET_RESTRICTED",
-          "this global identity requires a platform-authorized reset",
+          "this account requires a platform-authorized reset",
           403,
         );
       if (eligibility === "inactive")

@@ -33,6 +33,7 @@ import type {
   PatientReader,
 } from "@chartwarden/types";
 import type { Claim837iInput, ClearinghouseContext } from "@chartwarden/x12-837-client";
+import { VOID_TOB } from "../void-claim";
 import {
   type Claim837iParties,
   type Rendered837i,
@@ -236,14 +237,13 @@ async function loadSubscriber(
 }
 
 /**
- * The payer control number of the claim this one replaces / voids. Null when there is none, none yet, or the
- * predecessor is not the same organization, provider entity and patient (a cross-patient or cross-tenant
- * predecessor must never lend its payer control number — it surfaces as a missing `payerClaimControlNumber`).
+ * The claim this one replaces / voids. Null when there is none or it is not the same organization, provider entity
+ * and patient (a cross-patient or cross-tenant predecessor must never lend its payer control number or content).
  */
-async function predecessorPayerClaimControlNumber(
+async function predecessorOf(
   deps: Claim837iLoaderDeps,
   claim: repositories.ClaimRecord,
-): Promise<string | null> {
+): Promise<repositories.ClaimRecord | null> {
   if (claim.replacesClaimId === null) return null;
   const predecessor = await deps.persistence.claimById(claim.replacesClaimId);
   if (
@@ -254,7 +254,7 @@ async function predecessorPayerClaimControlNumber(
   ) {
     return null;
   }
-  return predecessor.payerClaimControlNumber;
+  return predecessor;
 }
 
 interface LoadedOnce {
@@ -278,13 +278,18 @@ async function loadOnce(
   ) {
     return { ok: false, kind: "claim_not_found" };
   }
-  const [lines, admission, predecessorPccn, parties] = await Promise.all([
-    deps.persistence.linesForClaim(claim.id),
+  const predecessor = await predecessorOf(deps, claim);
+  // A void (TOB 818) carries the content of the claim it cancels, under its own id, control number and type of bill.
+  const content =
+    claim.tob === VOID_TOB && predecessor
+      ? { ...predecessor, id: claim.id, tob: claim.tob, replacesClaimId: claim.replacesClaimId }
+      : claim;
+  const [lines, admission, parties] = await Promise.all([
+    deps.persistence.linesForClaim(content === claim ? claim.id : predecessor!.id),
     deps.admission.resolveForRange(claim.organizationId, claim.patientId, {
       from: claim.serviceFrom,
       to: claim.serviceTo,
     }),
-    predecessorPayerClaimControlNumber(deps, claim),
     deps.parties.partiesFor({
       organizationId: claim.organizationId,
       providerEntityId: claim.providerEntityId,
@@ -295,11 +300,11 @@ async function loadOnce(
   ]);
 
   const documentResult = buildClaimDocument837iDetail({
-    claim,
+    claim: content,
     lines,
     claimControlNumber: args.claimControlNumber ?? claim.claimControlNumber,
     admissionDate: admission?.hospiceAdmissionDate ?? null,
-    predecessorPayerClaimControlNumber: predecessorPccn,
+    predecessorPayerClaimControlNumber: predecessor?.payerClaimControlNumber ?? null,
   });
   const claimGaps = [
     ...(documentResult.ok ? [] : documentResult.gaps),

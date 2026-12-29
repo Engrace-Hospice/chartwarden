@@ -87,6 +87,10 @@ describe("portal secure-link redemption helpers", () => {
 });
 
 describe("signed-in refusal copy", () => {
+  it("points an unverified address at a password reset as well as the sign-in link", () => {
+    expect(blockedMessage("SIGN_IN_EMAIL_UNVERIFIED")).toMatch(/reset your password/i);
+  });
+
   it("never shows a raw code and always offers a next step", () => {
     for (const code of [
       "SIGN_IN_ACCOUNT_NOT_ACTIVATED",
