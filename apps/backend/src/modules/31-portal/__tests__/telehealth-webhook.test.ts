@@ -6,7 +6,8 @@ import type { PortalRouteDeps } from "../routes/index";
 import { registerTelehealthRoutes } from "../routes/telehealth.routes";
 import { buildDailyTelehealthAdapter } from "../telehealth/vendor-adapter";
 
-const SECRET = "whsec";
+const SECRET = Buffer.from("synthetic-webhook-key").toString("base64");
+const TIMESTAMP = "1798300000";
 const adapter = buildDailyTelehealthAdapter(
   {
     NODE_ENV: "test",
@@ -27,28 +28,38 @@ async function makeApp() {
 
 // Key order and spacing a JSON.parse -> JSON.stringify round trip would NOT reproduce.
 const RAW = '{ "type" : "meeting.ended",  "payload":{"b":1,"a":2} }';
-const sign = (raw: string) => createHmac("sha256", SECRET).update(raw, "utf8").digest("hex");
+const sign = (raw: string) =>
+  createHmac("sha256", Buffer.from(SECRET, "base64"))
+    .update(`${TIMESTAMP}.${raw}`, "utf8")
+    .digest("base64");
+
+async function deliver(headers: Record<string, string>, payload?: string) {
+  const app = await makeApp();
+  return app.inject({
+    method: "POST",
+    url: "/api/v1/telehealth/webhooks/daily-co",
+    headers,
+    payload,
+  });
+}
+
+const signed = (raw: string) => ({
+  "content-type": "application/json",
+  "x-webhook-signature": sign(raw),
+  "x-webhook-timestamp": TIMESTAMP,
+});
 
 describe("telehealth vendor webhook", () => {
   it("accepts a body whose signature was computed over the exact raw bytes", async () => {
-    const app = await makeApp();
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/telehealth/webhooks/daily-co",
-      headers: { "content-type": "application/json", "x-webhook-signature": sign(RAW) },
-      payload: RAW,
-    });
-    expect(res.statusCode).toBe(200);
+    expect((await deliver(signed(RAW), RAW)).statusCode).toBe(200);
   });
 
   it("rejects a wrong signature with 401", async () => {
-    const app = await makeApp();
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/telehealth/webhooks/daily-co",
-      headers: { "content-type": "application/json", "x-webhook-signature": sign("other") },
-      payload: RAW,
-    });
-    expect(res.statusCode).toBe(401);
+    expect((await deliver(signed("other"), RAW)).statusCode).toBe(401);
+  });
+
+  it("rejects a delivery with no body, even one signed over an empty object", async () => {
+    const { "content-type": _unused, ...headers } = signed("{}");
+    expect((await deliver(headers)).statusCode).toBe(401);
   });
 });

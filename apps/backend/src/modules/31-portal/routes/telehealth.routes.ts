@@ -451,9 +451,9 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         Array.isArray(v) ? (v[0] ?? "") : String(v ?? ""),
       ]),
     );
-    const raw =
-      typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {});
-    const ok = adapter.verifyWebhookSignature(headers, raw);
+    // Only the received text can be verified; a parsed or absent body is refused, never re-serialised.
+    const ok =
+      typeof request.body === "string" && adapter.verifyWebhookSignature(headers, request.body);
     if (!ok) return reply.code(401).send({ received: false });
     return reply.code(200).send({ received: true });
   };
