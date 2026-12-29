@@ -21,10 +21,10 @@ import { createDbClient } from "@chartwarden/db";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { endVisitsForRevokedConsent } from "../src/modules/31-portal/jobs/telehealth-switch-off-sweep";
-import { buildM31ConsentRevokedGrantCascadeConsumer } from "../src/modules/31-portal/outbox-consumers/m39-consent-revoked";
 import { buildM31EncounterSignedTelehealthConsumer } from "../src/modules/31-portal/outbox-consumers/m8-encounter-signed-telehealth";
 import { buildM31VisitCancelledTelehealthConsumer } from "../src/modules/31-portal/outbox-consumers/m17-visit-cancelled-telehealth";
 import { buildM31VisitRescheduledTelehealthConsumer } from "../src/modules/31-portal/outbox-consumers/m17-visit-rescheduled-telehealth";
+import { buildM31ConsentRevokedGrantCascadeConsumer } from "../src/modules/31-portal/outbox-consumers/m39-consent-revoked";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;

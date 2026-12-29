@@ -11,10 +11,6 @@ export {
   scheduleM31VendorSwitchOffJob,
 } from "./cron-workers";
 export {
-  type ConsentRevokedVisitCloseDeps,
-  endVisitsForRevokedConsent,
-} from "./telehealth-switch-off-sweep";
-export {
   M31_LATE_JOIN_WINDOW_MS,
   lateJoinEndReason,
   runLateJoinWatchdogOnce,
@@ -45,4 +41,8 @@ export {
   type SignatureReminderSweepDeps,
   runSignatureReminderSweepOnce,
 } from "./signature-reminder-sweep";
+export {
+  type ConsentRevokedVisitCloseDeps,
+  endVisitsForRevokedConsent,
+} from "./telehealth-switch-off-sweep";
 export { M31_PLATFORM_JOB_ID, wireM31Tenancy } from "./wiring";

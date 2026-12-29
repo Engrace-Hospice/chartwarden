@@ -84,9 +84,7 @@ function recordClosed(
     { organizationId, userId: M31_WORKER_SYSTEM_USER_ID },
     async (scoped) => {
       const tx = scoped as unknown as DbClient;
-      await tx.execute(
-        sql`SELECT set_config('app.correlation_id', ${correlationId}, true)`,
-      );
+      await tx.execute(sql`SELECT set_config('app.correlation_id', ${correlationId}, true)`);
       // A recording is written down as stopped only when the vendor confirmed it in this pass. Otherwise
       // the flags and the id stay as they are, for follow-up in the vendor's console.
       const stoppedHere = room.vendorRecordingId !== null && recordingStopped;

@@ -1771,6 +1771,7 @@ import {
 // F-222 (#248) — M31's first cron: the daily post-discharge-grace sweep (replaces the unbuilt `m6.admission.discharged` push).
 import {
   M31_PLATFORM_JOB_ID,
+  endVisitsForRevokedConsent,
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
@@ -1778,7 +1779,6 @@ import {
   scheduleM31LateJoinWatchdogJob,
   scheduleM31PostDischargeGraceJob,
   scheduleM31SignatureReminderJob,
-  endVisitsForRevokedConsent,
   scheduleM31VendorSwitchOffJob,
   wireM31Tenancy,
 } from "./modules/31-portal/jobs/index";
