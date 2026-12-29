@@ -506,6 +506,9 @@
   }
 
   .wx-portal-auth-heading p,
+  .wx-portal-auth-note a {
+    text-decoration: underline;
+  }
   .wx-portal-auth-help {
     margin: var(--space-2) 0 0;
     color: var(--color-on-surface-variant);

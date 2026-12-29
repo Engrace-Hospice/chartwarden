@@ -44,10 +44,13 @@ export function useValidationSummary(client: ApiClient): { state: State; retry: 
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt re-runs the read after "Try again".
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setState({ status: "loading" });
     const read = async (): Promise<State> => {
       try {
-        const r = await client.GET("/api/v1/billing/claim-validation-summary");
+        const r = await client.GET("/api/v1/billing/claim-validation-summary", {
+          signal: controller.signal,
+        });
         return r.error || !r.data?.byOutcome
           ? { status: "error" }
           : { status: "ok", summary: r.data };
@@ -60,6 +63,7 @@ export function useValidationSummary(client: ApiClient): { state: State; retry: 
     });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [client, attempt]);
   return { state, retry };
