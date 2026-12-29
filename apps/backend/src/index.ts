@@ -1768,10 +1768,12 @@ import {
   registerM31PublishedSeams,
   registerPortalAbacPredicates,
   registerPortalErasers,
+  seamPortalAbacPorts,
 } from "./modules/31-portal/index";
 // F-222 (#248) — M31's first cron: the daily post-discharge-grace sweep (replaces the unbuilt `m6.admission.discharged` push).
 import {
   M31_PLATFORM_JOB_ID,
+  endVisitsForRevokedConsent,
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
@@ -16350,6 +16352,28 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           buildM31ConsentRevokedGrantCascadeConsumer({
             db: dbHandle.db,
             events: m31Events,
+            // A revoked telehealth consent ends the patient's open video visits.
+            endTelehealthVisits: (organizationId, patientId) =>
+              endVisitsForRevokedConsent(
+                {
+                  db: dbHandle.db,
+                  events: m31Events,
+                  vendor: telehealthAdapter,
+                  roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+                    scheme: m31PortalSealScheme,
+                  }),
+                  consentActive: (org, patient) =>
+                    seamPortalAbacPorts.consentActive({
+                      organizationId: org,
+                      patientId: patient,
+                      consentType: "telehealth_consent",
+                      sessionClass: "staff",
+                    }),
+                  warn: (message, context) => app.log.warn(context, message),
+                },
+                organizationId,
+                patientId,
+              ),
             // GAP-171 — M31 ACKs its leg of the §2.2.3 revocation cascade so it can reach `completed`.
             ackCascade: ({ organizationId, consentRecordId }) =>
               recordCascadeAckForOrg(dbHandle.db, {

@@ -2731,6 +2731,25 @@ controls:
       owner: privacy-officer
       review_by: 2027-03-31
 
+  - id: CW-AC-60
+    title: >-
+      Telehealth consent is a condition of the whole video visit: both joins require it, and withdrawing it ends the patient's open video visits at the vendor and records them as ended, with the visit's audit trail
+    hipaa: ["164.508(b)(5)", "164.312(a)(1)"]
+    soc2: ["CC6.1", "P2.1"]
+    status: partial
+    evidence:
+      - file: apps/backend/src/modules/31-portal/outbox-consumers/m39-consent-revoked.ts
+      - file: apps/backend/src/modules/31-portal/jobs/telehealth-switch-off-sweep.ts
+      - script: test:m31:portal-telehealth-consumers:live
+      - script: test:m31:portal-telehealth-authz:live
+    gap:
+      reason: >-
+        Scope is withdrawal of consent, applied on delivery of the revocation event; a room is recorded as closed only
+        once the vendor confirms it, with retries. Consent expiry during a visit is outside this row. To be verified
+        against the vendor before native video is activated.
+      owner: engineering
+      review_by: 2027-03-31
+
   - id: CW-AC-35
     title: >-
       The claims-billing add-on's patient census is a bulk read of every active patient id of an org by a scheduled job, so it leaves its own read trail and never persists an identifier: each pass writes ONE m35.patient_census.run audit event per org on the system actor (the organization, the period key and the seen/inserted counts only, never a patient id or pseudonym; a pass that fails for any reason, including a missing pseudonym key before any id is read, writes a failure event that records that a pass was ATTEMPTED and still raises its ORIGINAL error even if that event cannot be written (the audit failure is logged); a pass whose success event cannot be written is a failure ops sees: the error is thrown after the drift check, which does not depend on it, and the other orgs of the fan-out are unaffected), registered in the action catalog with compliance retention. M5's reader returns ids only (no name, MRN or DOB) under the org's RLS scope, every id is HMAC-pseudonymized in memory with the billing key and only the 32-hex pseudonym is written to patient_active_period (a rerun inserts nothing; no raw id reaches the table or a log); the pseudonym key is a random 32-byte key minted once platform-wide, wrapped under the separate M35_PSEUDONYM_KEY_KEK ring and stored in the platform-only patient_pseudonym_key table (no tenant grant; without the KEK the provider fails closed and no census runs), the epoch of the key that produced each row is stored beside it, and the counter reads only the newest epoch recorded for a period. The stored key row (key_material_ciphertext) is in one of two formats, told apart by its first byte: 0x01 (the earlier envelope, what M35_PSEUDONYM_SEAL_SCHEME=legacy, the default, writes) or 0x80 (the shared seal envelope, written when the setting is bound), a read dispatches on that byte and refuses any other, nothing is rewritten, and a release older than the dual-read release cannot read a 0x80 row. KEY ROTATION: a new key epoch starts a new pseudonym space, so a patient discharged before a mid-period rotation exists only under the old epoch and drops out of that period's count (accepted while keys rotate yearly)
