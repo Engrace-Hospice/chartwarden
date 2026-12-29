@@ -2288,6 +2288,30 @@ controls:
       owner: privacy-officer
       review_by: 2027-02-23
 
+  - id: CW-AC-59
+    title: Account recovery and address verification are scoped across tenants
+    hipaa: ["164.312(a)(1)", "164.312(d)"]
+    soc2: ["CC6.1", "CC6.2", "CC6.3"]
+    status: partial
+    evidence:
+      - script: test:m2:account-scoping:live
+      - script: test:m2:auditor-redemption:live
+      - ci: "M2 account tenant scoping"
+      - file: apps/backend/src/modules/02-identity/portal-invitee-user.ts
+      - file: apps/backend/src/modules/02-identity/credential-lifecycle.ts
+      - file: apps/backend/src/modules/02-identity/identity-stores-db.ts
+      - file: packages/auth/src/identity/auth.ts
+      - file: apps/backend/__tests__/account-tenant-scoping.live.test.ts
+    note: >-
+      A tenant's credential reset or deactivation is refused when the person holds a membership or an answered portal
+      account at another tenant. The first verification of an identity's address (portal invitation accept, auditor link
+      redemption, first-administrator accept, emailed reset) clears earlier sign-in state. A reset of an already verified
+      identity ends sessions only.
+    gap:
+      reason: Coverage is partial; the remaining items are tracked outside the repository.
+      owner: security-officer
+      review_by: 2027-03-31
+
   - id: CW-AU-01
     title: Audit controls — PHI reads and writes leave an integrity-checked trail
     hipaa: ["164.312(b)", "164.312(c)(1)"]

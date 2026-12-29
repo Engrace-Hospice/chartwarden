@@ -713,7 +713,7 @@ export {
 } from "./erasers/identity-eraser";
 export { type OrgDataWritten, createOrgDataWriteScope } from "./org-data-write-scope";
 
-export { createPortalInviteeUserPort } from "./portal-invitee-user";
+export { claimMailbox, createPortalInviteeUserPort } from "./portal-invitee-user";
 // ADR-0049 Phase 4 — the unauthenticated tenant-discovery routes + their database lookups (migration 1148).
 export { createDbPublicTenantLookups, createUserMayUseTenantHost } from "./public-tenant-db";
 // GAP-115 — the org-admin surface's published types (the cipher port the composition root binds).

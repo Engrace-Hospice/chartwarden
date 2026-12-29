@@ -268,7 +268,12 @@ describe.skipIf(!DB_URL)(
         await store.completePasswordChange(userId, flagged);
         await store.restoreCredentialState(
           userId,
-          { state: "password_change_required", reason: "admin_provisioned", version: 1 },
+          {
+            state: "password_change_required",
+            reason: "admin_provisioned",
+            version: 1,
+            emailVerified: false,
+          },
           flagged,
         );
         expect(await store.state(userId)).toMatchObject({ state: "active", version: flagged });

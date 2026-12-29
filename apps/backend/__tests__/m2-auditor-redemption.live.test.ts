@@ -429,6 +429,35 @@ describe.skipIf(!DB_URL)("M2/M3 auditor magic-link redemption — LIVE Postgres"
     expect(write.json().error?.code ?? write.json().code).toBe("AUDITOR_READ_ONLY");
   });
 
+  it("first verification of the address starts sign-in afresh", async () => {
+    const eng = await engagement(ORG_A);
+    const email = `auditor${++seq}@survey.test`;
+    const { rows } = await admin.query(
+      'INSERT INTO "user" (email,name,email_verified) VALUES ($1,$2,false) RETURNING id',
+      [email, "Ada Auditor"],
+    );
+    const userId = rows[0].id as string;
+    await admin.query(
+      "INSERT INTO account (user_id, account_id, provider_id, password_hash) VALUES ($1,$2,'credential','x')",
+      [userId, userId],
+    );
+    await admin.query(
+      "INSERT INTO passkey (user_id, credential_id, public_key) VALUES ($1,$2,'pk')",
+      [userId, `cred-${seq}`],
+    );
+
+    const { token } = await link(ORG_A, eng, email);
+    expect((await redeem(ORG_A, token)).statusCode).toBe(200);
+
+    const left = await admin.query(
+      `SELECT (SELECT count(*)::int FROM account WHERE user_id=$1) AS passwords,
+              (SELECT count(*)::int FROM passkey WHERE user_id=$1) AS passkeys,
+              (SELECT count(*)::int FROM session WHERE user_id=$1) AS sessions`,
+      [userId],
+    );
+    expect(left.rows[0]).toEqual({ passwords: 0, passkeys: 0, sessions: 1 });
+  });
+
   it("REFUSES a replay (409), audits the refusal, and mints no second session", async () => {
     const eng = await engagement(ORG_A);
     const { token, email } = await link(ORG_A, eng);

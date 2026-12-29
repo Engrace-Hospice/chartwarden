@@ -3,6 +3,7 @@
 // Every one is a locally-declared STRUCTURAL port: M31's manifest `dependsOn` carries no edge to M2 / M6 / M16 /
 // M22 / M39, so the owning module's own function is bound here by the root instead of being imported (the F-160
 // `CapConsumerStore` shape). A port left unbound makes the route that needs it answer 503 — never a fake success.
+import type { DbClient } from "@chartwarden/db";
 import type { PortalAccessGrantKind, PortalAccountRelationship } from "@chartwarden/types";
 
 /** M2 — find-or-create the identity (`user` row) an invited portal caregiver will sign in as. */
@@ -12,8 +13,8 @@ export interface PortalInviteeUserPort {
     organizationId: string,
     input: { readonly email: string; readonly displayName: string },
   ): Promise<{ readonly userId: string }>;
-  /** Mark the invitee's email verified — the accepted token was delivered to that address. */
-  markEmailVerified(organizationId: string, userId: string): Promise<void>;
+  /** In the accept transaction: the token reached the invitee's inbox, so the identity is claimed for its owner. */
+  claimMailboxInTx(tx: DbClient, userId: string): Promise<void>;
 }
 
 /** M39 — the governing portal-access consent record an access grant is minted under. */
