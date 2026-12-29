@@ -121,8 +121,8 @@ function resultOutcome(r: RuleResult): "pass" | "fail" | "warn" | "info" {
  * ATTESTED telehealth recertification face-to-face whose encounter date falls in the claim span (dates of service
  * from 2027-01-01). In-person encounters are never reported. The line rides the LOC period covering the
  * encounter date (the `claim_line` model requires one) and the claim's site Q-code; the 837I builder emits
- * the G0679 HCPCS for it, not the Q-code. Units / charge are the UNCONFIRMED constants in
- * `@chartwarden/billing` (`G0679_UNITS_PER_ENCOUNTER`, `G0679_UNIT_CHARGE_CENTS`).
+ * the G0679 HCPCS for it, not the Q-code. Units / charge are `G0679_UNITS_PER_ENCOUNTER` and
+ * `G0679_UNIT_CHARGE_CENTS` from `@chartwarden/billing`.
  */
 export function buildG0679LineInputs(args: {
   readonly orgId: string;

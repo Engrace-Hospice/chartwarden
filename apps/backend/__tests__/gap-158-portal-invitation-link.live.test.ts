@@ -56,7 +56,7 @@ describe.skipIf(!DB_URL)("GAP-158 portal invitation -> caregiver link, LIVE Post
           users.set(input.email, id);
           return { userId: id };
         },
-        markEmailVerified: async () => undefined,
+        claimMailboxInTx: async () => undefined,
       },
       consent: {
         governingConsent: async () => ({ consentRecordId, consentVersion: "1" }),

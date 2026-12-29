@@ -34,7 +34,7 @@ import {
   consumeAuditorLinkRow,
   findAuditorLinkByToken,
 } from "./auditor-magic-link-store";
-import { createPortalInviteeUserPort } from "./portal-invitee-user";
+import { claimMailbox, createPortalInviteeUserPort } from "./portal-invitee-user";
 
 export type AuditorRefusalReason =
   | "unknown_link"
@@ -288,10 +288,7 @@ export async function redeemAuditorLink(
         if (!(await consumeAuditorLinkRow(tx, link, now))) return refuse(link, "consumed");
 
         // The link was delivered to this mailbox only: redeeming it proves control of the address.
-        await tx
-          .update(schema.users)
-          .set({ emailVerified: true, updatedAt: now })
-          .where(and(eq(schema.users.id, userId), eq(schema.users.emailVerified, false)));
+        await claimMailbox(tx, userId);
 
         let membershipId = membership?.id;
         if (!membershipId) {

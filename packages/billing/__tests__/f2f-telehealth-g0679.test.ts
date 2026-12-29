@@ -173,9 +173,17 @@ describe("f2f_g0679_hold — every source ends as a line or a named hold", () =>
     lines: readonly ClaimLineSnapshot[] = [g0679Line()],
   ) => g0679HoldReasons(ctx2027([f2f(...sources)], lines));
 
-  it("holds every claim that needs a G0679 line while units and charge are unconfirmed", () => {
+  it("bills one unit at one cent", () => {
+    expect([G0679_UNITS_PER_ENCOUNTER, G0679_UNIT_CHARGE_CENTS]).toEqual([1, 1]);
+  });
+
+  it("holds an attested, sourced encounter while the switch is off and releases it when on", () => {
+    const facts = ctx2027([f2f(source())], [g0679Line()]);
     expect(G0679_BILLING_CONFIRMED).toBe(false);
-    expect(reasons([source()])).toEqual(["units_and_charge_unconfirmed"]);
+    expect(g0679HoldReasons(facts)).toEqual(["billing_not_released"]);
+    expect(f2fG0679Hold.check(facts, {}).passed).toBe(false);
+    expect(f2fHoldsSend(facts)).toBe(true);
+    expect(g0679HoldReasons(facts, true)).toEqual([]);
   });
 
   it("does not hold a claim with no telehealth encounter and no G0679 line, or a void", () => {
@@ -224,7 +232,9 @@ describe("f2f_g0679_hold — every source ends as a line or a named hold", () =>
   });
 
   it("holds the send on the same facts, and leaves a claim without telehealth alone", () => {
-    expect(f2fHoldsSend(ctx2027([f2f(source())], [g0679Line()]))).toBe(true);
+    expect(f2fHoldsSend(ctx2027([f2f(source())], [g0679Line({ sourceFaceToFaceId: null })]))).toBe(
+      true,
+    );
     expect(f2fHoldsSend(ctx2027([]))).toBe(false);
   });
 });

@@ -469,6 +469,7 @@ import { FUNERAL_LINK_TTL_SEC } from "./modules/02-identity/identity-ports";
 import {
   M2_OUTBOX_EVENTS,
   buildM2ConsentRevokedConsumer,
+  claimMailbox,
   createAuditorEnrolment,
   createAuditorLinkEmailDelivery,
   createDbCollaboratorLinkStore,
@@ -3733,7 +3734,7 @@ type ProcessRole = "all" | "api" | "worker" | "listener";
  * this module can never trip that guard itself; calling the exported function directly sidesteps
  * that instead of duplicating ~1200 lines of composition-root wiring into a second file.
  */
-function buildFirstAdminAcceptanceService(deps: {
+export function buildFirstAdminAcceptanceService(deps: {
   db: DbClient;
   platformDb: DbClient;
   auditBypass: PlatformBypassAuditor<DbClient>;
@@ -3802,7 +3803,7 @@ function buildFirstAdminAcceptanceService(deps: {
                 .insert(schema.users)
                 .values({
                   email,
-                  emailVerified: true,
+                  emailVerified: false,
                   name: args.displayName ?? invitation.inviteeFullName,
                 })
                 .onConflictDoNothing({ target: schema.users.email });
@@ -3812,6 +3813,8 @@ function buildFirstAdminAcceptanceService(deps: {
                 .where(eq(schema.users.email, email))
                 .limit(1);
               if (!user) throw new Error("first-admin user resolution failed");
+              // The invitation is emailed to this address only, so redeeming it is the owner's proof.
+              await claimMailbox(tx as unknown as DbClient, user.id);
 
               let [membership] = await tx
                 .select()

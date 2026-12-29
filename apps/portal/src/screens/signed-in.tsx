@@ -38,7 +38,7 @@ export function blockedMessage(reason: string | null): string {
     case "SIGN_IN_ACCOUNT_NOT_ACTIVE":
       return "This portal account is on hold. Please contact your care team.";
     case "SIGN_IN_EMAIL_UNVERIFIED":
-      return "Your email address isn't verified yet. Use the emailed sign-in link to verify it.";
+      return "Your email address isn't verified yet. Reset your password, or use the emailed sign-in link, to verify it.";
     case "SIGN_IN_NO_ACTIVE_GRANT":
       return "This account doesn't have access to anyone's records right now. Your care team can help.";
     case "SIGN_IN_ORGANIZATION_NOT_ACTIVE":

@@ -143,7 +143,7 @@ export function toAppealClaimCopy(
     lines: lines.map((line) => ({
       lineNumber: line.lineNumber,
       revenueCode: line.revenueCode,
-      hcpcsCode: line.qCode ?? null,
+      hcpcsCode: line.hcpcsCode ?? line.qCode ?? null,
       serviceFrom: line.serviceDateFrom,
       serviceTo: line.serviceDateTo,
       units: line.unitCount,

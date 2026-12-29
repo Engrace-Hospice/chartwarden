@@ -66,6 +66,13 @@ export function PortalAcceptInvitation(): JSX.Element {
               description="Sign in with the email address your hospice team invited to the portal."
             />
             <InlineAlert tone="success">Your invitation was accepted.</InlineAlert>
+            <p className="wx-portal-auth-note">
+              For your security, any password or passkey set up for this email address before now
+              may have been removed. Use the emailed sign-in link, or{" "}
+              {/* The reset page belongs to the staff app served on the same host, so this is a full page load. */}
+              <a href="/forgot">Reset your password</a>. After resetting, come back to this family
+              portal to sign in.
+            </p>
             <Link className="wx-portal-auth-primary-link" to="/">
               Continue to sign in →
             </Link>

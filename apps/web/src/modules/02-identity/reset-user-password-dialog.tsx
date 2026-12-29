@@ -71,7 +71,7 @@ export function ResetUserPasswordDialog({
       setStepUpRequired(code === "STEP_UP_REQUIRED");
       setError(
         code === "SHARED_IDENTITY_RESET_RESTRICTED"
-          ? "This identity is shared across organizations. An authorized platform administrator must reset it."
+          ? "This account can't be reset here. An authorized platform administrator must reset it."
           : code === "USER_INACTIVE"
             ? "An inactive account cannot be reset. Reactivate the account first if appropriate."
             : code === "STEP_UP_REQUIRED"
