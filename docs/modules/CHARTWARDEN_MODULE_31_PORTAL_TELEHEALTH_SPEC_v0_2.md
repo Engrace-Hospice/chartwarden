@@ -1112,6 +1112,8 @@ export function initM31(reg: SeamRegistry): void {
 
 ### 4.5 Telehealth Adapter Contract (D1)
 
+> **Proposed extension (not built):** [provider-independent telehealth architecture](./module-31-telehealth/CHARTWARDEN_M31_TELEHEALTH_PROVIDER_ARCHITECTURE.md), [ADR-0118](../adr/ADR-0118-provider-independent-telehealth-sessions.md).
+
 ```typescript
 // packages/telehealth-client/src/provider.ts
 export interface TelehealthProvider {

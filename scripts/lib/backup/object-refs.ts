@@ -95,6 +95,33 @@ export const NOT_OBJECT_STORE_REFS: Readonly<Record<string, string>> = {
   "ai_model_backend.artifact_storage_ref": "model registry reference, not a tenant object",
 };
 
+/**
+ * Destruction records: columns naming an object the store has DESTROYED. No object is required for them after a restore; the
+ * coordinated drill requires the rows themselves to come back intact ({@link destructionRecordCheck}).
+ */
+export const DESTRUCTION_RECORDS: readonly {
+  readonly table: string;
+  readonly keyColumn: string;
+}[] = [{ table: "object_destruction_tombstone", keyColumn: "object_key" }];
+
+/**
+ * The restored database's destruction records against the source's, one `table organization key` string per row. No source row
+ * is a failure (nothing was compared). Keys are never printed: they carry patient ids.
+ */
+export function destructionRecordCheck(
+  source: readonly string[],
+  restored: readonly string[],
+): Check {
+  const wanted = [...source].sort();
+  const got = [...restored].sort();
+  const sameKeys = wanted.length === got.length && wanted.every((k, i) => k === got[i]);
+  return {
+    name: "destruction records restore intact: row count and keys equal the source's (no object is required for them)",
+    ok: wanted.length > 0 && sameKeys,
+    detail: `source ${wanted.length} row(s), restored ${got.length}; keys ${sameKeys ? "equal" : "differ"}`,
+  };
+}
+
 export const OBJECT_REF_COLUMN_PATTERN =
   "(object_key|storage_key|storage_uri|file_uri|storage_ref)$";
 
@@ -131,6 +158,7 @@ export function unclassifiedRefColumns(discovered: readonly string[]): string[] 
       s.legacyKeyColumn ? [`${s.table}.${s.legacyKeyColumn}`] : [],
     ),
     ...Object.keys(NOT_OBJECT_STORE_REFS),
+    ...DESTRUCTION_RECORDS.map((r) => `${r.table}.${r.keyColumn}`),
   ]);
   return discovered.filter((c) => !known.has(c)).sort();
 }

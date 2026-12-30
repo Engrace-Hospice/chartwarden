@@ -2174,6 +2174,36 @@ describe("M8 visit modality — sign body and the legacy confirm route", () => {
   });
 });
 
+describe("POST /face-to-face-link guards", () => {
+  const F2F_ROW = "f2f00000-0000-4000-8000-000000000001";
+  const link = async (headers: Record<string, string>, faceToFaceEncounterId = F2F_ROW) => {
+    const { app } = makeServer();
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/encounters/${ENC_BY_RN}/face-to-face-link`,
+      headers,
+      payload: { faceToFaceEncounterId },
+    });
+    await app.close();
+    return res;
+  };
+
+  it("409 once the note has left draft", async () => {
+    const res = await link(RN);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("ILLEGAL_TRANSITION");
+  });
+
+  it("403 for a caller who may not author, and for someone else's note", async () => {
+    expect((await link(VIEWER)).statusCode).toBe(403);
+    expect((await link(RN2)).statusCode).toBe(403);
+  });
+
+  it("422 for a malformed row id", async () => {
+    expect((await link(RN, "not-a-uuid")).statusCode).toBe(422);
+  });
+});
+
 describe("WF09 — the fall a follow-up visit follows up", () => {
   const FALL_A = "f1111111-1111-4111-8111-111111111111"; // 2026-06-18, two days before the visit
   const FALL_B = "f2222222-2222-4222-8222-222222222222"; // 2026-06-01

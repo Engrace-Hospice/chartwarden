@@ -30,10 +30,12 @@ import type { ActiveOrgEnumerator } from "../src/bootstrap/active-org-enumerator
 import { createOutboxDispatcher } from "../src/bootstrap/outbox-dispatcher";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { createDbAdmissionRouteService } from "../src/modules/06-admission/admission-route-service-db";
+import { addCalendarDays } from "../src/modules/06-admission/certification/window-math";
 import {
   M6_OUTBOX_EVENTS,
   buildM6DocumentBackrefConsumer,
 } from "../src/modules/06-admission/index";
+import { orgToday } from "../src/modules/06-admission/readmission-service-db";
 import type { RenderSourcesPort } from "../src/modules/06-admission/render-payloads";
 import { SYSTEM_F2F_ACTOR } from "../src/modules/06-admission/routes/service";
 import { M7_OUTBOX_EVENTS } from "../src/modules/07-care-plan/index";
@@ -434,7 +436,7 @@ describe.skipIf(!DB_URL)("F-100 — M6's six CoP documents render + back-ref, LI
       ORG_A,
       f2f.id,
       f2f.version,
-      new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      addCalendarDays(orgToday(), -1), // the ORG's day, as the service reads it
     );
     const attested = await svc.attestF2f(
       ORG_A,
@@ -596,7 +598,7 @@ describe.skipIf(!DB_URL)("F-100 — M6's six CoP documents render + back-ref, LI
       ORG_A,
       f2f.id,
       f2f.version,
-      new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      addCalendarDays(orgToday(), -1), // the ORG's day, as the service reads it
     );
     await svc.attestF2f(ORG_A, f2f.id, done.version, MD, F2F_ATTESTATION_NARRATIVE);
     await settle();

@@ -9,12 +9,46 @@
 // of M6's schema, so no `dependsOn` edge is created. The composition layer hands the descriptor to M6's
 // writer; both commit or both abort. The abort is structural: `transitionEncounter` throws on a failed
 // Layer-3 gate or stale step-up, so the plan (and therefore the M6 write) is never produced.
-import type { EncounterDiscipline, FaceToFaceEncounterId, LocalDate } from "@chartwarden/types";
+import {
+  type EncounterDiscipline,
+  type EncounterType,
+  type F2fLinkTarget,
+  type FaceToFaceEncounterId,
+  type LocalDate,
+  NotFoundError,
+  ValidationError,
+} from "@chartwarden/types";
 import {
   type EncounterState,
   type EncounterTransition,
   transitionEncounter,
 } from "../lifecycle/encounter";
+
+/**
+ * May this note carry a link to that F2F row? The note must be a face-to-face note, and the row must be the
+ * same patient's, on the same admission, and still open (never attested or entered in error). Every refusal
+ * about the row is the same not-found, so the answer says nothing about rows the caller cannot use.
+ */
+export function assertF2fLinkable(
+  target: F2fLinkTarget | null,
+  note: {
+    readonly encounterType: EncounterType;
+    readonly patientId: string;
+    readonly admissionId: string;
+  },
+): void {
+  if (note.encounterType !== "face_to_face") {
+    throw new ValidationError("only a face-to-face note can be linked to a face-to-face", []);
+  }
+  if (
+    target === null ||
+    target.patientId !== note.patientId ||
+    target.admissionId !== note.admissionId ||
+    (target.status !== "scheduled" && target.status !== "completed")
+  ) {
+    throw new NotFoundError("face_to_face_encounter");
+  }
+}
 
 /**
  * The cross-module write M8 asks M6 to perform inside the same transaction (D1). A plain data

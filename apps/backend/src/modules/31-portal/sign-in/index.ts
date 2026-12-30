@@ -99,7 +99,7 @@ export function accountRefusal(account: PortalSignInAccount): PortalStateError |
   if (!account.userEmailVerified) {
     return new PortalStateError(
       "SIGN_IN_EMAIL_UNVERIFIED",
-      "verify your email address with the sign-in link before opening the portal",
+      "verify your email address by resetting your password by email, or with a sign-in link, before opening the portal",
     );
   }
   if (account.liveGrantCount < 1) {

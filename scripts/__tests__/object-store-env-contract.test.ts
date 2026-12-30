@@ -224,11 +224,12 @@ describe("local docker-compose.yml (RustFS) and CI use the OBJECT_STORE_* contra
     const ciText = read(".github/workflows/ci.yml");
     const ci = yaml.load(ciText) as { jobs: Record<string, { env?: Record<string, string> }> };
     const jobs = Object.entries(ci.jobs).filter(
-      ([, j]) => j.env?.OBJECT_STORE_ENDPOINT !== undefined,
+      ([, j]) => j.env?.OBJECT_STORE_ACCESS_KEY !== undefined,
     );
     expect(jobs.map(([name]) => name)).toEqual(["e2e"]);
     const e = jobs[0]?.[1].env ?? {};
-    expect(e.OBJECT_STORE_ENDPOINT).toBe("http://localhost:9000");
+    // Docker assigns the host port at run time, so the RustFS step exports the endpoint.
+    expect(ciText).toContain('echo "OBJECT_STORE_ENDPOINT=http://$addr" >> "$GITHUB_ENV"');
     expect(e.OBJECT_STORE_ACCESS_KEY).toBe("chartwarden");
     expect(e.OBJECT_STORE_SECRET_KEY).toBe("chartwarden-object-store-ci-secret");
     expect(e.OBJECT_STORE_REGION).toBe("us-east-1");

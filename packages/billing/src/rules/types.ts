@@ -217,6 +217,8 @@ export interface ClaimLineSnapshot {
   readonly icdPointerPositions: readonly number[];
   /** M8 encounter ids backing this line (drive the EVV + billability + SIA rules). */
   readonly backingEncounterIds: readonly string[];
+  /** The M6 face-to-face a G0679 line reports (`claim_line.source_face_to_face_id`). */
+  readonly sourceFaceToFaceId?: string | null;
 }
 
 /** A resolved election period (M6 `ElectionPeriodReader`). `effectiveTo === null` ⇒ open period. */
@@ -250,6 +252,15 @@ export interface CertificationSnapshot {
  */
 export type F2fModality = "in_person" | "telehealth";
 
+/** One telehealth face-to-face record dated inside the claim span (M6), whatever its status. */
+export interface TelehealthF2fSource {
+  readonly faceToFaceId: string;
+  readonly encounterDate: IsoDate;
+  readonly status: "scheduled" | "completed" | "attested" | "entered_in_error";
+  /** An attested in-person encounter stands for the same benefit period. */
+  readonly supersededByInPerson: boolean;
+}
+
 /**
  * Face-to-face attestation facts (M6 `FaceToFaceReader`); required for periods ≥ 3. M6 also returns a
  * TELEHEALTH encounter whose date falls in the claim span even when its (next) period does not overlap the
@@ -262,6 +273,12 @@ export interface FaceToFaceSnapshot {
   readonly encounterDate: IsoDate | null;
   /** FY2027 (CR 14495) — drives the G0679 line; `null` = modality not recorded. */
   readonly modality: F2fModality | null;
+  /** Every telehealth record of this period in the claim span; `encounterDate` above is only the period pick. */
+  readonly telehealthSources: readonly TelehealthF2fSource[];
+  /** A record this period relied on was entered in error and nothing attested replaces it yet. */
+  readonly correctionHold?: boolean;
+  /** Encounter dates of this period's telehealth records that were entered in error. */
+  readonly correctedTelehealthDates?: readonly string[];
 }
 
 /** A level-of-care period within the claim range (M6 `LevelOfCareReader`). */

@@ -15,6 +15,7 @@
 import { type DbClient, schema } from "@chartwarden/db";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
+const ORGANIZATION = schema.organizations;
 const PROVIDER = schema.providerEntities;
 const LOCATION = schema.locations;
 
@@ -113,6 +114,20 @@ export interface FoundationSiteReader {
     organizationId: string,
     providerEntityId: string,
   ): Promise<string | null>;
+  /** M6 — the hospice identity recorded on a telehealth face-to-face: the organization and the provider
+   *  entity as stored now. Null when the provider entity is not found in the org. */
+  hospiceIdentity(
+    tx: DbClient,
+    organizationId: string,
+    providerEntityId: string,
+  ): Promise<{
+    readonly organizationId: string;
+    readonly organizationLegalName: string;
+    readonly providerEntityId: string;
+    readonly providerLegalName: string;
+    readonly ccn: string;
+    readonly npi: string;
+  } | null>;
   /**
    * M23's 837I billing-provider loop (2010AA): legal name, NPI, the SEALED EIN (`tax_id_encrypted`; the caller opens it
    * with M2's tax-id cipher) and the raw `addresses` jsonb. Null when the provider entity is not found in the org.
@@ -279,6 +294,23 @@ export function buildFoundationSiteReader(): FoundationSiteReader {
         .where(and(eq(PROVIDER.id, providerEntityId), eq(PROVIDER.organizationId, organizationId)))
         .limit(1);
       return provider?.legalName ?? null;
+    },
+
+    async hospiceIdentity(tx, organizationId, providerEntityId) {
+      const [row] = await tx
+        .select({
+          organizationId: ORGANIZATION.id,
+          organizationLegalName: ORGANIZATION.legalName,
+          providerEntityId: PROVIDER.id,
+          providerLegalName: PROVIDER.legalName,
+          ccn: PROVIDER.ccn,
+          npi: PROVIDER.npi,
+        })
+        .from(PROVIDER)
+        .innerJoin(ORGANIZATION, eq(ORGANIZATION.id, PROVIDER.organizationId))
+        .where(and(eq(PROVIDER.id, providerEntityId), eq(PROVIDER.organizationId, organizationId)))
+        .limit(1);
+      return row ?? null;
     },
 
     async providerEntityBillingFacts(tx, organizationId, providerEntityId) {

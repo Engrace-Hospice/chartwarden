@@ -71,5 +71,8 @@ export * from "./seams/index";
 export * from "./sign-in";
 export * from "./telehealth/index";
 // GAP-051 - the config-driven Daily.co binding for the telehealth routes.
-export { buildDailyTelehealthAdapter } from "./telehealth/vendor-adapter";
+export {
+  TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+  buildDailyTelehealthAdapter,
+} from "./telehealth/vendor-adapter";
 export * from "./write-paths/index";
