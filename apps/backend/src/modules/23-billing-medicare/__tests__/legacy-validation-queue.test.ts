@@ -1,7 +1,34 @@
 import type { Job } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
-import { migrateLegacyValidationRunJobs } from "../jobs/legacy-validation-queue";
+import {
+  migrateLegacyValidationRunJobs,
+  sweepLegacyValidationRunQueue,
+} from "../jobs/legacy-validation-queue";
 import { M23_QUEUES } from "../jobs/queues";
+
+const calls = vi.hoisted(() => [] as string[]);
+vi.mock("bullmq", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("bullmq")>()),
+  Queue: class {
+    async waitUntilReady() {
+      calls.push("ready");
+    }
+    async getJobs() {
+      return [];
+    }
+    async close() {
+      calls.push("close");
+    }
+  },
+}));
+
+describe("sweepLegacyValidationRunQueue", () => {
+  // Closing a BullMQ queue that is still connecting raises an unhandled "Connection is closed" that ends the process.
+  it("connects both queues before closing them, even when there is nothing to move", async () => {
+    await sweepLegacyValidationRunQueue({});
+    expect(calls).toEqual(["ready", "ready", "close", "close"]);
+  });
+});
 
 function fakeJob(id: string, data: unknown, delay = 0): Job & { removed: boolean } {
   const job = {
