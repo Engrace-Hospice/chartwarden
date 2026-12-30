@@ -4,6 +4,10 @@
 // room (which puts participants out), then record the visit as ended. Every row update is audited by the
 // `telehealth_visit` trigger under the correlation id below. A room the vendor will not close stays open in
 // our records and is retried on the next tick.
+//
+// Telehealth consent is a condition of the whole visit, so the same close path also ends a patient's open visits
+// once no consent is live: on revocation (the consumer), and for expiry, which needs no request or event, on
+// every tick while the switch is on.
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { and, eq, gt, notInArray, or, sql } from "drizzle-orm";
@@ -31,6 +35,8 @@ export interface VendorSwitchOffSweepDeps {
   /** Absent when no vendor is bound: nothing can be closed, so nothing is recorded as closed. */
   readonly vendor?: Pick<TelehealthAdapterPort, "endRoom" | "stopRecording">;
   readonly roomCipher: Pick<PortalRoomCipher, "decrypt">;
+  /** Is `telehealth_consent` live for the patient? Throws when that cannot be read, so nothing is ended on a guess. */
+  readonly consentActive: (organizationId: string, patientId: string) => Promise<boolean>;
   readonly events?: M31EventEmitter;
   readonly now?: () => Date;
   readonly warn?: (message: string, context: Record<string, string>) => void;
@@ -169,25 +175,28 @@ export const M31_CONSENT_REVOKED_CORRELATION_ID = "telehealth-consent-revoked";
 
 export type ConsentRevokedVisitCloseDeps = Pick<
   VendorSwitchOffSweepDeps,
-  "db" | "vendor" | "roomCipher" | "events" | "now" | "warn"
-> & {
-  /** Is `telehealth_consent` still live for the patient (renewal, or a later re-signature)? */
-  readonly consentActive: (organizationId: string, patientId: string) => Promise<boolean>;
-};
+  "db" | "vendor" | "roomCipher" | "consentActive" | "events" | "now" | "warn"
+>;
+
+/** The audit rows of a visit ended because consent is no longer live (expiry, or found after a join). */
+export const M31_CONSENT_LAPSED_CORRELATION_ID = "telehealth-consent-lapsed";
 
 /**
  * Consent is a condition of the whole visit: once no telehealth consent is live, close the patient's rooms
- * and record open visits as ended. Throws when anything is left open, so the event delivery is retried.
+ * and record open visits as ended. Returns `null` while consent is live (a renewal or re-signature counts), else
+ * how many visits this call ended. Throws when anything is left open, so the caller retries.
  */
 export async function endVisitsForRevokedConsent(
   deps: ConsentRevokedVisitCloseDeps,
   organizationId: string,
   patientId: string,
-): Promise<void> {
-  if (await deps.consentActive(organizationId, patientId)) return;
+  correlationId: string = M31_CONSENT_REVOKED_CORRELATION_ID,
+): Promise<number | null> {
+  if (await deps.consentActive(organizationId, patientId)) return null;
   const now = (deps.now ?? (() => new Date()))();
   const { vendor } = deps;
   let failed = 0;
+  let ended = 0;
   for (const room of await roomsToClose(deps, organizationId, now, patientId)) {
     const context = { organizationId, telehealthVisitId: room.id };
     if (!vendor) {
@@ -195,12 +204,8 @@ export async function endVisitsForRevokedConsent(
       continue;
     }
     try {
-      const result = await closeRoom(
-        { ...deps, vendor },
-        room,
-        now,
-        M31_CONSENT_REVOKED_CORRELATION_ID,
-      );
+      const result = await closeRoom({ ...deps, vendor }, room, now, correlationId);
+      if (result.endedVisit) ended += 1;
       // As in the sweep: an unconfirmed recording stop fails once, for a person to check. The room is gone by
       // then, so a redelivery cannot stop it and must be able to complete.
       if (result.endedVisit && !result.recordingStopped) failed += 1;
@@ -213,11 +218,65 @@ export async function endVisitsForRevokedConsent(
     }
   }
   if (failed > 0) {
-    throw new Error(`m31.telehealth-consent-revoked: ${failed} video visit(s) not fully closed`);
+    throw new Error(`m31.${correlationId}: ${failed} video visit(s) not fully closed`);
   }
+  return ended;
 }
 
-/** One pass per call. Keeps the rooms this process already closed, so they are not deleted every tick. */
+// ponytail: one consent read per patient with an open visit per tick; a bulk read if open visits reach the hundreds.
+async function endLapsedConsentVisits(
+  deps: VendorSwitchOffSweepDeps,
+): Promise<VendorSwitchOffResult> {
+  let ended = 0;
+  let failed = 0;
+  const report = (message: string, context: Record<string, string>, error: unknown) => {
+    failed += 1;
+    deps.warn?.(message, {
+      ...context,
+      error: error instanceof Error ? error.name : "unknown",
+    });
+  };
+  for (const { organizationId } of await deps.activeOrgs.listActiveOrgs()) {
+    try {
+      const open = await withOrgContext(
+        deps.db,
+        { organizationId, userId: M31_WORKER_SYSTEM_USER_ID },
+        async (scoped) =>
+          (scoped as unknown as DbClient)
+            .selectDistinct({ patientId: TV.patientId })
+            .from(TV)
+            .where(
+              and(
+                eq(TV.organizationId, organizationId),
+                notInArray(TV.lifecycleState, [...TELEHEALTH_ENDED_STATES]),
+              ),
+            ),
+      );
+      for (const { patientId } of open) {
+        try {
+          ended +=
+            (await endVisitsForRevokedConsent(
+              deps,
+              organizationId,
+              patientId,
+              M31_CONSENT_LAPSED_CORRELATION_ID,
+            )) ?? 0;
+        } catch (error) {
+          report(
+            "m31.telehealth-consent-lapsed: visit not closed, will retry",
+            { organizationId },
+            error,
+          );
+        }
+      }
+    } catch (error) {
+      report("m31.telehealth-consent-lapsed: org pass failed", { organizationId }, error);
+    }
+  }
+  return { ended, failed };
+}
+
+/** One pass per call: ends everything while the switch is off, else visits whose consent lapsed. Keeps the rooms this process already closed, so they are not deleted every tick. */
 export function createVendorSwitchOffSweep(
   deps: VendorSwitchOffSweepDeps,
 ): () => Promise<VendorSwitchOffResult> {
@@ -225,7 +284,7 @@ export function createVendorSwitchOffSweep(
   return async () => {
     if (await deps.platformSwitchEnabled().catch(() => false)) {
       closed.clear();
-      return { ended: 0, failed: 0 };
+      return endLapsedConsentVisits(deps);
     }
     const now = (deps.now ?? (() => new Date()))();
     const { vendor } = deps;
