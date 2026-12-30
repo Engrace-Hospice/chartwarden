@@ -51,7 +51,7 @@ import {
   qCodeForPlaceOfService,
   repositories,
   summarizeRuleRun,
-  telehealthF2fDatesRequiringG0679,
+  telehealthSourcesRequiringG0679,
 } from "@chartwarden/billing";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
@@ -118,15 +118,15 @@ function resultOutcome(r: RuleResult): "pass" | "fail" | "warn" | "info" {
 
 /**
  * FY2027 — CR 14495 (Pub 100-04 ch. 11 § 30.3): one separately dated G0679 line on revenue code 0657 per
- * telehealth recertification face-to-face whose encounter date falls in the claim span (dates of service
+ * ATTESTED telehealth recertification face-to-face whose encounter date falls in the claim span (dates of service
  * from 2027-01-01). In-person encounters are never reported. The line rides the LOC period covering the
  * encounter date (the `claim_line` model requires one) and the claim's site Q-code; the 837I builder emits
- * the G0679 HCPCS for it, not the Q-code. Units / charge are the UNCONFIRMED constants in
- * `@chartwarden/billing` (`G0679_UNITS_PER_ENCOUNTER`, `G0679_UNIT_CHARGE_CENTS`).
+ * the G0679 HCPCS for it, not the Q-code. Units / charge are `G0679_UNITS_PER_ENCOUNTER` and
+ * `G0679_UNIT_CHARGE_CENTS` from `@chartwarden/billing`.
  */
 export function buildG0679LineInputs(args: {
   readonly orgId: string;
-  readonly faceToFace: Parameters<typeof telehealthF2fDatesRequiringG0679>[0];
+  readonly faceToFace: Parameters<typeof telehealthSourcesRequiringG0679>[0];
   readonly serviceFrom: string;
   readonly serviceTo: string;
   readonly resolvedLoc: readonly {
@@ -139,11 +139,11 @@ export function buildG0679LineInputs(args: {
   readonly icdPointerPositions: readonly number[];
   readonly firstLineNumber: number;
 }): repositories.NewClaimLineInput[] {
-  const dates = telehealthF2fDatesRequiringG0679(args.faceToFace, {
+  const sources = telehealthSourcesRequiringG0679(args.faceToFace, {
     serviceFrom: args.serviceFrom,
     serviceTo: args.serviceTo,
   });
-  return dates.map((date, idx) => {
+  return sources.map(({ faceToFaceId, encounterDate: date }, idx) => {
     const owningPeriod = args.resolvedLoc.find((p) => isWithinInclusive(date, p.from, p.to));
     if (!owningPeriod) {
       throw new ChartWardenError(
@@ -167,6 +167,7 @@ export function buildG0679LineInputs(args: {
       lineChargeCents: G0679_UNITS_PER_ENCOUNTER * G0679_UNIT_CHARGE_CENTS,
       levelOfCarePeriodId: owningPeriod.levelOfCarePeriodId,
       backingEncounterIds: [],
+      sourceFaceToFaceId: faceToFaceId,
       icdPointerPositions: [...args.icdPointerPositions],
       modifiers: [],
     };

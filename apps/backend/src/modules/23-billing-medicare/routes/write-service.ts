@@ -10,7 +10,7 @@
 // (D2 outbox-only); the MAC-portal dispatch + the X12 generation are deferred to the §4.8 workers (the
 // service emits the `*_requested` outbox row + records the submission attempt; the worker uploads and emits
 // the terminal `submitted`/`accepted`/`rejected`).
-import type { repositories } from "@chartwarden/billing";
+import type { TypeOfBill, repositories } from "@chartwarden/billing";
 import type { BillsOutsidePort } from "../services/external-notice-filing";
 import type { PriorLiveEndedStayPort } from "../services/prior-election-closure";
 import type { M23WriteActor } from "./actor";
@@ -134,12 +134,35 @@ export interface AuditEventPort {
   ): Promise<{ readonly auditEventId: string }>;
 }
 
+/**
+ * Do the face-to-face hold rules refuse this claim on M6's facts as they stand now? Read live at submit and
+ * send: the validation run a READY claim rests on may predate a change.
+ */
+export type ClaimF2fHoldPort = (
+  organizationId: string,
+  claim: {
+    readonly patientId: string;
+    readonly admissionId: string;
+    readonly serviceFrom: string;
+    readonly serviceTo: string;
+    readonly tob: TypeOfBill;
+  },
+  lines: readonly {
+    readonly hcpcsCode: string | null;
+    readonly revenueCode: string;
+    readonly serviceDateFrom: string;
+    readonly sourceFaceToFaceId: string | null;
+  }[],
+) => Promise<boolean>;
+
 /** Deps the production M23 write service binds at boot (P3) — every cross-boundary edge is a port. */
 export interface M23WriteServicePorts {
   /** The §4.10 `m23.*` transactional-outbox emitter (best-effort until the dispatcher binds). */
   readonly outbox?: WriteOutboxPort;
   /** The §4.8 BullMQ producer for the M23 worker queues (fail-closed 503 default). */
   readonly jobs?: JobEnqueuePort;
+  /** M6's live face-to-face hold, checked at submit; no role overrides it. */
+  readonly f2fHold?: ClaimF2fHoldPort;
   /** Resolves a ProviderEntity's CCN for control-number derivation (fail-closed default). */
   readonly providerCcn?: ProviderCcnPort;
   /** Encrypts the MAC-credential secret at the persistence boundary (fail-closed default). */

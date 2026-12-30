@@ -2108,6 +2108,17 @@ controls:
       owner: security-officer
       review_by: 2027-01-31
 
+  - id: CW-AC-57
+    title: A telehealth face-to-face completion is recorded only by the scheduled performer
+    hipaa: ["164.312(a)(1)"]
+    soc2: ["CC6.1"]
+    status: implemented
+    evidence:
+      - script: test:m6:f2f-fy2027:live
+      - ci: "test:m6:f2f-fy2027:live"
+      - file: apps/backend/src/modules/06-admission/state-machines/f2f-attestation-rules.ts
+    note: "A completion by anyone else is refused and the record stays scheduled. Telehealth completions only; in-person completion is not covered."
+
   - id: CW-AC-54
     title: >-
       A record that names a visit is tied only to the author's own open visit note. M7 change proposals and M9 wound observations carry a logical
@@ -2718,6 +2729,25 @@ controls:
         shipped in the image, so revoking through it takes a deploy; the flag is the immediate control. Before any rollback past this
         gate, confirm the vendor values are absent from the production environment. No self-hosted media adapter exists.
       owner: privacy-officer
+      review_by: 2027-03-31
+
+  - id: CW-AC-60
+    title: >-
+      Telehealth consent is a condition of the whole video visit: both joins require it, and withdrawing it ends the patient's open video visits at the vendor and records them as ended, with the visit's audit trail
+    hipaa: ["164.508(b)(5)", "164.312(a)(1)"]
+    soc2: ["CC6.1", "P2.1"]
+    status: partial
+    evidence:
+      - file: apps/backend/src/modules/31-portal/outbox-consumers/m39-consent-revoked.ts
+      - file: apps/backend/src/modules/31-portal/jobs/telehealth-switch-off-sweep.ts
+      - script: test:m31:portal-telehealth-consumers:live
+      - script: test:m31:portal-telehealth-authz:live
+    gap:
+      reason: >-
+        Scope is withdrawal of consent, applied on delivery of the revocation event; a room is recorded as closed only
+        once the vendor confirms it, with retries. Consent expiry during a visit is outside this row. To be verified
+        against the vendor before native video is activated.
+      owner: engineering
       review_by: 2027-03-31
 
   - id: CW-AC-35

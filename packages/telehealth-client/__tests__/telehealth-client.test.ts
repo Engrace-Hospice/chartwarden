@@ -27,7 +27,7 @@ import {
 const ENDPOINT = "https://api.daily.co/v1";
 const API_KEY = "test-daily-key";
 const ROOM_SECRET = "room-name-secret";
-const WEBHOOK_SECRET = "webhook-secret";
+const WEBHOOK_SECRET = Buffer.from("webhook-secret").toString("base64");
 
 /** A tiny fetch stub that records every call and replays scripted responses. */
 function stubFetch(responses: Array<{ ok?: boolean; status?: number; json?: unknown } | Error>): {
@@ -217,28 +217,67 @@ describe("DailyCoTelehealthProvider — degraded envelope (§7.3)", () => {
 
 describe("DailyCoTelehealthProvider — webhook HMAC verify (D13)", () => {
   const adapter = makeAdapter(stubFetch([{}]).fetchImpl);
-  const body = '{"type":"meeting-ended","room":"tlh_x"}';
-  const sign = (b: string) => createHmac("sha256", WEBHOOK_SECRET).update(b, "utf8").digest("hex");
+  const body = '{"type":"meeting.ended","payload":{"room":"tlh_x"}}';
+  const timestamp = "1798300000";
+  const signature = sign(body, timestamp);
+  const headers = { "x-webhook-signature": signature, "x-webhook-timestamp": timestamp };
 
-  it("accepts a correct signature (case-insensitive header)", () => {
-    expect(adapter.verifyWebhookSignature({ "X-Webhook-Signature": sign(body) }, body)).toBe(true);
-    expect(adapter.verifyWebhookSignature({ "x-webhook-signature": sign(body) }, body)).toBe(true);
-  });
+  /** Daily's documented scheme: base64 HMAC-SHA256 of `timestamp.body` under the base64-decoded secret. */
+  function sign(b: string, t: string, secret = WEBHOOK_SECRET): string {
+    return createHmac("sha256", Buffer.from(secret, "base64")).update(`${t}.${b}`).digest("base64");
+  }
 
-  it("rejects a tampered body, a wrong-secret signature, and a missing header", () => {
-    expect(adapter.verifyWebhookSignature({ "x-webhook-signature": sign(body) }, `${body} `)).toBe(
-      false,
-    );
+  it("accepts the documented signature (case-insensitive headers)", () => {
+    expect(adapter.verifyWebhookSignature(headers, body)).toBe(true);
     expect(
       adapter.verifyWebhookSignature(
-        { "x-webhook-signature": createHmac("sha256", "other").update(body).digest("hex") },
+        { "X-Webhook-Signature": signature, "X-Webhook-Timestamp": timestamp },
+        body,
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["a tampered body", headers, `${body} `],
+    ["another timestamp", { ...headers, "x-webhook-timestamp": "1798300001" }, body],
+    ["no timestamp", { "x-webhook-signature": signature }, body],
+    ["an empty timestamp", { ...headers, "x-webhook-timestamp": "" }, body],
+    ["no signature", { "x-webhook-timestamp": timestamp }, body],
+    ["a malformed signature", { ...headers, "x-webhook-signature": "not base64 !" }, body],
+    [
+      "another secret",
+      {
+        ...headers,
+        "x-webhook-signature": sign(body, timestamp, Buffer.from("other").toString("base64")),
+      },
+      body,
+    ],
+    [
+      "a hex digest of the body alone",
+      {
+        ...headers,
+        "x-webhook-signature": createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex"),
+      },
+      body,
+    ],
+  ])("rejects %s", (_name, given: Record<string, string>, raw) => {
+    expect(adapter.verifyWebhookSignature(given, raw)).toBe(false);
+  });
+
+  it.each(["", "not-base64!", "abcde"])("rejects everything when the secret is %j", (secret) => {
+    const misconfigured = new DailyCoTelehealthProvider({
+      endpoint: ENDPOINT,
+      apiKey: API_KEY,
+      roomNameSecret: ROOM_SECRET,
+      webhookSecret: secret,
+      now: () => "2026-08-02T12:00:00.000Z",
+    });
+    expect(
+      misconfigured.verifyWebhookSignature(
+        { ...headers, "x-webhook-signature": sign(body, timestamp, secret) },
         body,
       ),
     ).toBe(false);
-    expect(adapter.verifyWebhookSignature({}, body)).toBe(false);
-    expect(adapter.verifyWebhookSignature({ "x-webhook-signature": "not-hex-zz" }, body)).toBe(
-      false,
-    );
   });
 });
 

@@ -597,7 +597,7 @@ export interface EncounterRouteService {
   linkFaceToFace(
     organizationId: string,
     encounterId: string,
-    faceToFaceEncounterId: string,
+    faceToFaceEncounterId: string | undefined,
     actorUserId?: string,
   ): Promise<{ encounterId: string; faceToFaceEncounterId: string }>;
   lateEntryOverride(
@@ -1509,6 +1509,7 @@ export function createInMemoryEncounterBackend(seed: EncounterRouteSeed = {}): {
       if (r.status !== "draft") {
         throw new EncounterStateError("ILLEGAL_TRANSITION", "only a draft note can be linked");
       }
+      if (faceToFaceEncounterId === undefined) throw new NotFoundError("face_to_face_encounter");
       r.faceToFaceEncounterId = faceToFaceEncounterId;
       r.isF2f = true;
       return { encounterId, faceToFaceEncounterId };

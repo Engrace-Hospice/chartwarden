@@ -70107,7 +70107,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** Format: uuid */
-                    faceToFaceEncounterId: string;
+                    faceToFaceEncounterId?: string;
                 };
             };
         };
@@ -73182,6 +73182,7 @@ export interface operations {
                     attestationNarrative?: string;
                     /** Format: uuid */
                     signedNoteEncounterId?: string;
+                    signedNoteVersion?: number;
                     ifVersion: number;
                 };
             };

@@ -41,4 +41,8 @@ export {
   type SignatureReminderSweepDeps,
   runSignatureReminderSweepOnce,
 } from "./signature-reminder-sweep";
+export {
+  type ConsentRevokedVisitCloseDeps,
+  endVisitsForRevokedConsent,
+} from "./telehealth-switch-off-sweep";
 export { M31_PLATFORM_JOB_ID, wireM31Tenancy } from "./wiring";

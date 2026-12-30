@@ -133,6 +133,7 @@ export function assembleValidationContext(
       lineChargeCents: row.lineChargeCents,
       icdPointerPositions: row.icdPointerPositions,
       backingEncounterIds: row.backingEncounterIds,
+      sourceFaceToFaceId: row.sourceFaceToFaceId,
     })),
     electionPeriods: resolvedPeriods.map(({ electionPeriodId: _id, ...rest }) => rest),
     certifications,

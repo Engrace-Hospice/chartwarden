@@ -24,6 +24,7 @@ import {
   ABAC_IN_ORG,
   ABAC_RECORDING_STATE,
   ABAC_TELEHEALTH_CONSENT,
+  ABAC_TELEHEALTH_CONSENT_STAFF,
   P,
   STEP_UP,
 } from "./guards";
@@ -275,6 +276,7 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         P("telehealth.join_clinician"),
         ABAC_IN_ORG("telehealth.join_clinician"),
         staffJoinScope,
+        ABAC_TELEHEALTH_CONSENT_STAFF("telehealth.join_clinician"),
         IDEMPOTENT,
       ],
       // Keep the shared claim fence, but never persist or replay participant bearer credentials.
@@ -306,6 +308,7 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         P("telehealth.record_start"),
         staffScope,
         STEP_UP("telehealth.record_start"),
+        ABAC_TELEHEALTH_CONSENT_STAFF("telehealth.record_start"),
         ABAC_RECORDING_STATE("telehealth.record_start"),
         IDEMPOTENT,
       ],
@@ -451,9 +454,9 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         Array.isArray(v) ? (v[0] ?? "") : String(v ?? ""),
       ]),
     );
-    const raw =
-      typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {});
-    const ok = adapter.verifyWebhookSignature(headers, raw);
+    // Only the received text can be verified; a parsed or absent body is refused, never re-serialised.
+    const ok =
+      typeof request.body === "string" && adapter.verifyWebhookSignature(headers, request.body);
     if (!ok) return reply.code(401).send({ received: false });
     return reply.code(200).send({ received: true });
   };

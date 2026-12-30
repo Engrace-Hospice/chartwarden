@@ -17,6 +17,7 @@ const DRAFT: SignedVisitNote = {
   authoredByUserId: "m-1",
   signedAt: null,
   faceToFaceEncounterId: null,
+  admissionId: "a-1",
 };
 
 function mount(notes: SignedVisitNote[]) {
@@ -74,6 +75,12 @@ describe("F2F note card", () => {
     ]);
     expect(await screen.findByRole("button", { name: "Start face-to-face note" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open note" })).toBeTruthy();
+  });
+
+  it("ignores a draft from another admission", async () => {
+    mount([{ ...DRAFT, admissionId: "a-2" }]);
+    expect(await screen.findByRole("button", { name: "Start face-to-face note" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Link to this face-to-face" })).toBeNull();
   });
 
   it("ignores another clinician's draft", async () => {

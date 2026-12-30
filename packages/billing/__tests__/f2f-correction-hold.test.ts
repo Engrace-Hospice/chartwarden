@@ -15,12 +15,19 @@ const held: FaceToFaceSnapshot = {
   attested: false,
   encounterDate: null,
   modality: null,
+  telehealthSources: [],
   correctionHold: true,
 };
 
 describe("f2f_correction_hold", () => {
   it("fails while a corrected record has no attested replacement", () => {
     expect(run([held])).toMatchObject({ passed: false, severity: "error" });
+  });
+
+  it("never holds a void claim", () => {
+    const context = passingContext();
+    const voided = { ...context, claim: { ...context.claim, tob: "818" as const } };
+    expect(f2fCorrectionHold.check({ ...voided, faceToFace: [held] }, {}).passed).toBe(true);
   });
 
   it("passes when no record is held", () => {
@@ -34,6 +41,7 @@ describe("f2f_correction_hold", () => {
       attested: true,
       encounterDate: "2027-02-10",
       modality: "in_person",
+      telehealthSources: [],
       correctedTelehealthDates: ["2027-02-03"],
     };
     const context = passingContext();

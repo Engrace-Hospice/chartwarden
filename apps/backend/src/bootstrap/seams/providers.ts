@@ -737,6 +737,9 @@ export const faceToFaceReaderDenyStub: FaceToFaceReader = {
   getF2fLinkTarget() {
     throw new NotImplementedError("FaceToFaceReader");
   },
+  getLinkableF2fs() {
+    throw new NotImplementedError("FaceToFaceReader");
+  },
 };
 
 /** M6 — level-of-care reads (current LOC + LOC-days, M26 cap). Denies until M6 registers the reader. */

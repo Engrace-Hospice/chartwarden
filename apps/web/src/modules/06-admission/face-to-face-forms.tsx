@@ -56,6 +56,8 @@ const ERROR_MESSAGE: Record<string, string> = {
     "Some telehealth information is missing or invalid. Check every telehealth field, and that your profile has a name and the admission has a hospice provider.",
   F2F_ATTESTATION_NOTE_INVALID:
     "That note cannot serve as the attestation. It must be a signed face-to-face note linked to this encounter, by the performer, for this patient and date, with the matching visit modality, clinical findings and attestation.",
+  F2F_ATTESTATION_NOTE_STALE:
+    "The note changed after it was shown. Review its addenda, then select it and attest again.",
   F2F_ATTESTATION_SOURCE_REQUIRED: "Provide either a linked signed note or a written attestation.",
   F2F_ATTESTATION_TOO_SHORT: `A written attestation must be at least ${F2F_ATTESTATION_MIN_CHARS} characters.`,
   F2F_INVALID_PERFORMER:
@@ -219,6 +221,7 @@ export function F2fAttestationForm({
   performerUserId,
   onDone,
   onError,
+  onStale,
 }: {
   api: ElectionCertificationApi;
   faceToFaceId: string;
@@ -229,6 +232,8 @@ export function F2fAttestationForm({
   performerUserId: string | null;
   onDone: () => void;
   onError: (message: string) => void;
+  /** The record or note moved under the form: reload both. */
+  onStale: () => void;
 }): JSX.Element {
   const [method, setMethod] = useState<AttestMethod>("note");
   const [notes, setNotes] = useState<SignedVisitNote[] | null | undefined>(undefined);
@@ -272,11 +277,24 @@ export function F2fAttestationForm({
       await api.attestFaceToFace(
         faceToFaceId,
         method === "note"
-          ? { signedNoteEncounterId: noteId, ifVersion: version }
+          ? {
+              signedNoteEncounterId: noteId,
+              signedNoteVersion: notes?.find((n) => n.id === noteId)?.noteVersion ?? 0,
+              ifVersion: version,
+            }
           : { attestationNarrative: narrative.trim(), ifVersion: version },
       );
       onDone();
     } catch (err) {
+      // A later addendum also moves the row's version, so either refusal means: read it all again.
+      // Not for a typed narrative, which reloading would discard.
+      if (
+        method === "note" &&
+        err instanceof FaceToFaceWriteError &&
+        (err.code === "F2F_ATTESTATION_NOTE_STALE" || err.code === "VERSION_MISMATCH")
+      ) {
+        onStale();
+      }
       onError(f2fErrorMessage(err, "Could not attest the face-to-face."));
     } finally {
       setSaving(false);
@@ -362,7 +380,7 @@ function NotePicker({
         { value: "", label: "Select a signed note" },
         ...notes.map((n) => ({
           value: n.id,
-          label: `${stateLabel(n.encounterType)} · ${n.discipline.toUpperCase()} · signed ${formatDetailDate(n.signedAt)}`,
+          label: `${stateLabel(n.encounterType)} · ${n.discipline.toUpperCase()} · signed ${formatDetailDate(n.signedAt)}${n.noteVersion ? ` · ${n.noteVersion} addend${n.noteVersion === 1 ? "um" : "a"}` : ""}`,
         })),
       ]}
       onChange={(e) => onChange(e.target.value)}

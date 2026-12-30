@@ -37,6 +37,7 @@ import {
   readEncounter,
 } from "./encounter-read-load";
 import { COSIGN_TONE, ENCOUNTER_TONE, lateEntryTone, stateLabel } from "./encounter-status";
+import { FaceToFaceLinkNotice } from "./face-to-face-link-notice";
 import { InHomeRespiteEvidencePanel } from "./in-home-respite-evidence-panel";
 import { NoteViewUnavailable } from "./note-view-unavailable";
 import {
@@ -953,6 +954,8 @@ export function EncounterRead(): JSX.Element {
               {/* ───────────────────────────────────────────────────────
                 PRIMARY UX GUIDANCE
             ──────────────────────────────────────────────────────── */}
+
+              <FaceToFaceLinkNotice note={e} />
 
               {e.status === "draft" ? (
                 <section style={workflowCard}>

@@ -628,6 +628,7 @@ import {
   buildM6CarePlanAddendumConsumer,
   buildM6CoverageAddendumConsumer,
   buildM6DocumentBackrefConsumer,
+  buildM6F2fNoteAddendumConsumer,
   buildM6LevelOfCareChangeSignedConsumer,
   buildM6MedicareNoticeSource,
   buildM6ProposalAcceptedConsumer,
@@ -1285,6 +1286,7 @@ import {
   type ProviderCcnPort,
   buildClaim837iPartiesPortFactory,
   buildClaim837iProviderReader,
+  buildClaimF2fHold,
   buildClaimMdMedicareRoutingService,
   buildClaimPayerRouteStatus,
   buildClaimStateService,
@@ -1766,10 +1768,12 @@ import {
   registerM31PublishedSeams,
   registerPortalAbacPredicates,
   registerPortalErasers,
+  seamPortalAbacPorts,
 } from "./modules/31-portal/index";
 // F-222 (#248) — M31's first cron: the daily post-discharge-grace sweep (replaces the unbuilt `m6.admission.discharged` push).
 import {
   M31_PLATFORM_JOB_ID,
+  endVisitsForRevokedConsent,
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
@@ -9145,6 +9149,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     "eligibility.refresh": m23WorkQueues !== null && m23HetsConfig !== null,
                   }),
                   providerCcn: m23ProviderCcn,
+                  ...(m23AssemblyPorts.m6ClaimRange
+                    ? { f2fHold: buildClaimF2fHold(m23AssemblyPorts.m6ClaimRange) }
+                    : {}),
                   ...(m23MacSecretCipher ? { secretCipher: m23MacSecretCipher } : {}),
                   // §4.5 validation override: one prominent audit_event per override, in the override's own transaction.
                   audit: buildM23OverrideAuditPort(),
@@ -12616,6 +12623,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       claimMdAckDispatcherActive: claimMdAckExecutionMode !== "off",
       claimMdPlatformResponseReconciliationReady,
       outbox: m23OutboxPublisher,
+      ...(m23ClaimSeamPorts.assemblyPorts.m6ClaimRange
+        ? { f2fHold: buildClaimF2fHold(m23ClaimSeamPorts.assemblyPorts.m6ClaimRange) }
+        : {}),
       // F-161 (#248) — the §4.9 window-watch/portal-health alert routing, over the live M36 AlertEmitter
       // seam (the M27 `WX-PR-013` pattern).
       alerts: m23AlertPort,
@@ -16342,6 +16352,28 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           buildM31ConsentRevokedGrantCascadeConsumer({
             db: dbHandle.db,
             events: m31Events,
+            // A revoked telehealth consent ends the patient's open video visits.
+            endTelehealthVisits: (organizationId, patientId) =>
+              endVisitsForRevokedConsent(
+                {
+                  db: dbHandle.db,
+                  events: m31Events,
+                  vendor: telehealthAdapter,
+                  roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+                    scheme: m31PortalSealScheme,
+                  }),
+                  consentActive: (org, patient) =>
+                    seamPortalAbacPorts.consentActive({
+                      organizationId: org,
+                      patientId: patient,
+                      consentType: "telehealth_consent",
+                      sessionClass: "staff",
+                    }),
+                  warn: (message, context) => app.log.warn(context, message),
+                },
+                organizationId,
+                patientId,
+              ),
             // GAP-171 — M31 ACKs its leg of the §2.2.3 revocation cascade so it can reach `completed`.
             ackCascade: ({ organizationId, consentRecordId }) =>
               recordCascadeAckForOrg(dbHandle.db, {
@@ -17347,6 +17379,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           buildM6RecertificationSignedConsumer({
             db: dbHandle.db,
             outbox: m6OutboxPublisher,
+          }),
+          buildM6F2fNoteAddendumConsumer({
+            db: dbHandle.db,
+            outbox: m6OutboxPublisher,
+            signedNotes: {
+              signedNoteFor: (orgId, encounterId) =>
+                signedEncounterNoteForOrg(dbHandle.db, orgId, encounterId),
+            },
           }),
           buildM11DocumentBackrefConsumer({ db: dbHandle.db }),
           buildM12DocumentBackrefConsumer({ db: dbHandle.db }),
