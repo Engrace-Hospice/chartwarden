@@ -84,6 +84,7 @@ export const noeTimeliness5d: Rule = {
 
 /** An accepted NOE: timely, late with this claim's OSC 77 span, or of unknown timeliness (no acceptance date). */
 function acceptedResult(ctx: ValidationContext, noe: NoeStatusSnapshot): RuleResult {
+  const synthetic = noe.syntheticTestProvenance;
   const timeliness = noeTimeliness({
     admissionDate: noe.electionEffectiveDate,
     acceptedDate: noe.acceptedDate,
@@ -92,21 +93,30 @@ function acceptedResult(ctx: ValidationContext, noe: NoeStatusSnapshot): RuleRes
     return fail(
       KEY,
       "warn",
-      "NOE is ack-accepted but its acceptance date is not on record; the late-NOE occurrence span 77 cannot be determined.",
+      synthetic
+        ? "Synthetic NOE evidence has no simulated acceptance date; the late-NOE occurrence span 77 cannot be determined."
+        : "NOE is ack-accepted but its acceptance date is not on record; the late-NOE occurrence span 77 cannot be determined.",
       {
-        summary: "Confirm the NOE acceptance date with the MAC before billing.",
+        summary: synthetic
+          ? "The isolated synthetic NOE fixture lacks a simulated acceptance date; production billing still requires recorded operational NOE evidence."
+          : "Confirm the NOE acceptance date with the MAC before billing.",
         blameTarget: "admission",
         blameTargetId: ctx.claim.admissionId,
         fixAction: "resolve_noe",
       },
     );
   }
-  const source = noe.acceptedDateSource ?? "receipt";
+  const source = synthetic ? "simulated 277CA event" : (noe.acceptedDateSource ?? "receipt");
+  const acceptanceDescription = synthetic
+    ? `Synthetic Test NOE fixture ${synthetic.fixtureId} reached simulated acceptance on ${noe.acceptedDate} (${source}); this is not payer evidence.`
+    : `Notice of Election accepted on ${noe.acceptedDate} (${source})`;
   if (timeliness.status === "timely") {
     return pass(
       KEY,
       "error",
-      `Notice of Election accepted on ${noe.acceptedDate} (${source}), within the 5-day window (due ${timeliness.dueDate}).`,
+      synthetic
+        ? `${acceptanceDescription} It is within the 5-day window (due ${timeliness.dueDate}).`
+        : `${acceptanceDescription}, within the 5-day window (due ${timeliness.dueDate}).`,
     );
   }
   const span = lateNoeOccurrenceSpan({
@@ -119,16 +129,21 @@ function acceptedResult(ctx: ValidationContext, noe: NoeStatusSnapshot): RuleRes
     return pass(
       KEY,
       "error",
-      `Notice of Election accepted late on ${noe.acceptedDate}; none of this claim's days are provider liable.`,
+      synthetic
+        ? `${acceptanceDescription} The simulated late period has no provider-liable days in this claim.`
+        : `Notice of Election accepted late on ${noe.acceptedDate}; none of this claim's days are provider liable.`,
     );
   }
   return fail(
     KEY,
     "info",
-    `Late NOE: accepted on ${noe.acceptedDate} (${source}), ${timeliness.daysLate} day(s) after the ${timeliness.dueDate} due date. Days ${span.from} through ${span.through} are provider liability, reported as occurrence span ${span.code}.`,
+    synthetic
+      ? `${acceptanceDescription} It is ${timeliness.daysLate} day(s) after the ${timeliness.dueDate} due date. Days ${span.from} through ${span.through} are provider liability in this synthetic validation, reported as occurrence span ${span.code}.`
+      : `Late NOE: accepted on ${noe.acceptedDate} (${source}), ${timeliness.daysLate} day(s) after the ${timeliness.dueDate} due date. Days ${span.from} through ${span.through} are provider liability, reported as occurrence span ${span.code}.`,
     {
-      summary:
-        "Report the claim lines on the occurrence-span-77 days as non-covered; request a CMS exception if one of the ch. 11 §20.1.1 circumstances applies.",
+      summary: synthetic
+        ? "This fixture models a late synthetic acceptance only. Production billing requires operational NOE evidence and the normal occurrence-span-77 review."
+        : "Report the claim lines on the occurrence-span-77 days as non-covered; request a CMS exception if one of the ch. 11 §20.1.1 circumstances applies.",
       blameTarget: "admission",
       blameTargetId: ctx.claim.admissionId,
       fixAction: "resolve_noe",
@@ -137,7 +152,9 @@ function acceptedResult(ctx: ValidationContext, noe: NoeStatusSnapshot): RuleRes
       daysLate: timeliness.daysLate ?? 0,
       dueDate: timeliness.dueDate,
       acceptedDate: noe.acceptedDate,
-      acceptedDateSource: source,
+      ...(synthetic
+        ? { evidenceProvenance: "synthetic_test", fixtureId: synthetic.fixtureId }
+        : { acceptedDateSource: source }),
       occurrenceSpanCode: span.code,
       occurrenceSpanFrom: span.from,
       occurrenceSpanThrough: span.through,

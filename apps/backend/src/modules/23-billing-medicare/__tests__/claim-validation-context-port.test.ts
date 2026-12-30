@@ -10,6 +10,11 @@ import { noeTimeliness5d, type repositories } from "@chartwarden/billing";
 import { describe, expect, it, vi } from "vitest";
 import { buildClaimValidationContextPort } from "../services/claim-validation-context-port";
 import { fixedValidationSeams } from "./_validation-seams-fixture";
+import {
+  type SyntheticNoeTestFixture,
+  simulateSyntheticNoeTestEvidence,
+  syntheticNoeTestEvidenceProvider,
+} from "./synthetic-noe-test-evidence";
 
 interface FakeNoe {
   readonly id: string;
@@ -48,6 +53,11 @@ vi.mock("@chartwarden/billing", async (importOriginal) => {
           (n) => n.admissionId === admissionId && !["cancelled", "ack_rejected"].includes(n.state),
         ),
       );
+    }
+    async listByOrgPage(_organizationId: string, filter: { admissionId?: string }) {
+      return {
+        items: NOES.filter((n) => !filter.admissionId || n.admissionId === filter.admissionId),
+      };
     }
   }
   class ClaimLineRepository {
@@ -100,6 +110,43 @@ async function noeRuleFor(rows: FakeNoe[]) {
     ),
     eligibilityBound: false,
     now: () => new Date("2025-11-20T00:00:00.000Z"),
+  });
+  const { context } = await port.build(
+    {} as never,
+    { organizationId: "org-1", userId: "u", membershipId: "m", actorKind: "user" } as never,
+    CLAIM,
+  );
+  return {
+    context,
+    result: noeTimeliness5d.check(context, noeTimeliness5d.defaultParameters ?? {}),
+  };
+}
+
+const SYNTHETIC_FIXTURE = {
+  fixtureId: "m23-noe-fixture-001",
+  organizationId: "org-1",
+  providerEntityId: "pe-1",
+  admissionId: ADMISSION,
+  electionEffectiveDate: "2025-11-01",
+  testClock: new Date("2025-11-20T00:00:00.000Z"),
+  evidenceValidUntil: new Date("2025-11-20T00:15:00.000Z"),
+  scenario: "accepted" as const,
+};
+
+async function syntheticNoeRuleFor(
+  rows: FakeNoe[],
+  fixture: SyntheticNoeTestFixture = SYNTHETIC_FIXTURE,
+  provider = syntheticNoeTestEvidenceProvider(fixture),
+) {
+  NOES.splice(0, NOES.length, ...rows);
+  const port = buildClaimValidationContextPort({
+    seams: fixedValidationSeams(
+      { admissionId: ADMISSION, hospiceAdmissionDate: "2025-11-01" },
+      fixture.testClock,
+    ),
+    eligibilityBound: false,
+    now: () => fixture.testClock,
+    isolatedSyntheticNoeTestEvidence: provider,
   });
   const { context } = await port.build(
     {} as never,
@@ -220,5 +267,184 @@ describe("ValidationContextPort — the admission's effective NOE", () => {
     ]);
     expect(context.noe?.electionEffectiveDate).toBe("2025-11-01");
     expect(result.severity).toBe("info"); // still late (due 11-06)
+  });
+
+  it("uses scoped synthetic Test evidence only in the injected isolated validation composition", async () => {
+    const { context, result } = await syntheticNoeRuleFor([]);
+    expect(context.noe).toMatchObject({
+      state: "ack_accepted",
+      acceptedDate: "2025-11-03",
+      acceptedDateSource: null,
+      syntheticTestProvenance: {
+        kind: "synthetic_test",
+        fixtureId: SYNTHETIC_FIXTURE.fixtureId,
+        intendedTransport: "test",
+      },
+    });
+    expect(result.passed).toBe(true);
+    expect(result.message).toContain("not payer evidence");
+    expect(result.message).not.toMatch(/Medicare accepted|MAC accepted/);
+  });
+
+  it("leaves synthetic evidence unbound in the ordinary context composition", async () => {
+    const { context, result } = await noeRuleFor([]);
+    expect(context.noe).toBeNull();
+    expect(result.passed).toBe(false);
+  });
+
+  it("does not let synthetic evidence replace any operational NOE history", async () => {
+    const provider = vi.fn(syntheticNoeTestEvidenceProvider(SYNTHETIC_FIXTURE));
+    const realAccepted = await syntheticNoeRuleFor(
+      [noe("ack_accepted", "2025-11-02T00:00:00Z")],
+      SYNTHETIC_FIXTURE,
+      provider,
+    );
+    expect(realAccepted.context.noe?.syntheticTestProvenance).toBeUndefined();
+    expect(provider).not.toHaveBeenCalled();
+
+    const rejectedOnly = await syntheticNoeRuleFor(
+      [noe("ack_rejected", "2025-11-02T00:00:00Z")],
+      SYNTHETIC_FIXTURE,
+      provider,
+    );
+    expect(rejectedOnly.context.noe).toBeNull();
+    expect(rejectedOnly.result.passed).toBe(false);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("rejects cross-tenant and expired synthetic evidence before the rule can pass", async () => {
+    const wrongTenantFixture = { ...SYNTHETIC_FIXTURE, organizationId: "org-other" };
+    const crossTenant = await syntheticNoeRuleFor(
+      [],
+      wrongTenantFixture,
+      syntheticNoeTestEvidenceProvider(wrongTenantFixture),
+    );
+    expect(crossTenant.context.noe).toBeNull();
+    expect(crossTenant.result.passed).toBe(false);
+
+    const wrongProviderFixture = { ...SYNTHETIC_FIXTURE, providerEntityId: "pe-other" };
+    const wrongProvider = await syntheticNoeRuleFor(
+      [],
+      wrongProviderFixture,
+      syntheticNoeTestEvidenceProvider(wrongProviderFixture),
+    );
+    expect(wrongProvider.context.noe).toBeNull();
+    expect(wrongProvider.result.passed).toBe(false);
+
+    const expiredFixture = {
+      ...SYNTHETIC_FIXTURE,
+      evidenceValidUntil: new Date("2025-11-19T23:59:59.000Z"),
+    };
+    const expired = await syntheticNoeRuleFor(
+      [],
+      expiredFixture,
+      syntheticNoeTestEvidenceProvider(expiredFixture),
+    );
+    expect(expired.context.noe).toBeNull();
+    expect(expired.result.passed).toBe(false);
+  });
+
+  it("keeps simulated rejection, missing acknowledgment, duplicate, and out-of-order events non-passing", async () => {
+    const requests = {
+      organizationId: SYNTHETIC_FIXTURE.organizationId,
+      providerEntityId: SYNTHETIC_FIXTURE.providerEntityId,
+      admissionId: SYNTHETIC_FIXTURE.admissionId,
+      electionEffectiveDate: SYNTHETIC_FIXTURE.electionEffectiveDate,
+      validationAt: SYNTHETIC_FIXTURE.testClock,
+    };
+    for (const scenario of [
+      "rejected",
+      "missing_acknowledgment",
+      "duplicate_acknowledgment",
+      "out_of_order_acknowledgment",
+    ] as const) {
+      const fixture = { ...SYNTHETIC_FIXTURE, scenario };
+      const simulation = simulateSyntheticNoeTestEvidence(fixture, requests);
+      if (scenario === "rejected" || scenario === "missing_acknowledgment") {
+        expect(simulation.outcome).toBe("usable");
+        expect(simulation.snapshot?.state).not.toBe("ack_accepted");
+      } else {
+        expect(simulation.outcome).toBe("refused");
+        expect(simulation.snapshot).toBeNull();
+      }
+      const { result } = await syntheticNoeRuleFor(
+        [],
+        fixture,
+        syntheticNoeTestEvidenceProvider(fixture),
+      );
+      expect(result.passed).toBe(false);
+    }
+  });
+
+  it("derives a deterministic reducer-backed history with Test provenance and no payer-reported date", () => {
+    const request = {
+      organizationId: SYNTHETIC_FIXTURE.organizationId,
+      providerEntityId: SYNTHETIC_FIXTURE.providerEntityId,
+      admissionId: SYNTHETIC_FIXTURE.admissionId,
+      electionEffectiveDate: SYNTHETIC_FIXTURE.electionEffectiveDate,
+      validationAt: SYNTHETIC_FIXTURE.testClock,
+    };
+    const first = simulateSyntheticNoeTestEvidence(SYNTHETIC_FIXTURE, request);
+    const second = simulateSyntheticNoeTestEvidence(SYNTHETIC_FIXTURE, request);
+    expect(first).toEqual(second);
+    expect(first.history.map((event) => event.event)).toEqual([
+      "created",
+      "assemble",
+      "submit",
+      "ack_999_accepted",
+      "ack_277ca_accepted",
+    ]);
+    expect(first.history.every((event) => event.intendedTransport === "test")).toBe(true);
+    expect(first.history.every((event) => event.payerReportedDate === null)).toBe(true);
+    expect(first.history.every((event) => event.fixtureId === SYNTHETIC_FIXTURE.fixtureId)).toBe(
+      true,
+    );
+    expect(new Set(first.history.map((event) => event.eventId)).size).toBe(first.history.length);
+  });
+
+  it("refuses synthetic history when admission, election date, or fixed test clock differs", () => {
+    const request = {
+      organizationId: SYNTHETIC_FIXTURE.organizationId,
+      providerEntityId: SYNTHETIC_FIXTURE.providerEntityId,
+      admissionId: SYNTHETIC_FIXTURE.admissionId,
+      electionEffectiveDate: SYNTHETIC_FIXTURE.electionEffectiveDate,
+      validationAt: SYNTHETIC_FIXTURE.testClock,
+    };
+    for (const mismatch of [
+      { admissionId: "adm-other" },
+      { electionEffectiveDate: "2025-11-02" },
+      { validationAt: new Date("2025-11-20T00:00:01.000Z") },
+    ]) {
+      const result = simulateSyntheticNoeTestEvidence(SYNTHETIC_FIXTURE, {
+        ...request,
+        ...mismatch,
+      });
+      expect(result.outcome).toBe("refused");
+      expect(result.refusalReason).toBe("scope_mismatch");
+      expect(result.snapshot).toBeNull();
+    }
+  });
+
+  it("uses late-NOE occurrence-span behavior without claiming payer acceptance", async () => {
+    const fixture = {
+      ...SYNTHETIC_FIXTURE,
+      testClock: new Date("2025-11-08T00:00:00.000Z"),
+      evidenceValidUntil: new Date("2025-11-08T00:15:00.000Z"),
+      scenario: "late_acceptance" as const,
+    };
+    const { context, result } = await syntheticNoeRuleFor(
+      [],
+      fixture,
+      syntheticNoeTestEvidenceProvider(fixture),
+    );
+    expect(context.noe?.acceptedDate).toBe("2025-11-07");
+    expect(result.passed).toBe(false);
+    expect(result.severity).toBe("info");
+    expect(result.message).toContain("not payer evidence");
+    expect(result.annotations?.observed).toMatchObject({
+      occurrenceSpanCode: "77",
+      occurrenceSpanFrom: "2025-11-01",
+      occurrenceSpanThrough: "2025-11-06",
+    });
   });
 });
