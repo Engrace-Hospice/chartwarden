@@ -181,6 +181,30 @@ export type ConsentRevokedVisitCloseDeps = Pick<
 /** The audit rows of a visit ended because consent is no longer live (expiry, or found after a join). */
 export const M31_CONSENT_LAPSED_CORRELATION_ID = "telehealth-consent-lapsed";
 
+/** M39's verdict on `telehealth_consent`. Throws when M39 cannot answer, unlike the ABAC port. */
+export function createTelehealthConsentProbe(
+  evaluator: () => {
+    evaluate(args: {
+      organizationId: string;
+      patientId: string;
+      consentType: "telehealth_consent";
+      sessionContext: { sessionClass: "staff" };
+      callerModule: "m31";
+    }): Promise<{ allowed: boolean }>;
+  },
+): VendorSwitchOffSweepDeps["consentActive"] {
+  return async (organizationId, patientId) =>
+    (
+      await evaluator().evaluate({
+        organizationId,
+        patientId,
+        consentType: "telehealth_consent",
+        sessionContext: { sessionClass: "staff" },
+        callerModule: "m31",
+      })
+    ).allowed === true;
+}
+
 /**
  * Consent is a condition of the whole visit: once no telehealth consent is live, close the patient's rooms
  * and record open visits as ended. Returns `null` while consent is live (a renewal or re-signature counts), else
@@ -211,7 +235,7 @@ export async function endVisitsForRevokedConsent(
       if (result.endedVisit && !result.recordingStopped) failed += 1;
     } catch (error) {
       failed += 1;
-      deps.warn?.("m31.telehealth-consent-revoked: room not closed, will retry", {
+      deps.warn?.(`m31.${correlationId}: room not closed, will retry`, {
         ...context,
         error: error instanceof Error ? error.name : "unknown",
       });

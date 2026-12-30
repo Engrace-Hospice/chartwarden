@@ -53,6 +53,7 @@ import {
   buildPortalAbacResolverFromStore,
 } from "../src/modules/31-portal/index";
 import {
+  createTelehealthConsentProbe,
   createVendorSwitchOffSweep,
   endVisitsForRevokedConsent,
 } from "../src/modules/31-portal/jobs/telehealth-switch-off-sweep";
@@ -469,13 +470,7 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
       idempotencyStore: createDbIdempotencyStore(handle.db),
       security: { rateLimitEnabled: false },
     });
-    const consentActive = (organizationId: string, patientId: string) =>
-      ports.consentActive({
-        organizationId,
-        patientId,
-        consentType: "telehealth_consent",
-        sessionClass: "staff",
-      });
+    const consentActive = createTelehealthConsentProbe(() => consent);
     closer = { db: handle.db, vendor: VENDOR, roomCipher: ROOM_CIPHER, events, consentActive };
     registerTelehealthRoutes(app, {
       store,

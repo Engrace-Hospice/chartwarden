@@ -1774,6 +1774,7 @@ import {
 import {
   M31_CONSENT_LAPSED_CORRELATION_ID,
   M31_PLATFORM_JOB_ID,
+  createTelehealthConsentProbe,
   endVisitsForRevokedConsent,
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
@@ -5211,17 +5212,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         ).enabled
       : false;
   let telehealthAdapter: ReturnType<typeof buildDailyTelehealthAdapter>;
-  // Unlike the ABAC port, this throws when M39 cannot answer: a visit is not ended on an unreadable verdict.
-  const telehealthConsentActive = async (organizationId: string, patientId: string) =>
-    (
-      await getConsentEvaluator().evaluate({
-        organizationId,
-        patientId,
-        consentType: "telehealth_consent",
-        sessionContext: { sessionClass: "staff" },
-        callerModule: "m31",
-      })
-    ).allowed === true;
+  const telehealthConsentActive = createTelehealthConsentProbe(getConsentEvaluator);
   // One set of close deps for the join re-check and the revocation consumer (the adapter is read at call time).
   const telehealthConsentCloseDeps = (db: DbClient) => ({
     db,
