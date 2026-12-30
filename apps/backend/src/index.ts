@@ -1772,7 +1772,9 @@ import {
 } from "./modules/31-portal/index";
 // F-222 (#248) — M31's first cron: the daily post-discharge-grace sweep (replaces the unbuilt `m6.admission.discharged` push).
 import {
+  M31_CONSENT_LAPSED_CORRELATION_ID,
   M31_PLATFORM_JOB_ID,
+  createTelehealthConsentProbe,
   endVisitsForRevokedConsent,
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
@@ -5210,6 +5212,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         ).enabled
       : false;
   let telehealthAdapter: ReturnType<typeof buildDailyTelehealthAdapter>;
+  const telehealthConsentActive = createTelehealthConsentProbe(getConsentEvaluator);
+  // One set of close deps for the join re-check and the revocation consumer (the adapter is read at call time).
+  const telehealthConsentCloseDeps = (db: DbClient) => ({
+    db,
+    events: m31Events,
+    vendor: telehealthAdapter,
+    roomCipher: createPortalRoomCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
+    consentActive: telehealthConsentActive,
+    warn: (message: string, context: Record<string, string>) => m31Warn(message, context),
+  });
   const m31Events = dbHandle
     ? createM31EventEmitter({
         db: dbHandle.db,
@@ -10046,6 +10058,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               },
             },
             telehealth: telehealthAdapter,
+            closeIfConsentLapsed: async (organizationId, patientId) =>
+              (await endVisitsForRevokedConsent(
+                telehealthConsentCloseDeps(dbHandle.db),
+                organizationId,
+                patientId,
+                M31_CONSENT_LAPSED_CORRELATION_ID,
+              )) !== null,
             provisioning: portalProvisioning,
             bereavementOptOut: {
               async optOut({ organizationId, userId, portalAccountId }) {
@@ -13263,6 +13282,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           statuses: ["created", "active", "suspended", "closed"],
         }),
         platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+        consentActive: telehealthConsentActive,
         vendor: telehealthAdapter,
         roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
           scheme: m31PortalSealScheme,
@@ -16355,22 +16375,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             // A revoked telehealth consent ends the patient's open video visits.
             endTelehealthVisits: (organizationId, patientId) =>
               endVisitsForRevokedConsent(
-                {
-                  db: dbHandle.db,
-                  events: m31Events,
-                  vendor: telehealthAdapter,
-                  roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
-                    scheme: m31PortalSealScheme,
-                  }),
-                  consentActive: (org, patient) =>
-                    seamPortalAbacPorts.consentActive({
-                      organizationId: org,
-                      patientId: patient,
-                      consentType: "telehealth_consent",
-                      sessionClass: "staff",
-                    }),
-                  warn: (message, context) => app.log.warn(context, message),
-                },
+                telehealthConsentCloseDeps(dbHandle.db),
                 organizationId,
                 patientId,
               ),

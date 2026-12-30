@@ -43,6 +43,8 @@ export {
 } from "./signature-reminder-sweep";
 export {
   type ConsentRevokedVisitCloseDeps,
+  M31_CONSENT_LAPSED_CORRELATION_ID,
+  createTelehealthConsentProbe,
   endVisitsForRevokedConsent,
 } from "./telehealth-switch-off-sweep";
 export { M31_PLATFORM_JOB_ID, wireM31Tenancy } from "./wiring";

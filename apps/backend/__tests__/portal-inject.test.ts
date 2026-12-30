@@ -923,6 +923,8 @@ function makeServer(
   const deps: PortalRouteDeps = {
     store: backend.store,
     ...(opts.telehealthUnbound ? {} : { telehealth }),
+    // The lapse re-check is proven live (gap-094 authz suite); here consent stays live.
+    closeIfConsentLapsed: async () => false,
     engagementReader: {
       async engagementScope() {
         if (opts.engagementCoverage === "throws") throw new Error("engagement reader unreadable");

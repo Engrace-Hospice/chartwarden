@@ -204,6 +204,12 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
           : leftPatch,
       );
       if (!joined) throw new ConflictError("the telehealth visit has ended");
+      // The consent guard ran before the vendor calls above. Read it again now that the visit is on record: a
+      // lapse before this point is caught here, a later one finds the row (consumer, every-minute pass).
+      if (!deps.closeIfConsentLapsed) throw vendorUnavailable("consent cannot be re-checked");
+      if (await deps.closeIfConsentLapsed(actor.organizationId, visit.patientId)) {
+        throw new ForbiddenError("telehealth consent is no longer active");
+      }
       return {
         vendor: adapter.vendor,
         vendorJoinUrl,
