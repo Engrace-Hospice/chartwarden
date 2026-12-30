@@ -25,7 +25,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { haveIBeenPwned, magicLink, twoFactor, username } from "better-auth/plugins";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   type AuthAuditEvent,
   type AuthAuditSink,
@@ -455,6 +455,18 @@ export function createIdentityAuth(db: IdentityAuthDb, options: IdentityAuthOpti
       // through the injected email transport. The new hash re-runs Argon2id (the `password` config
       // above), so reset credentials are stored identically.
       onPasswordReset: async ({ user }: { user: { id: string } }) => {
+        // First verification of the address by emailed token: earlier sign-in state is cleared.
+        await (db as unknown as DbClient).transaction(async (tx) => {
+          const proven = await tx
+            .update(schema.users)
+            .set({ emailVerified: true, updatedAt: new Date() })
+            .where(and(eq(schema.users.id, user.id), eq(schema.users.emailVerified, false)))
+            .returning({ id: schema.users.id });
+          if (proven.length === 0) return;
+          await tx.delete(schema.passkey).where(eq(schema.passkey.userId, user.id));
+          await tx.delete(schema.sessions).where(eq(schema.sessions.userId, user.id));
+          await tx.delete(schema.verifications).where(eq(schema.verifications.value, user.id));
+        });
         if (!options.auditSink) return;
         const event = buildPasswordResetEvent(user.id);
         try {

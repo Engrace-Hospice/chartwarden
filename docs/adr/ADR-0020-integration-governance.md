@@ -69,5 +69,7 @@ DoseSpot webhook event types (M12) are an addition to the **already-catalogued**
 - M18/M21/M22 Phase-1 "done" gates are **no longer conditioned on un-executed-BAA PHI surfaces** —
   for Engrace go-live (Oregon), the EVV-aggregator path is only required where Oregon Medicaid
   mandates EVV (ADR-0008), and its BAA must be executed first.
-- HIBP needs no BAA (no PHI) but still gets an inventory row + circuit breaker + degraded behavior
-  (accept password, async re-check).
+- HIBP needs no BAA (no PHI) but still gets an inventory row + degraded behavior. The breach check has
+  **no circuit breaker** and **fails closed**: when the service is unreachable, sign-up and password set
+  and reset are refused (owner confirmed, 2026-12-23). Any outage-tolerant mode would need a new
+  decision and an operator path.

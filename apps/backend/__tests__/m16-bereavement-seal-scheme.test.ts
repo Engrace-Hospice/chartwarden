@@ -87,7 +87,7 @@ describe("M16 cipher write format", () => {
     const blob = await ringCipher().encrypt(ORG, COLUMN, PLAINTEXT);
     expect(blob.startsWith("8:")).toBe(true);
     expect(blob.startsWith("v1.")).toBe(false);
-    expect(blob).not.toContain("555");
+    expect(blob).not.toContain(PLAINTEXT);
   });
 
   it("uses a fresh nonce for every ring seal", async () => {

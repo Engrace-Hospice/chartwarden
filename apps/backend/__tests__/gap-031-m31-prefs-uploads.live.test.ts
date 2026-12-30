@@ -80,7 +80,7 @@ describe.skipIf(!DB_URL)("M31 preferences + uploads, LIVE Postgres", () => {
       cipher,
       users: {
         ensureUser: async () => ({ userId }),
-        markEmailVerified: async () => undefined,
+        claimMailboxInTx: async () => undefined,
       },
       consent: {
         governingConsent: async () => ({

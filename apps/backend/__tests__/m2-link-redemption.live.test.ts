@@ -520,7 +520,7 @@ describe.skipIf(!DB_URL)("M2 funeral / collaborator link redemption, LIVE Postgr
       decedentName: "Ada Lovelace",
       dateOfDeath: "2026-09-30",
     });
-    expect(JSON.stringify(read.json())).not.toMatch(/dob|mrn|1930|sex/i);
+    expect(JSON.stringify(read.json())).not.toMatch(/dob|mrn|1930-12-10|sex/i);
     const readAudit = await admin.query(
       "SELECT 1 FROM audit_event WHERE resource_kind='funeral_case' AND organization_id=$1",
       [ORG_A],

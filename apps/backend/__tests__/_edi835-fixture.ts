@@ -42,6 +42,8 @@ export interface FullEdiClaim {
   readonly paid?: string;
   /** Patient responsibility (CLP05); when above zero a service-line `CAS*PR*1` carries it. */
   readonly patientResponsibility?: string;
+  /** A further service line billed and paid at zero, with no adjustment. */
+  readonly zeroLineHcpcs?: string;
 }
 
 /** A complete, balanced 835 (ISA..IEA) with one CLP; `bpr02` must equal the claim's paid amount to foot. */
@@ -61,6 +63,7 @@ export function buildFullEdi(
     `CLP*${clp01}*1*${charge}*${paid}*${pr}*MC*${icn}`,
     `SVC*HC:T1005*${charge}*${paid}`,
     ...(Number(pr) > 0 ? [`CAS*PR*1*${pr}`] : []),
+    ...(claim.zeroLineHcpcs ? [`SVC*HC:${claim.zeroLineHcpcs}*0.00*0.00*0657`] : []),
   ];
   return `${buildRawEdi(isa13, st02)}${body.map((x) => `${x}~`).join("")}SE*${body.length + 2}*${st02}~GE*1*1~IEA*1*${isa13.padStart(9, "0")}~`;
 }

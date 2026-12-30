@@ -502,7 +502,9 @@ describe.skipIf(!DB_URL)("GAP-136 M20 field-safety routes — LIVE Postgres", ()
         });
         expect(bad.statusCode).toBe(422);
         expect(JSON.stringify(bad.json())).toContain("EMERGENCY_CONTACT_NUMBER_INVALID");
-        expect(bad.body).not.toContain("555");
+        // The random correlationId is left out: it can hold "555" by chance.
+        const { correlationId: _random, ...error } = bad.json().error;
+        expect(JSON.stringify(error)).not.toContain("555");
       }
       const ok = await call("POST", "/api/v1/safety/consent/grant", "rn2", {
         purpose: "emergency_contact_call",

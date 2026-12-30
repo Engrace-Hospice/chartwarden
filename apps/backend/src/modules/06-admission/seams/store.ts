@@ -17,6 +17,7 @@ import type {
   ElectionPeriodId,
   ElectionPeriodKind,
   ElectionPeriodSummary,
+  F2fLinkTarget,
   FaceToFaceSummary,
   LevelOfCare,
   LevelOfCarePeriodSummary,
@@ -47,6 +48,13 @@ export interface ElectionPeriodRecord {
  * already tenant-scoped by the ambient request context, while `admissionSummary` takes an explicit
  * `organizationId` so background consumers can open their own RLS scope without an HTTP request context.
  */
+/** An open face-to-face row, as the note-linking pick needs it. */
+export type OpenF2f = F2fLinkTarget & {
+  readonly encounterDate: string | null;
+  /** 30 days before the benefit period starts (R-F2F-02); null when no start is known. */
+  readonly linkableFrom: string | null;
+};
+
 export interface AdmissionReaderStore {
   /** Every election period for an admission, sequence-ordered (M23 NOE/NOTR window math). */
   electionPeriodsForAdmission(admissionId: AdmissionId): Promise<readonly ElectionPeriodRecord[]>;
@@ -73,6 +81,13 @@ export interface AdmissionReaderStore {
   activeCertification(electionPeriodId: ElectionPeriodId): Promise<CertificationSummary | null>;
   /** The attested F2F for a recert period, or null. */
   attestedF2f(electionPeriodId: ElectionPeriodId): Promise<FaceToFaceSummary | null>;
+  /** One F2F row with its patient and admission, or null when unknown / outside the org. */
+  f2fLinkTarget(
+    organizationId: string,
+    faceToFaceEncounterId: string,
+  ): Promise<F2fLinkTarget | null>;
+  /** The admission's scheduled and completed rows. */
+  openF2fs(organizationId: string, admissionId: string): Promise<ReadonlyArray<OpenF2f>>;
   /** Active admissions in scope (org from RLS; optional `providerEntityId` narrow). */
   activeAdmissions(scope: AdmissionReaderScope): Promise<readonly AdmissionSummary[]>;
 }
@@ -123,6 +138,7 @@ export interface AdmissionReaderSeed {
   readonly levelOfCarePeriods?: readonly LevelOfCarePeriodSummary[];
   readonly certifications?: readonly CertificationSummary[];
   readonly faceToFace?: readonly FaceToFaceSummary[];
+  readonly f2fLinkTargets?: readonly (F2fLinkTarget & { readonly organizationId: string })[];
 }
 
 /** `true` when `on` falls within `[start, effectiveEnd]` inclusive (string compare is sound for ISO dates). */
@@ -214,6 +230,30 @@ export function createInMemoryAdmissionReaderStore(seed: AdmissionReaderSeed = {
           f2fs.find((f) => f.electionPeriodId === electionPeriodId) ??
           null
         );
+      },
+      async f2fLinkTarget(organizationId, faceToFaceEncounterId) {
+        const found = (seed.f2fLinkTargets ?? []).find(
+          (t) =>
+            t.organizationId === organizationId &&
+            t.faceToFaceEncounterId === faceToFaceEncounterId,
+        );
+        if (!found) return null;
+        const { organizationId: _org, ...target } = found;
+        return target;
+      },
+      async openF2fs(organizationId, admissionId) {
+        return (seed.f2fLinkTargets ?? [])
+          .filter(
+            (t) =>
+              t.organizationId === organizationId &&
+              t.admissionId === admissionId &&
+              (t.status === "scheduled" || t.status === "completed"),
+          )
+          .map(({ organizationId: _org, ...target }) => ({
+            ...target,
+            encounterDate: null,
+            linkableFrom: null,
+          }));
       },
       async activeAdmissions(scope) {
         return admissions.filter(

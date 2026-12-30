@@ -2108,6 +2108,17 @@ controls:
       owner: security-officer
       review_by: 2027-01-31
 
+  - id: CW-AC-57
+    title: A telehealth face-to-face completion is recorded only by the scheduled performer
+    hipaa: ["164.312(a)(1)"]
+    soc2: ["CC6.1"]
+    status: implemented
+    evidence:
+      - script: test:m6:f2f-fy2027:live
+      - ci: "test:m6:f2f-fy2027:live"
+      - file: apps/backend/src/modules/06-admission/state-machines/f2f-attestation-rules.ts
+    note: "A completion by anyone else is refused and the record stays scheduled. Telehealth completions only; in-person completion is not covered."
+
   - id: CW-AC-54
     title: >-
       A record that names a visit is tied only to the author's own open visit note. M7 change proposals and M9 wound observations carry a logical
@@ -2260,6 +2271,57 @@ controls:
       # The same rules as the NOBYPASSRLS role over real roles, locations and RLS, with the plan row audit image asserted.
       - script: test:m15:aide-roster:live
       - file: packages/db/migrations/1527_m15_signature_held_role_key.sql
+
+  - id: CW-AC-58
+    title: >-
+      A completed or attested face-to-face is never edited or deleted to correct it: the privacy officer requests with a
+      reason, and a different, non-administrator physician, who is neither the requester nor the original performer,
+      approves. The original is frozen as entered in error, any replacement is linked, open claims are held, and request
+      and approval are audited.
+    hipaa: ["164.312(a)(1)", "164.312(b)", "164.312(c)(1)"]
+    soc2: ["CC6.1", "CC6.3", "CC8.1"]
+    status: partial
+    evidence:
+      # As chartwarden_app: frozen original, linked replacement, the two-person and performer refusals (service and
+      # trigger), the audit rows, the claim hold, and the officer's audited, tenant-bound read.
+      - script: test:m6:f2f-fy2027:live
+      - ci: "test:m6:f2f-fy2027:live"
+      - file: apps/backend/__tests__/admission-routes.test.ts
+      - file: apps/backend/__tests__/m6-f2f-correction.test.ts
+      - file: packages/billing/__tests__/f2f-correction-hold.test.ts
+      - file: packages/billing/src/rules/f2f-correction-hold.ts
+      - file: apps/backend/src/modules/06-admission/f2f-correction-service-db.ts
+      - file: packages/db/migrations/1633_m6_f2f_entered_in_error.sql
+      - file: packages/db/migrations/1634_m6_f2f_correction_permissions.sql
+    note: The privacy officer has audited read-only access to face-to-face records.
+    gap:
+      reason: Refused correction requests and approvals are not written to the audit trail. Claims already submitted and documents already filed are not flagged when a record is entered in error; only open claims are held.
+      owner: privacy-officer
+      review_by: 2027-02-23
+
+  - id: CW-AC-59
+    title: Account recovery and address verification are scoped across tenants
+    hipaa: ["164.312(a)(1)", "164.312(d)"]
+    soc2: ["CC6.1", "CC6.2", "CC6.3"]
+    status: partial
+    evidence:
+      - script: test:m2:account-scoping:live
+      - script: test:m2:auditor-redemption:live
+      - ci: "M2 account tenant scoping"
+      - file: apps/backend/src/modules/02-identity/portal-invitee-user.ts
+      - file: apps/backend/src/modules/02-identity/credential-lifecycle.ts
+      - file: apps/backend/src/modules/02-identity/identity-stores-db.ts
+      - file: packages/auth/src/identity/auth.ts
+      - file: apps/backend/__tests__/account-tenant-scoping.live.test.ts
+    note: >-
+      A tenant's credential reset or deactivation is refused when the person holds a membership or an answered portal
+      account at another tenant. The first verification of an identity's address (portal invitation accept, auditor link
+      redemption, first-administrator accept, emailed reset) clears earlier sign-in state. A reset of an already verified
+      identity ends sessions only.
+    gap:
+      reason: Coverage is partial; the remaining items are tracked outside the repository.
+      owner: security-officer
+      review_by: 2027-03-31
 
   - id: CW-AU-01
     title: Audit controls — PHI reads and writes leave an integrity-checked trail
@@ -2638,6 +2700,55 @@ controls:
         or MAC qualification has run; activation needs reviewed vendor documentation and a separate qualification decision.
       owner: engineering
       review_by: 2027-01-31
+
+  - id: CW-TX-05
+    title: >-
+      Video vendor use is refused without a recorded agreement and an explicit deployment authorization
+    hipaa: ["164.308(b)(1)", "164.312(e)(1)"]
+    soc2: ["CC9.2", "CC6.7"]
+    status: partial
+    evidence:
+      - file: apps/backend/src/modules/31-portal/telehealth/vendor-authorization.ts
+      - file: apps/backend/src/modules/31-portal/telehealth/vendor-adapter.ts
+      - file: apps/backend/src/modules/31-portal/jobs/telehealth-switch-off-sweep.ts
+      - file: apps/backend/src/modules/31-portal/__tests__/vendor-authorization.test.ts
+      - file: apps/backend/src/modules/31-portal/__tests__/vendor-adapter.test.ts
+      - file: apps/backend/src/modules/31-portal/routes/admin.routes.ts
+      - file: apps/backend/__tests__/portal-inject.test.ts
+      - script: test:m31:lazy-room-mint:live
+    gap:
+      reason: >-
+        Room, participant-token and recording-start calls need the vendor's register row signed and in force,
+        TELEHEALTH_PRODUCTION_PHI_ENABLED=true, an endpoint on the vendor's authorized domain and the platform-global
+        flag, each re-read per call. Managed LiveKit domains are refused by name. While the flag is off, a job that runs
+        every minute stops recordings, closes vendor rooms and records open visits as ended; it needs the job queue and
+        the vendor credentials, and retries a room the vendor will not close (for a visit already ended, within a day). A
+        recording stop the vendor does not confirm is left on the visit for an operator and fails the job. The admin
+        halt-recording action stops the vendor recording first and leaves the visit marked as recording if the vendor
+        does not confirm. Recording start and stop have not been tested against the vendor. The register is the copy
+        shipped in the image, so revoking through it takes a deploy; the flag is the immediate control. Before any rollback past this
+        gate, confirm the vendor values are absent from the production environment. No self-hosted media adapter exists.
+      owner: privacy-officer
+      review_by: 2027-03-31
+
+  - id: CW-AC-60
+    title: >-
+      Telehealth consent is a condition of the whole video visit: both joins require it, and withdrawing it ends the patient's open video visits at the vendor and records them as ended, with the visit's audit trail
+    hipaa: ["164.508(b)(5)", "164.312(a)(1)"]
+    soc2: ["CC6.1", "P2.1"]
+    status: partial
+    evidence:
+      - file: apps/backend/src/modules/31-portal/outbox-consumers/m39-consent-revoked.ts
+      - file: apps/backend/src/modules/31-portal/jobs/telehealth-switch-off-sweep.ts
+      - script: test:m31:portal-telehealth-consumers:live
+      - script: test:m31:portal-telehealth-authz:live
+    gap:
+      reason: >-
+        Scope is withdrawal of consent, applied on delivery of the revocation event; a room is recorded as closed only
+        once the vendor confirms it, with retries. Consent expiry during a visit is outside this row. To be verified
+        against the vendor before native video is activated.
+      owner: engineering
+      review_by: 2027-03-31
 
   - id: CW-AC-35
     title: >-
@@ -3865,9 +3976,14 @@ controls:
       - file: compliance/vendor-agreements.yaml
       - file: scripts/check-vendor-agreements.ts
       - file: scripts/__tests__/check-vendor-agreements.test.ts
+      - file: apps/backend/src/modules/31-portal/telehealth/vendor-authorization.ts
+      - file: apps/backend/src/modules/31-portal/telehealth/vendor-adapter.ts
+      - file: apps/backend/src/modules/31-portal/__tests__/vendor-authorization.test.ts
+      - file: apps/backend/src/modules/31-portal/__tests__/vendor-adapter.test.ts
+      - script: test:m31:lazy-room-mint:live
     gap:
       reason: >-
-        BAA status was prose in the integration and AI-governance docs (Anthropic BAA "in progress"; Claim.MD BAA received 2026-11-04 per its portal, recorded in the Claim.MD transport contract); compliance/vendor-agreements.yaml is now the machine-checked register (arch:vendor-agreements): one row per vendor or vendor class (OVHcloud, Hostinger, Postmark, Twilio, DoseSpot, Stedi, Claim.MD, Episode Alert (planned, unbound, pending; its channel profiles name the row and a test reads it, CW-TX-04), Anthropic, Daily.co, Mapbox, the address geocoder, GitHub, Cloudflare, the off-site backup, second-copy and ops-alert receivers, the FHIR gateway's recipients, and the unbound classes) with its PHI exposure, scope, status, evidence files and, once signed, the date, an opaque document reference and the confirming role. The gate fails when an integration in INTEGRATIONS section 2 that needs a BAA has no row, a row is incomplete, a row reads signed without that proof, or the file carries contract text or contact details. Still open: (1) every vendor row that holds PHI or sits next to it is pending (one is tenant-held, tracked by CW-AC-17; GitHub and Cloudflare are not-required), none is signed: the owner confirms each agreement (Anthropic in progress with its Zero Data Retention addendum; the Claim.MD portal line is not a confirmed executed document; Hostinger hosts today's production VPS while ADR-0050 bars PHI there without a BAA) and flips the row; the providers of the off-site backup, the object-store second copy and the ops-alert receiver are not even named in the repo. (2) The gate checks shape, not truth: it cannot show that a document exists or says what the row claims, that section 2 and the evidence files name every vendor that holds PHI (a hosting or backup provider is not in section 2), or that PHI stops flowing to a vendor whose row is pending; nothing in code ties a vendor's binding to its row (Twilio and Postmark bind from their environment variables, the geocoder from GEOCODER_BAA_ATTESTED, DoseSpot production from DOSESPOT_PRODUCTION_ENABLED: each flag is an operator's statement, not evidence). (3) The register now judges validity and expiry in the same file (CW-AC-14, CW-AC-17): a signed row needs effectiveOn (not in the future) and covers (phi for a vendor that receives PHI, and everything the row's own requires names: Anthropic's zero-data-retention addendum), fails the day after expiresOn (an ended agreement is not a signed one) and prints a warning from 90 days before it; a signed row with no expiresOn is open-ended, so its review date is its only clock. Every PHI row is still pending, so these rules are proved on synthetic rows in the gate's unit tests, never on a real agreement. The gate runs when someone runs it (the PR gate, arch:fitness): it raises no alert between runs and has no schedule, so a warning is seen only by a person running it, and the date it judges is the owner's statement, not a document. Tenant-held clearinghouse vendors (a tenant's own Stedi or Claim.MD account) are now recorded per tenant with holder, date and document and verified by a platform operator before the configuration can go live (CW-AC-17), and the register's tenant-clearinghouse row points at that control (trackedBy). A tenant-held BAA verification is a point in time, and a platform operator can revoke it when told the vendor ended the BAA (tenant_clearinghouse.revoke_baa_platform, a fresh step-up, a human (non-AI) actor, If-Match pinned to the BAA record the operator read, a closed reason code and a ticket reference with no free text, at most 10 revokes per operator per ten minutes, an audit row and an announcement to the tenant in the same transaction), which voids the verification, holds the tenant's claims, NOE, NOTR and transfer notices and skips its acknowledgment and remittance pulls (both pulls then alert once a day while responses may still be owed), and the tenant may then change vendor or mode or switch to outside although production traffic is recent (the lock exception is the tenant lane's only and ends with the vendor it left, and the operator's choice write stays onboarding-only), and the tenant may also state the BAA's last day in force, after which the account is held and the tenant and platform operations are warned ahead (CW-AC-17); a BAA recorded with no end date, or one the vendor ended before its stated date, still lets PHI flow until an operator is told and revokes it, and no vendor-side signal reaches ChartWarden. Organizations named in CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS send PHI over the platform's own vendor account (a platform-held agreement, none confirmed in the register), not a tenant-held one; the backend logs their ids (ids only) at boot. The object-store second copy's host (deploy/production/replica/, a new PHI destination) is covered by a BAA per the owner (2026-11-06); its provider name and BAA date are not yet in a repo record, and the OPS_ALERT_WEBHOOK_URL receiver gets object keys (opaque patient/document ids) in copy alerts.
+        BAA status was prose in the integration and AI-governance docs (Anthropic BAA "in progress"; Claim.MD BAA received 2026-11-04 per its portal, recorded in the Claim.MD transport contract); compliance/vendor-agreements.yaml is now the machine-checked register (arch:vendor-agreements): one row per vendor or vendor class (OVHcloud, Hostinger, Postmark, Twilio, DoseSpot, Stedi, Claim.MD, Episode Alert (planned, unbound, pending; its channel profiles name the row and a test reads it, CW-TX-04), Anthropic, Daily.co, the unnamed media-zone host and relay, Mapbox, the address geocoder, GitHub, Cloudflare, the off-site backup, second-copy and ops-alert receivers, the FHIR gateway's recipients, and the unbound classes) with its PHI exposure, scope, status, evidence files and, once signed, the date, an opaque document reference and the confirming role. The gate fails when an integration in INTEGRATIONS section 2 that needs a BAA has no row, a row is incomplete, a row reads signed without that proof, or the file carries contract text or contact details. Still open: (1) every vendor row that holds PHI or sits next to it is pending (one is tenant-held, tracked by CW-AC-17; GitHub and Cloudflare are not-required), none is signed: the owner confirms each agreement (Anthropic in progress with its Zero Data Retention addendum; the Claim.MD portal line is not a confirmed executed document; Hostinger hosts today's production VPS while ADR-0050 bars PHI there without a BAA) and flips the row; the providers of the off-site backup, the object-store second copy and the ops-alert receiver are not even named in the repo. (2) The gate checks shape, not truth: it cannot show that a document exists or says what the row claims, that section 2 and the evidence files name every vendor that holds PHI (a hosting or backup provider is not in section 2), or that PHI stops flowing to a vendor whose row is pending; only Daily.co's binding is tied to its row. A room, participant token or recording start needs TELEHEALTH_PRODUCTION_PHI_ENABLED=true, the daily-co row signed and in force, and the platform flag telehealth.vendor_media_platform_enabled; a development or test run declared TELEHEALTH_SYNTHETIC_ONLY=true skips the first two. The register ships in the image, so a row change takes effect at the next deploy. No other vendor's binding is tied to its row (Twilio and Postmark bind from their environment variables, the geocoder from GEOCODER_BAA_ATTESTED, DoseSpot production from DOSESPOT_PRODUCTION_ENABLED: each flag is an operator's statement, not evidence). (3) The register now judges validity and expiry in the same file (CW-AC-14, CW-AC-17): a signed row needs effectiveOn (not in the future) and covers (phi for a vendor that receives PHI, and everything the row's own requires names: Anthropic's zero-data-retention addendum), fails the day after expiresOn (an ended agreement is not a signed one) and prints a warning from 90 days before it; a signed row with no expiresOn is open-ended, so its review date is its only clock. Every PHI row is still pending, so these rules are proved on synthetic rows in the gate's unit tests, never on a real agreement. The gate runs when someone runs it (the PR gate, arch:fitness): it raises no alert between runs and has no schedule, so a warning is seen only by a person running it, and the date it judges is the owner's statement, not a document. Tenant-held clearinghouse vendors (a tenant's own Stedi or Claim.MD account) are now recorded per tenant with holder, date and document and verified by a platform operator before the configuration can go live (CW-AC-17), and the register's tenant-clearinghouse row points at that control (trackedBy). A tenant-held BAA verification is a point in time, and a platform operator can revoke it when told the vendor ended the BAA (tenant_clearinghouse.revoke_baa_platform, a fresh step-up, a human (non-AI) actor, If-Match pinned to the BAA record the operator read, a closed reason code and a ticket reference with no free text, at most 10 revokes per operator per ten minutes, an audit row and an announcement to the tenant in the same transaction), which voids the verification, holds the tenant's claims, NOE, NOTR and transfer notices and skips its acknowledgment and remittance pulls (both pulls then alert once a day while responses may still be owed), and the tenant may then change vendor or mode or switch to outside although production traffic is recent (the lock exception is the tenant lane's only and ends with the vendor it left, and the operator's choice write stays onboarding-only), and the tenant may also state the BAA's last day in force, after which the account is held and the tenant and platform operations are warned ahead (CW-AC-17); a BAA recorded with no end date, or one the vendor ended before its stated date, still lets PHI flow until an operator is told and revokes it, and no vendor-side signal reaches ChartWarden. Organizations named in CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS send PHI over the platform's own vendor account (a platform-held agreement, none confirmed in the register), not a tenant-held one; the backend logs their ids (ids only) at boot. The object-store second copy's host (deploy/production/replica/, a new PHI destination) is covered by a BAA per the owner (2026-11-06); its provider name and BAA date are not yet in a repo record, and the OPS_ALERT_WEBHOOK_URL receiver gets object keys (opaque patient/document ids) in copy alerts.
         DoseSpot's agreement is ChartWarden's with DoseSpot (pending in the register), not tenant-held, so there is no per-tenant DoseSpot BAA record; production is refused unless an operator sets DOSESPOT_PRODUCTION_ENABLED=true. That the flag is set only once the BAA is executed remains operating policy rather than a machine check (CW-AC-21), and sandbox registration likewise depends on the operator-declared DOSESPOT_SANDBOX_ENABLED flag.
         The off-site backup bucket (cw-backup.sh, DR_BCP section 4.8; it holds the Object-Lock object mirror and the pgBackRest repo2 database repository; enabled in production per the owner, statement of 2026-11-23) names no provider and has no BAA record in the repo, so a live PHI destination for both has no BAA record here.
       owner: privacy-officer
@@ -3982,6 +4098,8 @@ controls:
         Migrations 1562 and 1563 add append-only patient/admission-linked election-history and GIP pricing lineage without a destruction
         path, so they remain within this open erasure-design decision. Migration 1564's in-home respite facts are reached by the M8
         encounter eraser and have a focused live test; no retention period or exception is inferred.
+        The M15 discipline care plan eraser runs as chartwarden_destruction under organisation-pinned policies, scrubbing and deleting in one transaction, proven on that role by the M13/M14 eraser live suite.
+        chartwarden_destruction deletes cahps_export_job under an organisation-pinned policy, proven by the live suite, and holds the matching policy on transfer_notice_record.
       owner: platform
       review_by: 2027-01-31
 

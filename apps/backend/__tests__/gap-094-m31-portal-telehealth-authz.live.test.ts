@@ -695,6 +695,19 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
     expect((await visitRow(f.visitId)).lifecycle_state).toBe("in_progress");
   });
 
+  it("withdrawn telehealth consent: the clinician join is 403 too, and the visit is untouched", async () => {
+    const f = await seedPortalPatient("staff-wd", { telehealthConsent: "revoked" });
+    staffCaseload.set(staffUserId, new Set([f.patientId]));
+    const res = await post(`/api/v1/telehealth/visits/${f.visitId}/join`, {
+      "x-test-user": staffUserId,
+      "x-test-org": ORG_A,
+      "x-test-roles": "org_admin",
+      "idempotency-key": `k-094-staff-${++requestSeq}`,
+    });
+    expect(res.statusCode).toBe(403);
+    expect((await visitRow(f.visitId)).lifecycle_state).toBe("room_minted");
+  });
+
   it("staff cross-patient: a clinician whose caseload lacks the visit's patient gets 404 on join and the row is untouched", async () => {
     const f = await seedPortalPatient("staff-cross");
     staffCaseload.set(staffUserId, new Set([randomUUID()]));

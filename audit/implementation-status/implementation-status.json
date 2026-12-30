@@ -111,15 +111,15 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 98,
-        "enriched": 98
+        "routes": 100,
+        "enriched": 100
       },
       "screens": true,
       "tests": true,
       "adapter": null,
       "liveInfra": {
-        "tables": 20,
-        "covered": 20
+        "tables": 21,
+        "covered": 21
       }
     },
     {
@@ -151,8 +151,8 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 70,
-        "enriched": 70
+        "routes": 71,
+        "enriched": 71
       },
       "screens": true,
       "tests": true,

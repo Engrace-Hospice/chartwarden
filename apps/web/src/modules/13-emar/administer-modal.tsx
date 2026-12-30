@@ -37,7 +37,7 @@ import type { CSSProperties, JSX } from "react";
 //     hard-blocks a wrong-drug/expired/wrong-patient scan. The one thing checked here is that the wristband
 //     field holds a well-formed, checksum-valid code - so a misread is a "rescan", never a false wrong-patient
 //     alarm. WHOSE band it is, and whether it is the current one, is M5's answer, not this form's.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../shell/session";
 import {
@@ -139,9 +139,46 @@ export function AdministerModal({
   const medClass: MedClass = order?.medClass ?? "standard";
   const isControlled = medClass === "controlled_substance";
 
-  // Reset per opening — a ceremony must never inherit the previous dose's fields.
-  useEffect(() => {
-    if (!open) return;
+  // The five-rights ticks confirm ONE order with ONE content: anything else clears them, before a commit can
+  // see them (#1449: a reload that returns the same order must not).
+  const confirming = JSON.stringify([open, patientId, scheduledDoseId, order ?? orderId]);
+  const [confirmedFor, setConfirmedFor] = useState(confirming);
+  if (confirmedFor !== confirming) {
+    setConfirmedFor(confirming);
+    setConfirmed({});
+  }
+
+  // The SAME order came back changed: what was entered was entered against the old one. The order pick and the
+  // administration time stay (resetting the time would silently move a late entry to now).
+  const content = JSON.stringify(order);
+  const [seen, setSeen] = useState({ open, id: order?.id, content });
+  const [orderChanged, setOrderChanged] = useState(false);
+  if (seen.open !== open || seen.content !== content) {
+    setSeen({ open, id: order?.id, content });
+    const changed = open && seen.open && order !== null && seen.id === order.id;
+    setOrderChanged(changed);
+    if (changed) {
+      fillFrom(order);
+      setNotes("");
+      setIsPrn(false);
+      setPrnReason("");
+      setLateReason("");
+      setWitnessToken("");
+      setScanNdc("");
+      setScanWristband("");
+      setError(null);
+      setWristbandCode(null);
+    }
+  }
+
+  function fillFrom(source: ActiveMedicationOrder): void {
+    const dose = orderStatedDose(source);
+    setRoute(source.route);
+    setAmount(dose ? String(dose.amount) : "");
+    setUnit(dose ? dose.unit : "");
+  }
+
+  function resetForm(): void {
     setOrderId(initialOrderId ?? orders[0]?.id ?? "");
     setAt(nowLocalInput());
     setNotes("");
@@ -155,18 +192,29 @@ export function AdministerModal({
     setError(null);
     setWristbandCode(null);
     setBusy(false);
-  }, [open, initialOrderId, orders]);
+  }
+
+  // Reset per opening — a ceremony must never inherit the previous dose's fields.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: per opening only, never per orders reload (#1449)
+  useEffect(() => {
+    if (open) resetForm();
+  }, [open, initialOrderId]);
+
+  // The picked order left a (re)loaded list, or the first list arrived with nothing picked: start over.
+  const listedId = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: judged on each orders reload and pick only
+  useEffect(() => {
+    const dropped = order === null && listedId.current === orderId;
+    listedId.current = order?.id ?? null;
+    if (open && (dropped || (orderId === "" && orders.length > 0))) resetForm();
+  }, [orders, orderId]);
 
   // Route/dose/unit default from the selected order so the common case is a confirmation rather than
   // transcription. Re-applied when the clinician switches order (the previous order's values are wrong for
   // the new one); still editable, and the server's five-rights check is the control.
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the order id on purpose (see above)
   useEffect(() => {
-    if (!order) return;
-    const dose = orderStatedDose(order);
-    setRoute(order.route);
-    setAmount(dose ? String(dose.amount) : "");
-    setUnit(dose ? dose.unit : "");
+    if (order) fillFrom(order);
     // Keyed on the order id: a refreshed orders array must not overwrite what the clinician already typed.
   }, [order?.id]);
 
@@ -179,8 +227,11 @@ export function AdministerModal({
 
   const allRightsConfirmed = FIVE_RIGHTS.every((r) => confirmed[r.id]);
   const administering = intent === "administer";
+  // An id the loaded list does not hold must never be shown as, or committed beside, another drug.
+  const unlisted = orders.length > 0 && order === null;
   const commitReady =
     orderId.length > 0 &&
+    !unlisted &&
     at.length > 0 &&
     !busy &&
     (!administering || allRightsConfirmed) &&
@@ -271,6 +322,7 @@ export function AdministerModal({
     value: o.id,
     label: `${o.drugName} ${o.strength} · ${o.route} · ${o.status}${o.isControlledSubstance ? " · controlled" : ""}`,
   }));
+  if (unlisted) orderOptions.unshift({ value: orderId, label: "Select a medication" });
 
   return (
     <Modal
@@ -287,6 +339,13 @@ export function AdministerModal({
           <p style={meta}>
             Your account cannot read this patient's medication orders, so the drug list is
             unavailable. Enter the medication order id directly.
+          </p>
+        ) : null}
+
+        {orderChanged ? (
+          <p role="alert" style={alert}>
+            This order changed while you were recording. Re-check it, then enter and confirm the
+            details again.
           </p>
         ) : null}
 

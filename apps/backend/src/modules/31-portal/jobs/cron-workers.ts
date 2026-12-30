@@ -14,6 +14,10 @@ import {
   type SignatureReminderSweepDeps,
   runSignatureReminderSweepOnce,
 } from "./signature-reminder-sweep";
+import {
+  type VendorSwitchOffSweepDeps,
+  createVendorSwitchOffSweep,
+} from "./telehealth-switch-off-sweep";
 
 /** Construct the Worker. The caller owns the lifecycle (`close()` on shutdown). */
 export function registerM31PostDischargeGraceWorker(
@@ -71,6 +75,42 @@ export async function scheduleM31LateJoinWatchdogJob(
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.lateJoinWatchdog, tz: "UTC" } },
+  );
+  return queue;
+}
+
+/** The every-minute Worker that ends open video visits while the platform video switch is off. */
+export function registerM31VendorSwitchOffWorker(
+  deps: VendorSwitchOffSweepDeps & { readonly connection: ConnectionOptions },
+): Worker {
+  const sweep = createVendorSwitchOffSweep(deps);
+  return new Worker(
+    M31_CRON_QUEUES.vendorSwitchOff,
+    async () => {
+      const result = await sweep();
+      // Fail the job after every organization has had its turn, so anything left open raises the alert.
+      if (result.failed > 0) throw new Error(`video switch-off: ${result.failed} not closed`);
+      return result;
+    },
+    {
+      connection: deps.connection,
+      concurrency: M31_QUEUE_PARAMS.vendorSwitchOff.concurrency,
+    },
+  );
+}
+
+/** Register the switch-off sweep's repeatable schedule; returns the Queue for the root to `close()`. */
+export async function scheduleM31VendorSwitchOffJob(connection: ConnectionOptions): Promise<Queue> {
+  const queue = new Queue(M31_CRON_QUEUES.vendorSwitchOff, { connection });
+  await upsertRepeatingJob(
+    queue,
+    "tick",
+    {},
+    {
+      repeat: { pattern: M31_JOB_SCHEDULES.vendorSwitchOff, tz: "UTC" },
+      removeOnComplete: 100,
+      removeOnFail: 500,
+    },
   );
   return queue;
 }

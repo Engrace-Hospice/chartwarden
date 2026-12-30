@@ -104,8 +104,15 @@ const PERMISSION_SEED = [
   },
   {
     userId: "md_1",
-    permissions: ["f2f.attest", "discharge.for_cause", "discharge.cosign_for_cause"],
+    permissions: [
+      "f2f.attest",
+      "f2f.correct_approve",
+      "discharge.for_cause",
+      "discharge.cosign_for_cause",
+    ],
   },
+  // Administrators hold both correction keys (role assignment needs them); the role predicates still refuse them.
+  { userId: "po_1", permissions: ["f2f.correct", "f2f.read"] },
   {
     userId: "md_2",
     permissions: ["f2f.attest", "discharge.for_cause", "discharge.cosign_for_cause"],
@@ -1009,6 +1016,47 @@ describe("M6-T06 — admission routes (§4.1–4.2, §4.5 gating)", () => {
     await app.close();
   });
 
+  it("f2f correction — only the privacy officer requests, only a doctor without an admin role approves", async () => {
+    const { app } = makeServer();
+    const status = async (headers: Record<string, string>, path: string, payload: object) =>
+      (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/face-to-face/${F2F}/correction${path}`,
+          headers,
+          payload,
+        })
+      ).statusCode;
+    const request = { reason: LONG_NARRATIVE, createReplacement: true };
+    const PO = { ...RN, "x-test-user": "po_1", "x-test-roles": "hipaa_privacy_officer" };
+
+    expect(await status({ ...PO, "x-test-roles": "org_admin" }, "", request)).toBe(403);
+    expect(await status(MD, "", request)).toBe(403); // a doctor cannot open one
+    expect(await status(PO, "", request)).toBe(201);
+
+    expect(await status(PO, "/approve", { ifVersion: 1 })).toBe(403);
+    const adminDoctor = { ...MD, "x-test-roles": "medical_director,org_admin" };
+    expect(await status(adminDoctor, "/approve", { ifVersion: 1 })).toBe(403);
+    expect(await status(MD, "/approve", { ifVersion: 1 })).toBe(200);
+    await app.close();
+  });
+
+  it("f2f read — the privacy officer reads a record with no care relationship, and writes nothing", async () => {
+    const { app } = makeServer({ caseloadPatientIds: async () => [] });
+    const headers = { ...RN, "x-test-user": "po_1", "x-test-roles": "hipaa_privacy_officer" };
+    const url = `/api/v1/face-to-face/${F2F}`;
+
+    expect((await app.inject({ method: "GET", url, headers })).statusCode).toBe(200);
+    for (const [path, payload] of [
+      ["/complete", { encounterDate: "2026-09-01", encounterLocation: "ipu", ifVersion: 1 }],
+      ["/attest", { attestationNarrative: LONG_NARRATIVE, ifVersion: 1 }],
+    ] as const) {
+      const write = await app.inject({ method: "POST", url: url + path, headers, payload });
+      expect(write.statusCode).toBe(403);
+    }
+    await app.close();
+  });
+
   it.each(["rn", "rn_case_manager"])(
     "GAP-022 f2f attest — an %s-only caller is denied 403 (the MD/NP predicate no longer admits RNs)",
     async (role) => {
@@ -1231,6 +1279,49 @@ describe("M6-T06 — admission routes (§4.1–4.2, §4.5 gating)", () => {
       headers: RN_AS_NP,
       payload: { encounterDate: "not-a-date", encounterLocation: "patient_home", ifVersion: 1 },
     });
+    expect(bad.statusCode).toBeGreaterThanOrEqual(400);
+    expect(seen).toHaveLength(1);
+    await app.close();
+  });
+
+  it("f2f complete — the telehealth facts reach the service intact; an ill-formed one does not", async () => {
+    const { app, backend } = makeServer();
+    const seen: unknown[][] = [];
+    const real = backend.service.completeF2f.bind(backend.service);
+    backend.service.completeF2f = async (...args: Parameters<typeof real>) => {
+      seen.push(args);
+      return real(...args);
+    };
+    const telehealthEligibility = {
+      patientInMoratoriumArea: false,
+      hospiceUnderEnhancedOversight: false,
+      performerMedicareEnrolledOrOptedOut: true,
+      audioVideoTwoWayRealTime: true,
+      patientPresent: true,
+      platformSource: "external",
+      patientLocation: { setting: "patient_home", state: "OR" },
+      performerNpi: "1234567893",
+      performerEnrollmentBasis: "medicare_enrolled",
+      performerEnrollmentVerifiedOn: "2026-06-01",
+      oversightVerifiedOn: "2026-06-01",
+    };
+    const complete = (claim: object) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/face-to-face/${F2F}/complete`,
+        headers: RN_AS_NP,
+        payload: {
+          encounterDate: "2026-06-15",
+          encounterLocation: "telehealth",
+          telehealthEligibility: claim,
+          ifVersion: 1,
+        },
+      });
+    expect((await complete(telehealthEligibility)).statusCode).toBe(200);
+    expect(seen[0]?.[4]).toEqual({ encounterLocation: "telehealth", telehealthEligibility });
+    // The service refuses a telehealth completion unless this is the performer.
+    expect(seen[0]?.[5]).toBe("rn_1");
+    const bad = await complete({ ...telehealthEligibility, platformSource: "phone" });
     expect(bad.statusCode).toBeGreaterThanOrEqual(400);
     expect(seen).toHaveLength(1);
     await app.close();

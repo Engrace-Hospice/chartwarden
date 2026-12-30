@@ -153882,6 +153882,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt"
                         ],
@@ -154070,6 +154071,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -154799,6 +154810,7 @@
                     "version",
                     "authoredByUserId",
                     "isF2f",
+                    "faceToFaceEncounterId",
                     "signedAt",
                     "cosignedAt"
                   ],
@@ -154987,6 +154999,16 @@
                     },
                     "isF2f": {
                       "type": "boolean"
+                    },
+                    "faceToFaceEncounterId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "signedAt": {
                       "anyOf": [
@@ -159537,6 +159559,71 @@
                   "evvMissingReason": {
                     "minLength": 20,
                     "maxLength": 4000,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encounters/{encounterId}/face-to-face-link": {
+      "post": {
+        "operationId": "postApiV1EncountersByEncounterIdFacetofacelink",
+        "tags": [
+          "08-encounters"
+        ],
+        "summary": "Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "encounterId",
+                    "faceToFaceEncounterId"
+                  ],
+                  "properties": {
+                    "encounterId": {
+                      "type": "string"
+                    },
+                    "faceToFaceEncounterId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "faceToFaceEncounterId": {
+                    "format": "uuid",
                     "type": "string"
                   }
                 }
@@ -164267,6 +164354,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt",
                           "cosign"
@@ -164456,6 +164544,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -165180,6 +165278,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt",
                           "closure"
@@ -165369,6 +165468,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -171982,6 +172091,10 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "signedNoteVersion": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "ifVersion": {
                     "minimum": 0,
                     "type": "integer"
@@ -172081,9 +172194,192 @@
                       },
                       "performerMedicareEnrolledOrOptedOut": {
                         "type": "boolean"
+                      },
+                      "audioVideoTwoWayRealTime": {
+                        "type": "boolean"
+                      },
+                      "patientPresent": {
+                        "type": "boolean"
+                      },
+                      "platformSource": {
+                        "anyOf": [
+                          {
+                            "const": "external",
+                            "type": "string"
+                          },
+                          {
+                            "const": "chartwarden_room",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "patientLocation": {
+                        "type": "object",
+                        "required": [
+                          "setting",
+                          "state"
+                        ],
+                        "properties": {
+                          "setting": {
+                            "anyOf": [
+                              {
+                                "const": "patient_home",
+                                "type": "string"
+                              },
+                              {
+                                "const": "alf",
+                                "type": "string"
+                              },
+                              {
+                                "const": "snf",
+                                "type": "string"
+                              },
+                              {
+                                "const": "ipu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "hospital",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "state": {
+                            "pattern": "^[A-Z]{2}$",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "performerNpi": {
+                        "pattern": "^[0-9]{10}$",
+                        "type": "string"
+                      },
+                      "performerEnrollmentBasis": {
+                        "anyOf": [
+                          {
+                            "const": "medicare_enrolled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "opted_out",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "performerEnrollmentVerifiedOn": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "oversightVerifiedOn": {
+                        "format": "date",
+                        "type": "string"
                       }
                     }
                   },
+                  "ifVersion": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-to-face/{id}/correction": {
+      "post": {
+        "operationId": "postApiV1FacetofaceByIdCorrection",
+        "tags": [
+          "06-admission"
+        ],
+        "summary": "Ask for a face-to-face to be marked entered in error (privacy officer)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "createReplacement"
+                ],
+                "properties": {
+                  "reason": {
+                    "minLength": 20,
+                    "maxLength": 1000,
+                    "pattern": "^\\s*\\S[\\s\\S]{18,}\\S\\s*$",
+                    "type": "string"
+                  },
+                  "createReplacement": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-to-face/{id}/correction/approve": {
+      "post": {
+        "operationId": "postApiV1FacetofaceByIdCorrectionApprove",
+        "tags": [
+          "06-admission"
+        ],
+        "summary": "Second-person approval of a face-to-face correction (doctor, not an administrator)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ifVersion"
+                ],
+                "properties": {
                   "ifVersion": {
                     "minimum": 0,
                     "type": "integer"
@@ -195224,6 +195520,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt"
                         ],
@@ -195412,6 +195709,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [

@@ -9,7 +9,7 @@
 // the row (never projected). The Record button is D9-gated by `state_two_party_recording_consent_present`
 // (+ step-up), composed in `./mount`; the webhooks verify the vendor HMAC before touching the row.
 import { requireIdempotencyKey } from "@chartwarden/shared/route-kit";
-import { ChartWardenError, ForbiddenError, NotFoundError } from "@chartwarden/types";
+import { ChartWardenError, ConflictError, ForbiddenError, NotFoundError } from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
 import { ensureTelehealthRoomForVisit } from "../telehealth/room-mint";
 import {
@@ -24,6 +24,7 @@ import {
   ABAC_IN_ORG,
   ABAC_RECORDING_STATE,
   ABAC_TELEHEALTH_CONSENT,
+  ABAC_TELEHEALTH_CONSENT_STAFF,
   P,
   STEP_UP,
 } from "./guards";
@@ -33,18 +34,23 @@ import { assertStaffMayAccessVisit, staffVisitScopeGuard } from "./staff-visit-s
 
 const IDEMPOTENT = requireIdempotencyKey();
 
-/** A fail-closed adapter used when no vendor adapter is injected — mints nothing, denies recording. */
+/**
+ * A fail-closed adapter used when no vendor adapter is injected — mints nothing, denies recording. Ending a room
+ * and stopping a recording FAIL: success would claim a vendor room or recording is closed when nothing was told.
+ */
 const NOOP_ADAPTER: TelehealthAdapterPort = {
   vendor: "native_webrtc",
   async mintParticipantToken() {
     return { token: "", expiresAt: new Date(0).toISOString() };
   },
-  async endRoom() {},
+  async endRoom() {
+    throw new Error("no telehealth vendor is bound");
+  },
   async startRecording() {
     return { vendorRecordingId: "" };
   },
   async stopRecording() {
-    return { recordingUrl: "", durationSec: 0 };
+    throw new Error("no telehealth vendor is bound");
   },
   verifyWebhookSignature() {
     return false;
@@ -182,28 +188,22 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         "vendor_room_url",
       );
       const leftPatch = who === "patient" ? { patientLeftAt: null } : { clinicianLeftAt: null };
-      if (nextState !== visit.lifecycleState) {
-        const startsNow = visit.visitStartedAt === null && nextState === "in_progress";
-        await store.updateTelehealthLifecycle(
-          actor.organizationId,
-          actor.userId,
-          telehealthVisitId,
-          {
-            lifecycleState: nextState,
-            firstParticipantJoinedAt: visit.visitStartedAt === null ? now() : undefined,
-            ...(startsNow ? { visitStartedAt: now() } : {}),
-            ...leftPatch,
-          },
-        );
-      } else {
-        // A re-join of an already-present party still clears that party's `left` mark.
-        await store.updateTelehealthLifecycle(
-          actor.organizationId,
-          actor.userId,
-          telehealthVisitId,
-          leftPatch,
-        );
-      }
+      const startsNow = visit.visitStartedAt === null && nextState === "in_progress";
+      // A re-join of an already-present party still clears that party's `left` mark.
+      const joined = await store.updateTelehealthLifecycle(
+        actor.organizationId,
+        actor.userId,
+        telehealthVisitId,
+        nextState !== visit.lifecycleState
+          ? {
+              lifecycleState: nextState,
+              firstParticipantJoinedAt: visit.visitStartedAt === null ? now() : undefined,
+              ...(startsNow ? { visitStartedAt: now() } : {}),
+              ...leftPatch,
+            }
+          : leftPatch,
+      );
+      if (!joined) throw new ConflictError("the telehealth visit has ended");
       return {
         vendor: adapter.vendor,
         vendorJoinUrl,
@@ -276,6 +276,7 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         P("telehealth.join_clinician"),
         ABAC_IN_ORG("telehealth.join_clinician"),
         staffJoinScope,
+        ABAC_TELEHEALTH_CONSENT_STAFF("telehealth.join_clinician"),
         IDEMPOTENT,
       ],
       // Keep the shared claim fence, but never persist or replay participant bearer credentials.
@@ -307,6 +308,7 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         P("telehealth.record_start"),
         staffScope,
         STEP_UP("telehealth.record_start"),
+        ABAC_TELEHEALTH_CONSENT_STAFF("telehealth.record_start"),
         ABAC_RECORDING_STATE("telehealth.record_start"),
         IDEMPOTENT,
       ],
@@ -328,13 +330,23 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
       }
       if (!started.vendorRecordingId)
         throw vendorUnavailable("the vendor returned no recording id");
-      await store.updateTelehealthLifecycle(actor.organizationId, actor.userId, visitId, {
-        recordingEnabled: true,
-        recordingRequested: true,
-        vendorRecordingId: started.vendorRecordingId,
-        // GAP-093 — the starter is the SESSION user, never a body field.
-        recordingStartedByUserId: actor.userId,
-      });
+      const recorded = await store.updateTelehealthLifecycle(
+        actor.organizationId,
+        actor.userId,
+        visitId,
+        {
+          recordingEnabled: true,
+          recordingRequested: true,
+          vendorRecordingId: started.vendorRecordingId,
+          // GAP-093 — the starter is the SESSION user, never a body field.
+          recordingStartedByUserId: actor.userId,
+        },
+      );
+      if (!recorded) {
+        // Best effort: an ended visit's room is being deleted anyway.
+        await adapter.stopRecording(vendorRoomId, started.vendorRecordingId).catch(() => undefined);
+        throw new ConflictError("the telehealth visit has ended");
+      }
       return { ok: true };
     },
   );
@@ -442,9 +454,9 @@ export function registerTelehealthRoutes(app: FastifyInstance, deps: PortalRoute
         Array.isArray(v) ? (v[0] ?? "") : String(v ?? ""),
       ]),
     );
-    const raw =
-      typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {});
-    const ok = adapter.verifyWebhookSignature(headers, raw);
+    // Only the received text can be verified; a parsed or absent body is refused, never re-serialised.
+    const ok =
+      typeof request.body === "string" && adapter.verifyWebhookSignature(headers, request.body);
     if (!ok) return reply.code(401).send({ received: false });
     return reply.code(200).send({ received: true });
   };

@@ -219,6 +219,11 @@ describe.skipIf(!DB_URL)("F-106 — M23 drafts the Notice of Election, LIVE Post
     );
     await svc.signCtiHospiceMd(org, cti.id, cti.version, USER);
     await svc.activateAdmission(org, admissionId, nor.version);
+    // M6 dates the election with the UTC day; M23 judges "today" in Eastern time, a day behind after 00:00 UTC.
+    await admin.query("UPDATE election_period SET effective_at=$1 WHERE id=$2", [
+      medicareReceiptDay(new Date()),
+      periodId,
+    ]);
     return admissionId;
   }
 

@@ -38,7 +38,7 @@ export function VisitDeliveryFields({
   // The both-times message would otherwise fire the moment the first field is filled; wait until a time field has
   // been left (this component unmounts with the ceremony, so it starts untouched on every open).
   const [timesTouched, setTimesTouched] = useState(false);
-  const asksModality = requiresModality(context.discipline);
+  const asksModality = requiresModality(context.discipline, context.encounterType);
   const issue = timeProblem(draft, context);
   const bothTyped = draft.startedAt !== "" && draft.endedAt !== "";
   const shownIssue = issue !== null && (timesTouched || bothTyped) ? issue : null;
