@@ -200,12 +200,12 @@ const HISTORICAL_FILENAME_RENAMES: ReadonlyMap<string, string> = new Map([
   // requires the recorded legacy checksum to match the canonical file byte-for-byte.
   ["1612_m41_submission_source_binding.sql", "1605_m41_submission_source_binding.sql"],
   [
-    "1613_m23_stedi_test_authorization_artifact.sql",
+    "1638_m23_stedi_test_authorization_artifact.sql",
     "1605_m23_stedi_test_authorization_artifact.sql",
   ],
-  ["1614_m23_stedi_test_artifact_audit.sql", "1606_m23_stedi_test_artifact_audit.sql"],
-  ["1615_m23_stedi_test_response_evidence.sql", "1607_m23_stedi_test_response_evidence.sql"],
-  ["1616_m23_stedi_test_report_evidence.sql", "1608_m23_stedi_test_report_evidence.sql"],
+  ["1639_m23_stedi_test_artifact_audit.sql", "1606_m23_stedi_test_artifact_audit.sql"],
+  ["1640_m23_stedi_test_response_evidence.sql", "1607_m23_stedi_test_response_evidence.sql"],
+  ["1641_m23_stedi_test_report_evidence.sql", "1608_m23_stedi_test_report_evidence.sql"],
 ]);
 
 const HISTORICAL_FILENAME_RENAME_LEGACY_CHECKSUMS: ReadonlyMap<string, readonly string[]> = new Map(

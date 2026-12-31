@@ -2,6 +2,7 @@
 // sweep. A repeatable sweep over durable rows (a lost job loses nothing). Constructed by the composition root only with a
 // Valkey connection and a bound webhook (never at import, never in tests).
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   CLAIMMD_WEBHOOK_SWEEP_QUEUE,
   type ClaimMdSweepDeps,
@@ -27,7 +28,8 @@ export function registerClaimMdWebhookSweepWorker(
 
 export async function scheduleClaimMdWebhookSweep(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(CLAIMMD_WEBHOOK_SWEEP_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { every: CLAIMMD_SWEEP_EVERY_MS }, removeOnComplete: true },

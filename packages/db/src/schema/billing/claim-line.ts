@@ -65,6 +65,9 @@ export const claimLine = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`), // M8 encounter UUIDs
 
+    // Migration 1636: the M6 face-to-face a G0679 line reports (logical FK; NULL on every other line).
+    sourceFaceToFaceId: uuid("source_face_to_face_id"),
+
     // ICD-10 pointer positions (claim-level ICD list maintained on the parent claim's payload):
     icdPointerPositions: jsonb("icd_pointer_positions")
       .$type<ClaimLineIcdPointerPositions>()

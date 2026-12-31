@@ -12,6 +12,7 @@ import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 
 export const M30_REVIEW_OVERDUE_QUEUE = "m30.review_overdue_sweep";
 /** 08:30 UTC daily — clear of the 08:00 CAP-overdue scan. */
@@ -204,7 +205,8 @@ export function registerM30ReviewOverdueWorker(deps: ReviewOverdueWorkerDeps): W
 /** Register the daily repeatable tick; returns the schedule `Queue` for the composition root to close. */
 export async function scheduleM30ReviewOverdueJob(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M30_REVIEW_OVERDUE_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M30_REVIEW_OVERDUE_SCHEDULE }, removeOnComplete: true },

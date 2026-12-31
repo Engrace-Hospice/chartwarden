@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import { ChartWardenError } from "@chartwarden/types";
 import { DDE, type DdeAccessProvider, type DdeOutcome } from "@chartwarden/x12-837-client";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { PROVIDER_REFERENCE_PATTERN } from "../services/dde-provider-ops";
 
 /** The cron queue. Module-prefixed: arch:queue-names keeps every queue name owned by exactly one module. */
@@ -444,7 +445,8 @@ export function registerDdeDailyChangeWorker(deps: DdeDailyChangeWorkerDeps): Wo
 /** Register the repeatable schedule; the caller owns `close()`. BullMQ dedupes an identical repeat pattern. */
 export async function scheduleDdeDailyChange(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(DDE_DAILY_CHANGE_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {

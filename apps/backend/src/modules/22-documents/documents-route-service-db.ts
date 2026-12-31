@@ -56,6 +56,7 @@ import {
   assertNotInternalOnlyForPatientFacing,
   assertNotOrgLibraryForEdit,
 } from "./internal-documents";
+import { assertLinkPatient } from "./link-patient";
 import { markReceivedOnArrival, recordsRequestConflicts } from "./records-request/inbound-match";
 import { assertKindWritable } from "./routes/immutable-kinds";
 import { type CursorPage, paginate } from "./routes/pagination";
@@ -345,24 +346,6 @@ export function createDbDocumentRouteService(
     // The signed BAA is filed once by ChartWarden support: no patch, link or tag from the generic routes (patch, link, add / remove tag).
     assertKindWritable(doc.aggregateType);
     return doc;
-  }
-
-  /** #641 — a link names a patient that exists in this org. (Admission/patient agreement is checked at the route
-   *  through M6's `AdmissionStatusReader` seam: M22 may not read M6's table.) */
-  async function assertLinkPatient(
-    tx: DbClient,
-    organizationId: OrgId,
-    patientId: string | null | undefined,
-  ): Promise<void> {
-    if (!patientId) return;
-    const [p] = await tx
-      .select({ id: schema.patients.id })
-      .from(schema.patients)
-      .where(
-        and(eq(schema.patients.id, patientId), eq(schema.patients.organizationId, organizationId)),
-      )
-      .limit(1);
-    if (!p) throw new NotFoundError("patient");
   }
 
   /** §4.7 — a document under an active legal hold (released_at IS NULL) refuses mutation (409). */

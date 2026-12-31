@@ -7,6 +7,7 @@
 // survives a lost job. retention_scan is the daily §4.4 schedule from @chartwarden/audit.
 import { AUDIT_JOB_SCHEDULES, AUDIT_QUEUES } from "@chartwarden/audit";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type AuditIntegrityDeps,
   runIntegritySampleForOrg,
@@ -155,7 +156,12 @@ export async function scheduleAuditOpsJobs(
   const queues: Queue[] = [];
   for (const { name, pattern } of specs) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;

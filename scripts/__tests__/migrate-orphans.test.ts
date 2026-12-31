@@ -134,22 +134,22 @@ describe("applyMigrations orphan detection (GAP-189)", () => {
         "de4624c8136ac3bf0ba84420bb3372ccb951eeb92985357eb7602e4e975b2aa4",
       ],
       [
-        "1613_m23_stedi_test_authorization_artifact.sql",
+        "1638_m23_stedi_test_authorization_artifact.sql",
         "1605_m23_stedi_test_authorization_artifact.sql",
         "c66a3d9a3f9a0b82be0deb451132f1673ac1313d87236cc39ef071321c81d51f",
       ],
       [
-        "1614_m23_stedi_test_artifact_audit.sql",
+        "1639_m23_stedi_test_artifact_audit.sql",
         "1606_m23_stedi_test_artifact_audit.sql",
         "d19a320fea1e3a8a208ca99a5bdd19c5d3f0540f8f5a34d428de95339ccd71e2",
       ],
       [
-        "1615_m23_stedi_test_response_evidence.sql",
+        "1640_m23_stedi_test_response_evidence.sql",
         "1607_m23_stedi_test_response_evidence.sql",
         "e5fc6186225778d55d07bee51643d53128502dc1d88230f90c6f08d4e6a882c1",
       ],
       [
-        "1616_m23_stedi_test_report_evidence.sql",
+        "1641_m23_stedi_test_report_evidence.sql",
         "1608_m23_stedi_test_report_evidence.sql",
         "fb4e54e6943edbb4e2f599783b8c6ec51ad8ebfd17c784b87c323c99f9cc474b",
       ],
@@ -179,7 +179,7 @@ describe("applyMigrations orphan detection (GAP-189)", () => {
   });
 
   it("does not retire a valid legacy alias when the canonical ledger entry is drifted", async () => {
-    const filename = "1613_m23_stedi_test_authorization_artifact.sql";
+    const filename = "1638_m23_stedi_test_authorization_artifact.sql";
     const legacy = "1605_m23_stedi_test_authorization_artifact.sql";
     const sql = readFileSync(join(MIGRATIONS_DIR, filename), "utf8");
     const checksum = sha(sql);

@@ -2881,8 +2881,10 @@ describe("the CMS result-row tokens: a format in the schema, patient identifiers
       expect(res.json().error.details).toEqual([
         expect.objectContaining({ field: `results.0.${key}` }),
       ]);
-      expect(res.body).not.toContain("1950");
-      expect(res.body).not.toContain("867");
+      // The random correlationId is left out: it can hold "867" by chance.
+      const { correlationId: _random, ...error } = res.json().error;
+      expect(JSON.stringify(error)).not.toContain("1950");
+      expect(JSON.stringify(error)).not.toContain("867");
       await ctx.app.close();
     },
   );

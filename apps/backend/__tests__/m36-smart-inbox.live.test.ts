@@ -224,7 +224,10 @@ describe.skipIf(!DB_URL)("M36 WP 6.1 smart work inbox - LIVE Postgres", () => {
       const before = await mutationFingerprint();
       const res = await get(me, ORG_A);
       expect(res.body).not.toContain("Okafor");
-      expect(res.body).not.toContain("88421");
+      // Random uuids are stripped first: one can hold "88421" by chance.
+      expect(res.body.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "")).not.toContain(
+        "88421",
+      );
       expect(await mutationFingerprint()).toBe(before);
     });
   });

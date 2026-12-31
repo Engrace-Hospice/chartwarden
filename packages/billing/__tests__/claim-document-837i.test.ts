@@ -173,6 +173,19 @@ describe("buildClaimDocument837iDetail", () => {
     expect(gapsOf(buildClaimDocument837iDetail(bad))).toEqual([expected]);
   });
 
+  it("builds no document for a G0679 line while its charge is zero", () => {
+    const g0679 = line(2, {
+      revenueCode: "0657",
+      hcpcsCode: "G0679",
+      unitRateCents: 0,
+      lineChargeCents: 0,
+    });
+    const r = buildClaimDocument837iDetail(
+      input({ lines: [line(1), g0679], claim: { ...claim, totalChargeCents: 20_000 } }),
+    );
+    expect(gapsOf(r)).toEqual(["lines[1].chargeCents:invalid"]);
+  });
+
   it("collects every gap at once", () => {
     const r = buildClaimDocument837iDetail(
       input({ admissionDate: null, claim: { ...claim, attendingPhysicianNpi: null } }),

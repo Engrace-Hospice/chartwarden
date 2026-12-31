@@ -544,12 +544,6 @@ export function decideOrgBoundedDeactivation(
  */
 export interface UserIdentityReader {
   emailOf(userId: string): Promise<string | null> | string | null;
-  /**
-   * GAP-009 — record that `userId` proved control of their mailbox. Called on accept AFTER the
-   * invitation email matched the account's email: the one-time token only ever reached that address, so
-   * redeeming it IS the verification. Idempotent.
-   */
-  markEmailVerified(userId: string): Promise<void> | void;
 }
 
 /** Disables a user's credentials everywhere (full offboard §7.5). */
@@ -1117,15 +1111,8 @@ export function createInMemoryInvitationStore(
 /** In-memory {@link UserIdentityReader} seeded with `userId → email` (slice/test). */
 export function createInMemoryUserIdentityReader(
   emails: Readonly<Record<string, string>> = {},
-): UserIdentityReader & { isVerified(userId: string): boolean } {
-  const verified = new Set<string>();
-  return {
-    emailOf: (userId) => emails[userId] ?? null,
-    markEmailVerified: (userId) => {
-      verified.add(userId);
-    },
-    isVerified: (userId) => verified.has(userId),
-  };
+): UserIdentityReader {
+  return { emailOf: (userId) => emails[userId] ?? null };
 }
 
 /** A funeral-home magic link's default lifetime: 72 hours (M2 spec §3.6 — "72 hr default (configurable)"). */

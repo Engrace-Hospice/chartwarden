@@ -39,6 +39,7 @@ import type {
 } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { emitAlertBestEffort } from "../alert-port";
 import type { BereavementCipher } from "../bereavement-crypto";
 import {
@@ -866,7 +867,8 @@ export async function scheduleM16Jobs(connection: ConnectionOptions): Promise<Qu
   for (const [key] of entries) {
     const queue = new Queue(M16_QUEUES[key], { connection });
     const params = M16_QUEUE_PARAMS[key];
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       M16_JOB_NAMES[key],
       {},
       {

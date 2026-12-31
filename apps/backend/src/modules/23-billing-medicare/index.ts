@@ -326,6 +326,7 @@ export {
   buildClaim837iProviderReader,
   buildDrizzleEdiProfileReader,
 } from "./services/claim-837i-parties";
+export { buildClaimF2fHold } from "./services/claim-assembly-seam-adapters";
 export { buildClaimStateService } from "./services/claim-state-service";
 export { buildClaimValidationContextPort } from "./services/claim-validation-context-port";
 export { buildClaimValidationService } from "./services/claim-validation-service";

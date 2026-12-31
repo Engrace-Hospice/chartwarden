@@ -1,5 +1,18 @@
 # STEDI-F3 main synchronization and merge-scope review — 2026-12-18
 
+> **BIL-INT2C migration allocation update (2026-12-31):** The synchronized PR #1301 source now uses
+> `1638_m23_stedi_test_authorization_artifact.sql`,
+> `1639_m23_stedi_test_artifact_audit.sql`,
+> `1640_m23_stedi_test_response_evidence.sql`,
+> `1641_m23_stedi_test_report_evidence.sql`, and
+> `1642_m23_stedi_test_definer_search_path_and_fk_index.sql`. These are filename-only moves from
+> 1613–1617; all five SQL file SHA-256 digests are unchanged. The read-only deployed ledger has no
+> Stedi migration row at either the prior or final ordinal. The four exact checksum-verified legacy
+> aliases from 1605–1608 now resolve to 1638–1641 through `scripts/db/migrate.ts`; they are retained
+> for the historical isolated qualification ledger and are not applied here. The 1637 slot is reserved
+> for M40 PR #1406, so #1301 remains ordered after #1406. Current main also uses compliance IDs 57–60;
+> the Stedi evidence row is now CW-AC-61. The original report below records the prior source snapshot.
+
 **Disposition:** `STEDI_F3_INTEGRATION_READY`. The local Stedi branch now contains the fetched
 `origin/main` by a normal merge, the migration ordinals remain distinct, focused offline checks
 passed, and the reviewed branch diff remains bounded to Stedi synthetic qualification and its

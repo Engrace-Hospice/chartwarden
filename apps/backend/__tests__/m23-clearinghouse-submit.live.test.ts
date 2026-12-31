@@ -718,6 +718,44 @@ describe.skipIf(!DB_URL)("M23 workers over the clearinghouse transport - LIVE Po
     expect(await controlNumberOf(ORG, randomUUID())).toBeNull();
   });
 
+  it("a payer rejection moves the claim to ACK_REJECTED and writes no remittance line", async () => {
+    // Its own event-id range: acknowledgments are deduped by id across this suite's fake clearinghouses.
+    const clearinghouse = new InMemoryClearinghouse();
+    Object.assign(clearinghouse, { seq: 1000 });
+    const deps = depsFor(clearinghouse);
+    const { claimId, submissionId, ccn, externalPatientControlNumber } = await seedReadyClaim({
+      patient: "c7c7c7c7-c7c7-c7c7-c7c7-c7c7c7c7c7c7",
+      attemptIndex: 0,
+      withBlockingFailure: false,
+    });
+    await runInOrg((tx) =>
+      runClaimSubmit(tx, deps, {
+        organizationId: ORG,
+        claimId,
+        submissionId,
+        claimControlNumber: ccn,
+        externalPatientControlNumber,
+        attemptIndex: 0,
+        reviewedSourceFingerprint: REVIEWED_SOURCE_FINGERPRINT,
+      }),
+    );
+    await clearinghouse.control.clearinghouseAccepts(externalPatientControlNumber, SCOPE);
+    await runAckPull999(deps);
+    await clearinghouse.control.payerRejects(externalPatientControlNumber, ["A7:562"], SCOPE);
+    await runAckPull277ca(deps);
+    expect(await claimState(claimId)).toBe("ACK_REJECTED");
+    const acks = await admin.query(
+      "SELECT count(*)::int AS n FROM claim_acknowledgment WHERE claim_id = $1",
+      [claimId],
+    );
+    expect(acks.rows[0].n).toBe(2);
+    const paid = await admin.query(
+      "SELECT count(*)::int AS n FROM remittance_line WHERE claim_id = $1",
+      [claimId],
+    );
+    expect(paid.rows[0].n).toBe(0);
+  });
+
   it("the ack crons pull both stages from the vendor: clearinghouse accept -> ACK_PENDING, payer accept -> ACK_ACCEPTED", async () => {
     const clearinghouse = new InMemoryClearinghouse();
     const deps = depsFor(clearinghouse);

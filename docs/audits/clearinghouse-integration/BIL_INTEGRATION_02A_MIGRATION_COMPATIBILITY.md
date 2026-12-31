@@ -29,7 +29,7 @@ The final local tree is unpublished. The three stashes remain unchanged. PR #130
 
 There were no generated-source conflicts. The main merge had two source conflicts, resolved by retaining each owning contract:
 
-- `compliance/controls.yaml`: kept main's current CW-AC-16 description and the separate CW-AC-57 Stedi control row from the PR branch. YAML parses and CW-AC-57 is present once.
+- `compliance/controls.yaml`: kept main's current CW-AC-16 description and the separate CW-AC-61 Stedi control row from the PR branch. YAML parses and CW-AC-61 is present once.
 - `packages/x12-837-client/src/clearinghouse/stedi-transport.ts`: retained main's production claim-status inquiry validation and full correlation requirements, while retaining the remote branch's separate Test-only 277CA capture, reservation, response handling, and hold/reconciliation path. A Test response lacking a real vendor submission identifier cannot be given a derived identifier and treated as a vendor response.
 
 The following remote PR commits are ancestors of the integrated tree: `e8a9faf` (Stedi migration renumbering), `d1c3d0e` (M23 worker boundary/import cycle), `102eac9` (named live-suite deferrals), `bdb39e4` (ordinary worker Test dispatch hold), `5bac3b4` (implementation matrix), `d90fd3e` (production-usage credential test context), `6b116b1` (transport conformance payloads), `3e245d6` (main merge), `1437e08` (ambiguous-outcome conformance), `0ad8206` (Test-only environment excluded from production delivery), `81905ab` (migration 1617 audit-writer hardening and index), `4d86932` and `d0c50e8` (compliance register updates). The focused transport/status tests passed after conflict resolution; see verification below.

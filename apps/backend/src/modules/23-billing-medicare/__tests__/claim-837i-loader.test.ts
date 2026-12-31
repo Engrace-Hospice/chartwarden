@@ -393,6 +393,37 @@ describe("loadClaim837iInput predecessor claim", () => {
     ]);
   });
 
+  it("renders a void with the content of the claim it cancels", async () => {
+    // A void claim record with header fields only.
+    const stored = claim({
+      tob: "818",
+      replacesClaimId: PRIOR_CLAIM_ID,
+      claimControlNumber: "WXVOID0001",
+      totalChargeCents: 0,
+      patientStatusCode: null,
+      admissionTypeCode: null,
+      admissionSourceCode: null,
+      attendingPhysicianNpi: null,
+      diagnosisSnapshot: [],
+    });
+    const d = deps({ claims: [stored, prior()] });
+    // Only the original has lines.
+    const linesForClaim = d.value.persistence.linesForClaim;
+    const value = {
+      ...d.value,
+      persistence: {
+        ...d.value.persistence,
+        linesForClaim: async (id: string) => (id === PRIOR_CLAIM_ID ? linesForClaim(id) : []),
+      },
+    };
+    const r = await loadAndRender837i(value, args);
+    if (!r.ok) throw new Error(`load failed: ${gapsOf(r).join(",")}`);
+    const segs = r.rendered.reveal().x12.split("~");
+    expect(segs).toContain("CLM*WXVOID0001*1500.00***81:A:8**A*Y*Y");
+    expect(segs).toContain("REF*F8*12345678901234");
+    expect(r.document.claimId).toBe(stored.id);
+  });
+
   it("renders a void (TOB 818) with frequency 8 and the predecessor's control number", async () => {
     const r = await loadAndRender837i(deps({ claims: [replacement("818"), prior()] }).value, args);
     if (!r.ok) throw new Error(`load failed: ${gapsOf(r).join(",")}`);

@@ -1,6 +1,7 @@
 import type { DbClient } from "@chartwarden/db";
 import type { AlertEmitter } from "@chartwarden/messaging";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type SchedulingAutomationService,
   type SchedulingWriteOutboxPort,
@@ -185,7 +186,8 @@ export function registerM17CronWorkers(deps: M17WorkerDeps): Worker[] {
 
 export async function scheduleM17Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const recurring = new Queue(M17_QUEUES.recurringMaterialize, { connection });
-  await recurring.add(
+  await upsertRepeatingJob(
+    recurring,
     "scheduled",
     {},
     {
@@ -198,7 +200,8 @@ export async function scheduleM17Jobs(connection: ConnectionOptions): Promise<Qu
     },
   );
   const attention = new Queue(M17_QUEUES.visitAttention, { connection });
-  await attention.add(
+  await upsertRepeatingJob(
+    attention,
     "scheduled",
     {},
     {
@@ -211,7 +214,8 @@ export async function scheduleM17Jobs(connection: ConnectionOptions): Promise<Qu
     },
   );
   const reassignment = new Queue(M17_QUEUES.reassignmentScan, { connection });
-  await reassignment.add(
+  await upsertRepeatingJob(
+    reassignment,
     "scheduled",
     {},
     {
@@ -224,7 +228,8 @@ export async function scheduleM17Jobs(connection: ConnectionOptions): Promise<Qu
     },
   );
   const reminder = new Queue(M17_QUEUES.caregiverReminder, { connection });
-  await reminder.add(
+  await upsertRepeatingJob(
+    reminder,
     "scheduled",
     {},
     {

@@ -12302,6 +12302,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/encounters/{encounterId}/face-to-face-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422 */
+        post: operations["postApiV1EncountersByEncounterIdFacetofacelink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/encounters/{encounterId}/fall-incidents": {
         parameters: {
             query?: never;
@@ -13375,6 +13392,40 @@ export interface paths {
         put?: never;
         /** Mark the F2F encounter completed */
         post: operations["postApiV1FacetofaceByIdComplete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/face-to-face/{id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for a face-to-face to be marked entered in error (privacy officer) */
+        post: operations["postApiV1FacetofaceByIdCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/face-to-face/{id}/correction/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Second-person approval of a face-to-face correction (doctor, not an administrator) */
+        post: operations["postApiV1FacetofaceByIdCorrectionApprove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -68796,6 +68847,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -68943,6 +68995,7 @@ export interface operations {
                         version: number;
                         authoredByUserId: string;
                         isF2f: boolean;
+                        faceToFaceEncounterId: string | null;
                         signedAt: string | null;
                         cosignedAt: string | null;
                         visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -70034,6 +70087,40 @@ export interface operations {
                 content: {
                     "application/json": {
                         evvBracketState: string;
+                    };
+                };
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1EncountersByEncounterIdFacetofacelink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                encounterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    faceToFaceEncounterId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        encounterId: string;
+                        faceToFaceEncounterId: string;
                     };
                 };
             };
@@ -71319,6 +71406,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -71481,6 +71569,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;
@@ -73093,6 +73182,7 @@ export interface operations {
                     attestationNarrative?: string;
                     /** Format: uuid */
                     signedNoteEncounterId?: string;
+                    signedNoteVersion?: number;
                     ifVersion: number;
                 };
             };
@@ -73128,7 +73218,77 @@ export interface operations {
                         patientInMoratoriumArea: boolean;
                         hospiceUnderEnhancedOversight: boolean;
                         performerMedicareEnrolledOrOptedOut: boolean;
+                        audioVideoTwoWayRealTime?: boolean;
+                        patientPresent?: boolean;
+                        platformSource?: "external" | "chartwarden_room";
+                        patientLocation?: {
+                            setting: "patient_home" | "alf" | "snf" | "ipu" | "hospital";
+                            state: string;
+                        };
+                        performerNpi?: string;
+                        performerEnrollmentBasis?: "medicare_enrolled" | "opted_out";
+                        /** Format: date */
+                        performerEnrollmentVerifiedOn?: string;
+                        /** Format: date */
+                        oversightVerifiedOn?: string;
                     };
+                    ifVersion: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1FacetofaceByIdCorrection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    createReplacement: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            "4XX": components["responses"]["Error"];
+            "5XX": components["responses"]["Error"];
+        };
+    };
+    postApiV1FacetofaceByIdCorrectionApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
                     ifVersion: number;
                 };
             };
@@ -79106,6 +79266,7 @@ export interface operations {
                             version: number;
                             authoredByUserId: string;
                             isF2f: boolean;
+                            faceToFaceEncounterId: string | null;
                             signedAt: string | null;
                             cosignedAt: string | null;
                             visitModality?: ("in_person" | "telephonic" | "video") | null;

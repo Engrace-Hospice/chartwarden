@@ -102,6 +102,10 @@ export function useWorkQueueSources(
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey re-runs every read after "Try again".
   useEffect(() => {
     let active = true;
+    // Superseded reads are cancelled, not just ignored: left queued they hold the browser's six connections per origin
+    // ahead of the reads the screen is actually waiting for.
+    const controller = new AbortController();
+    const { signal } = controller;
     setSources(LOADING);
     // Each source lands as soon as it answers, so one slow or failing list never holds the others back.
     const land = <K extends keyof WorkQueueSources>(key: K, read: Promise<WorkQueueSources[K]>) =>
@@ -116,6 +120,7 @@ export function useWorkQueueSources(
           readPage<ClaimRow>(
             client.GET("/api/v1/billing/claims", {
               params: { query: { limit: QUEUE_PAGE_SIZE, state, ...scope } },
+              signal,
             } as never),
           ),
         ),
@@ -127,7 +132,7 @@ export function useWorkQueueSources(
           readPage<NoticeRow>(
             client.GET(
               path as never,
-              { params: { query: { limit: QUEUE_PAGE_SIZE, state, ...scope } } } as never,
+              { params: { query: { limit: QUEUE_PAGE_SIZE, state, ...scope } }, signal } as never,
             ),
           ),
         ),
@@ -141,6 +146,7 @@ export function useWorkQueueSources(
           readPage<DdeItem>(
             client.GET("/api/v1/billing/dde-items", {
               params: { query: { limit: QUEUE_PAGE_SIZE, state, ...scope } },
+              signal,
             } as never),
           ),
         ),
@@ -148,6 +154,7 @@ export function useWorkQueueSources(
     );
     return () => {
       active = false;
+      controller.abort();
     };
   }, [client, patientId, reloadKey]);
 

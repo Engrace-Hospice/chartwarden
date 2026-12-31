@@ -86,6 +86,7 @@ import {
   sectionsNeedingAttention,
   toDraft,
 } from "./encounters-api";
+import { FaceToFaceLinkNotice } from "./face-to-face-link-notice";
 import { LateEntryReasonCard } from "./late-entry-reason-card";
 import { PlanNextVisitPanel } from "./next-visit/plan-next-visit-panel";
 import {
@@ -589,6 +590,7 @@ export function EncounterCompose(): JSX.Element {
         }
         table={
           <main className="wx-encounter-compose" style={page}>
+            <FaceToFaceLinkNotice note={encounter} />
             <ComposeProgressSummary
               completion={completion}
               itemsInCurrentSection={activeSelectionCount + (activeHasFreeText ? 1 : 0)}

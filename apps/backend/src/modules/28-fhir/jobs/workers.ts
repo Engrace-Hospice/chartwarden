@@ -7,6 +7,7 @@ import { Uuid } from "@chartwarden/shared/route-kit";
 import { Value } from "@sinclair/typebox/value";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type BulkExportSweeperDeps, runBulkExportSweeper } from "./bulk-export-sweeper";
 import { type BulkExportWorkerDeps, runBulkExportJob } from "./bulk-export-worker";
 import { type CapabilitySnapshotDeps, runCapabilitySnapshotValidator } from "./capability-snapshot";
@@ -97,7 +98,8 @@ export async function scheduleM28Jobs(connection: ConnectionOptions): Promise<Qu
   const queues: Queue[] = [];
   for (const schedule of schedules) {
     const queue = new Queue(schedule.name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

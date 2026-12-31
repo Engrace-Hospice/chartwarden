@@ -12,6 +12,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import type { IsoInstant } from "@chartwarden/types";
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   M19_JOB_SCHEDULES,
   M19_QUEUES,
@@ -179,7 +180,8 @@ export function parseBackoff(spec: string): { type: "exponential" | "fixed"; del
 export async function scheduleM19Jobs(connection: ConnectionOptions): Promise<Queue[]> {
   const drainQueue = new Queue(M19_QUEUES.rosterSyncDrain, { connection });
   const drainParams = M19_QUEUE_PARAMS.rosterSyncDrain;
-  await drainQueue.add(
+  await upsertRepeatingJob(
+    drainQueue,
     M19_ROSTER_SYNC_DRAIN_JOB_NAME,
     {},
     {
@@ -194,7 +196,8 @@ export async function scheduleM19Jobs(connection: ConnectionOptions): Promise<Qu
 
   const catchupQueue = new Queue(M19_QUEUES.rosterSyncCatchup, { connection });
   const catchupParams = M19_QUEUE_PARAMS.rosterSyncCatchup;
-  await catchupQueue.add(
+  await upsertRepeatingJob(
+    catchupQueue,
     M19_ROSTER_SYNC_CATCHUP_JOB_NAME,
     {},
     {

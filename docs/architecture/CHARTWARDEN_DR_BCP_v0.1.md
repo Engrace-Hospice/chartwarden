@@ -646,7 +646,9 @@ no unknown or drifted file; schema fingerprint equals the marker; as the real NO
 over every tenant table, no tenant context reads nothing and tenant A reads none of tenant B's rows (and the reverse);
 every live row that references an object (registry in `scripts/lib/backup/object-refs.ts`, a ratchet over every
 column that looks like one) has it, retrievable through the app's own S3 adapter, sha256 equal to the snapshot and to
-the row; M4 audit seals link and every sealed month recomputes. `restore.sh` writes the restored objects into a throwaway MinIO container (drill stand-in, today: it reads the snapshot
+the row; destruction records (`object_destruction_tombstone`, whose rows name objects already destroyed) require no object,
+and the coordinated drill checks that they restore with the same row count and keys as the source
+(`restore.sh`'s own verifier has no source to compare against); M4 audit seals link and every sealed month recomputes. `restore.sh` writes the restored objects into a throwaway MinIO container (drill stand-in, today: it reads the snapshot
 from the off-site mirror and never touches the production SeaweedFS). For a real recovery (not a drill) the
 database side is to point a fresh stack at the restored volume and then re-take a full backup. Loading the
 restored objects into a new production SeaweedFS is not a tested procedure: `scripts/object-store-copy.ts --restore`

@@ -31,7 +31,7 @@ The pre-existing later-report reconciliation path retains its `VALIDATING` / `RE
 
 Implementation: `services/stedi-claim-readiness.ts`, `services/synthetic-claim-transport.ts`, and `jobs/stedi-test-claim-worker.ts`.
 
-The CW-AC-57 evidence row now references the readiness implementation and focused policy tests. Its existing `partial` status and review date are unchanged; no compliance status was promoted. The run check confirms the claim's latest pointer and matching organization/claim, successful outcome, completion, and complete failure-result set; the validation-run schema does not contain a claim-version column, so version binding is provided separately by the durable grant and artifact.
+The CW-AC-61 evidence row now references the readiness implementation and focused policy tests. Its existing `partial` status and review date are unchanged; no compliance status was promoted. The run check confirms the claim's latest pointer and matching organization/claim, successful outcome, completion, and complete failure-result set; the validation-run schema does not contain a claim-version column, so version binding is provided separately by the durable grant and artifact.
 
 ### Focused tests
 
@@ -91,7 +91,7 @@ Offline credential/network isolation used Node 24.22.2, an empty explicit enviro
 | `git diff --check` | **Passed** |
 | PHI scan (`bun scripts/harness/phi-scan.ts --staged`) | **Passed; 9 staged files clean** |
 | Gitleaks staged scan | **Passed; no findings** |
-| Independent staged-diff review | **Two medium findings fixed**: reconciliation no longer inherits the new-send READY/version gate, and CW-AC-57 no longer overstates validation-run version binding. Fresh post-fix review found no material findings. |
+| Independent staged-diff review | **Two medium findings fixed**: reconciliation no longer inherits the new-send READY/version gate, and CW-AC-61 no longer overstates validation-run version binding. Fresh post-fix review found no material findings. |
 | Architecture documentation check | **Passed; 11 docs, 358 paths, 19 companions, 229 ADR citations; 3 existing warn-only missing `verified-against` stamps** |
 | Module documentation check | **Passed; 41 specs/index, 894 ADR citations, 209 links** |
 | ADR documentation check | **Passed; 117 ADRs/index, 1,601 citations, 28 links** |

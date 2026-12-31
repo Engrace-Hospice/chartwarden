@@ -16,6 +16,7 @@ import type {
   DispatchableOutboxEvent,
   OutboxConsumerBinding,
 } from "../../../bootstrap/outbox-dispatcher";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type M36IntegrityWorkerDeps, fanOutOrgs } from "../jobs/integrity-workers";
 import type { ExportBuilder } from "./export-builder";
 import { M36_EXPORT_EVENTS } from "./export-events";
@@ -179,7 +180,8 @@ export function registerM36ExportExpiryWorker(deps: M36ExportExpiryWorkerDeps): 
 /** Register the repeatable trigger. Returns the `Queue`s to `close()`. */
 export async function scheduleM36ExportExpiryJobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(MESSAGING_QUEUES.exportExpirySweep, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "sweep",
     {},
     { repeat: { pattern: MESSAGING_JOB_SCHEDULES.exportExpirySweep }, removeOnComplete: true },
