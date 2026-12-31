@@ -63,6 +63,7 @@ import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { DoseSpotWriteOutboxPort } from "../dosespot-route-service-db";
 import { ingestMedicationHistoryPull } from "../history/ingest";
 import { readRegistrationTarget, vendorWriteIsCurrent } from "../tenant-config/registration-target";
@@ -452,7 +453,8 @@ export async function scheduleDoseSpotSyncQueueDrain(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M12_DOSESPOT_SYNC_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "drain",
     {},
     {

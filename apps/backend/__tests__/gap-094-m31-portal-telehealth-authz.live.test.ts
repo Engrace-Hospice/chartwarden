@@ -52,8 +52,14 @@ import {
   type TelehealthAdapterPort,
   buildPortalAbacResolverFromStore,
 } from "../src/modules/31-portal/index";
+import {
+  createTelehealthConsentProbe,
+  createVendorSwitchOffSweep,
+  endVisitsForRevokedConsent,
+} from "../src/modules/31-portal/jobs/telehealth-switch-off-sweep";
 import { registerTelehealthRoutes } from "../src/modules/31-portal/routes/mount";
 import { buildDrizzlePortalStore } from "../src/modules/31-portal/routes/store";
+import type { M17VisitForRoom } from "../src/modules/31-portal/telehealth/room-mint";
 import { createDbConsentEvaluator } from "../src/modules/39-consent/consent-store-db";
 import { LIVE_APP_ROLE_PASSWORD, LIVE_DROP_ROLES, appRoleUrl } from "./_live-app-role";
 
@@ -89,13 +95,23 @@ const VENDOR: TelehealthAdapterPort = {
   vendor: "daily_co",
   async mintParticipantToken() {
     tokenMintCount += 1;
+    await duringTokenMint?.();
     if (tokenMintBarrier) {
       tokenMintEntered?.();
       await tokenMintBarrier;
     }
     return { token: "tok-094", expiresAt: new Date(Date.now() + 60_000).toISOString() };
   },
-  async endRoom() {},
+  async endRoom(roomId) {
+    closedRooms.push(roomId);
+  },
+  async mintRoom({ telehealthVisitId }) {
+    await duringRoomMint?.();
+    return {
+      vendorRoomId: `room-${telehealthVisitId}`,
+      vendorRoomUrl: `https://rooms.test/${telehealthVisitId}`,
+    };
+  },
   async startRecording() {
     return { vendorRecordingId: "rec-094" };
   },
@@ -107,6 +123,11 @@ const VENDOR: TelehealthAdapterPort = {
   },
 };
 let tokenMintCount = 0;
+const closedRooms: string[] = [];
+/** Test hooks: what happens while a vendor call is in flight. */
+let duringTokenMint: (() => Promise<void>) | null = null;
+let duringRoomMint: (() => Promise<void>) | null = null;
+const m17Visits = new Map<string, M17VisitForRoom>();
 let tokenMintBarrier: Promise<void> | null = null;
 let tokenMintEntered: (() => void) | null = null;
 
@@ -149,6 +170,7 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
   /** `userId → patient ids` the stand-in M5 `CaseloadProvider` answers (the staff scope reads it). */
   const staffCaseload = new Map<string, Set<string>>();
   let requestSeq = 0;
+  let closer: Parameters<typeof endVisitsForRevokedConsent>[0];
 
   async function resetSchema() {
     await admin.query("DROP SCHEMA IF EXISTS public CASCADE");
@@ -448,7 +470,16 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
       idempotencyStore: createDbIdempotencyStore(handle.db),
       security: { rateLimitEnabled: false },
     });
-    registerTelehealthRoutes(app, { store, telehealth: VENDOR, roomCipher: ROOM_CIPHER });
+    const consentActive = createTelehealthConsentProbe(() => consent);
+    closer = { db: handle.db, vendor: VENDOR, roomCipher: ROOM_CIPHER, events, consentActive };
+    registerTelehealthRoutes(app, {
+      store,
+      telehealth: VENDOR,
+      roomCipher: ROOM_CIPHER,
+      visitReader: { visitForOrg: async (_org, id) => m17Visits.get(id) ?? null },
+      closeIfConsentLapsed: async (organizationId, patientId) =>
+        (await endVisitsForRevokedConsent(closer, organizationId, patientId)) !== null,
+    });
     await app.ready();
   }, 180_000);
 
@@ -695,6 +726,19 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
     expect((await visitRow(f.visitId)).lifecycle_state).toBe("in_progress");
   });
 
+  it("withdrawn telehealth consent: the clinician join is 403 too, and the visit is untouched", async () => {
+    const f = await seedPortalPatient("staff-wd", { telehealthConsent: "revoked" });
+    staffCaseload.set(staffUserId, new Set([f.patientId]));
+    const res = await post(`/api/v1/telehealth/visits/${f.visitId}/join`, {
+      "x-test-user": staffUserId,
+      "x-test-org": ORG_A,
+      "x-test-roles": "org_admin",
+      "idempotency-key": `k-094-staff-${++requestSeq}`,
+    });
+    expect(res.statusCode).toBe(403);
+    expect((await visitRow(f.visitId)).lifecycle_state).toBe("room_minted");
+  });
+
   it("staff cross-patient: a clinician whose caseload lacks the visit's patient gets 404 on join and the row is untouched", async () => {
     const f = await seedPortalPatient("staff-cross");
     staffCaseload.set(staffUserId, new Set([randomUUID()]));
@@ -738,5 +782,116 @@ describe.skipIf(!DB_URL)("GAP-094 M31 portal telehealth authz — LIVE Postgres"
     const after = await visitRow(f.visitId);
     expect(after.recording_enabled).toBe(false);
     expect(after.recording_started_by_user_id).toBe(staffUserId);
+  });
+
+  const expireConsent = (patientId: string) =>
+    admin.query(
+      `UPDATE consent_record SET expires_at = now() - interval '1 second'
+        WHERE patient_id=$1 AND type_key='telehealth_consent'`,
+      [patientId],
+    );
+  const revokeConsent = (patientId: string) =>
+    admin.query(
+      `UPDATE consent_record SET status='revoked', revoked_at=now(), revoked_via_id=gen_random_uuid()
+        WHERE patient_id=$1 AND type_key='telehealth_consent'`,
+      [patientId],
+    );
+  const staffHeaders = () => ({
+    "x-test-user": staffUserId,
+    "x-test-org": ORG_A,
+    "x-test-roles": "org_admin",
+    "idempotency-key": `k-1468-${++requestSeq}`,
+  });
+
+  it("consent expiring while the patient's token is minted: no credentials, and the visit is ended", async () => {
+    const f = await seedPortalPatient("expire-mid-join");
+    duringTokenMint = async () => {
+      await expireConsent(f.patientId);
+    };
+    try {
+      const res = await post(
+        portalUrl(f.visitId, "join"),
+        portalHeaders(f, { "x-test-user": own.userId }),
+      );
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain("tok-094");
+    } finally {
+      duringTokenMint = null;
+    }
+    expect((await visitRow(f.visitId)).lifecycle_state).toBe("ended_aborted");
+    expect(closedRooms).toContain("room-1");
+  });
+
+  it("consent withdrawn while a first join is creating the room: no credentials, and the room is closed", async () => {
+    const m17VisitId = randomUUID();
+    const patientId = randomUUID();
+    await seedConsent(ORG_A, patientId, "telehealth_consent", "active");
+    staffCaseload.set(staffUserId, new Set([patientId]));
+    m17Visits.set(m17VisitId, {
+      id: m17VisitId,
+      organizationId: ORG_A,
+      patientId,
+      providerEntityId: pe[ORG_A] as string,
+      locationId: null,
+      assignedMembershipId: randomUUID(),
+      visitSetting: "telephonic",
+      scheduledStartedAt: new Date().toISOString(),
+      status: "published",
+    });
+    duringRoomMint = async () => {
+      await revokeConsent(patientId);
+      // The revocation is handled now, while no visit row exists yet.
+      expect(await endVisitsForRevokedConsent(closer, ORG_A, patientId)).toBe(0);
+    };
+    try {
+      const res = await post(`/api/v1/telehealth/visits/${m17VisitId}/join`, staffHeaders());
+      expect(res.statusCode).toBe(403);
+      expect(res.body).not.toContain("tok-094");
+    } finally {
+      duringRoomMint = null;
+    }
+    const { rows } = await admin.query(
+      "SELECT id, lifecycle_state FROM telehealth_visit WHERE m17_visit_id=$1",
+      [m17VisitId],
+    );
+    expect(rows[0].lifecycle_state).toBe("ended_aborted");
+    expect(closedRooms).toContain(`room-${rows[0].id}`);
+  });
+
+  it("consent expiry with no request and no event: the every-minute pass ends the visit, and only that one", async () => {
+    const expired = await seedPortalPatient("sweep-expired");
+    const live = await seedPortalPatient("sweep-live");
+    const otherOrg = await seedPortalPatient("sweep-org-b", { org: ORG_B });
+    await expireConsent(expired.patientId);
+    await expireConsent(otherOrg.patientId);
+    const deps = {
+      ...closer,
+      activeOrgs: { listActiveOrgs: async () => [{ organizationId: ORG_A }] },
+      platformSwitchEnabled: async () => true,
+    };
+
+    // A verdict that cannot be read ends nothing and is reported.
+    const unreadable = await createVendorSwitchOffSweep({
+      ...deps,
+      consentActive: async () => {
+        throw new Error("consent store down");
+      },
+    })();
+    expect(unreadable.ended).toBe(0);
+    expect(unreadable.failed).toBeGreaterThan(0);
+    expect((await visitRow(expired.visitId)).lifecycle_state).toBe("room_minted");
+
+    const result = await createVendorSwitchOffSweep(deps)();
+    expect(result.failed).toBe(0);
+    expect(result.ended).toBeGreaterThan(0);
+    expect((await visitRow(expired.visitId)).lifecycle_state).toBe("ended_aborted");
+    expect((await visitRow(live.visitId)).lifecycle_state).toBe("room_minted");
+    expect((await visitRow(otherOrg.visitId)).lifecycle_state).toBe("room_minted");
+    const audit = await admin.query(
+      "SELECT 1 FROM audit_event WHERE resource_id=$1 AND correlation_id='telehealth-consent-lapsed'",
+      [expired.visitId],
+    );
+    expect(audit.rows.length).toBeGreaterThan(0);
+    expect(await createVendorSwitchOffSweep(deps)()).toEqual({ ended: 0, failed: 0 });
   });
 });

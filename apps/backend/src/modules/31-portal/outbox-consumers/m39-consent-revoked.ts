@@ -9,7 +9,9 @@ import { type DbClient, schema } from "@chartwarden/db";
 // M39 consent type, including `portal_access`, `dpoa_healthcare`, `personal_representative_authority_post_
 // death` and `bereavement_outreach_consent` — every type `portal_access_grant.grant_kind` can carry.
 //
-// SCOPED TO THE GRANT-REVOCATION HALF ONLY — "close active sessions" is DELIBERATELY NOT built here, and
+// A revoked `telehealth_consent` also ends the patient's open video visits (`deps.endTelehealthVisits`).
+//
+// PORTAL LOGIN SESSIONS: "close active sessions" is DELIBERATELY NOT built here, and
 // that is a scoping decision, not an oversight. `apps/backend/src/modules/02-identity/outbox-consumers/
 // m39-consent-revoked.ts` (M2's own binding of this SAME event) already terminates sessions for exactly one
 // of the five backing consent types (`portal_access`) and its own header explains, at length, why it
@@ -66,6 +68,8 @@ export interface ConsentRevokedGrantCascadeConsumerDeps {
   readonly db: DbClient;
   /** GAP-159 - same-tx `m31.portal_access_grant.revoked` emit (absent in slice/tests). */
   readonly events?: M31EventEmitter;
+  /** Ends the patient's open video visits when `telehealth_consent` is revoked (absent in slice/tests). */
+  readonly endTelehealthVisits?: (organizationId: string, patientId: string) => Promise<unknown>;
   /**
    * GAP-171 — records M31's `m31_portal` ACK on M39's revocation cascade. Injected (the composition root binds
    * M39's org-explicit `recordCascadeAckForOrg`) so M31 never writes M39's `consent_revocation` table nor
@@ -80,6 +84,8 @@ export interface ConsentRevokedGrantCascadeConsumerDeps {
 
 interface ConsentRevokedFacts {
   readonly consentRecordId: string;
+  /** Set only when the revoked consent is the telehealth one. */
+  readonly telehealthPatientId: string | null;
 }
 
 function factsOf(payload: unknown): ConsentRevokedFacts {
@@ -88,7 +94,11 @@ function factsOf(payload: unknown): ConsentRevokedFacts {
   if (typeof consentRecordId !== "string" || consentRecordId.length === 0) {
     throw new Error(`${M31_CONSENT_REVOKED_CONSUMER.consumerName}: payload has no consentRecordId`);
   }
-  return { consentRecordId };
+  if (p.typeKey !== "telehealth_consent") return { consentRecordId, telehealthPatientId: null };
+  if (typeof p.patientId !== "string" || p.patientId.length === 0) {
+    throw new Error(`${M31_CONSENT_REVOKED_CONSUMER.consumerName}: payload has no patientId`);
+  }
+  return { consentRecordId, telehealthPatientId: p.patientId };
 }
 
 /**
@@ -140,6 +150,9 @@ export function buildM31ConsentRevokedGrantCascadeConsumer(
           await emitGrantsRevoked(deps.events, tx, organizationId, revoked, "consent_revoked");
         },
       );
+      if (facts.telehealthPatientId !== null) {
+        await deps.endTelehealthVisits?.(organizationId, facts.telehealthPatientId);
+      }
       await deps.ackCascade?.({ organizationId, consentRecordId: facts.consentRecordId });
     },
   };

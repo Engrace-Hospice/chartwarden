@@ -71,7 +71,9 @@ async function registerPasskeyOnStaffApp(browser: Browser): Promise<VirtualCrede
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForURL("**/login/organization");
     await page.goto("/login/passkey");
-    await expect(page.getByRole("heading", { name: "Passkeys" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Sign-in security" })).toBeVisible({
+      timeout: 15_000,
+    });
     await page.getByRole("button", { name: "Register passkey" }).click();
     await expect
       .poll(async () => (await readCredentials(device.cdp, device.id)).length, {

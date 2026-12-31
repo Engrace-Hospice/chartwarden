@@ -5,6 +5,7 @@
 // CI, preview) would otherwise page "down" for every active feed.
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type FeedHealthWatchDeps, runFeedHealthWatch } from "./health-watch";
 
 export const M29_FEED_HEALTH_WATCH_QUEUE = "m29.feed_health_watch";
@@ -45,7 +46,8 @@ export function registerM29FeedHealthWatchWorker(
 /** Register the repeatable schedule. Returns the Queue so the composition root can `close()` it. */
 export async function scheduleM29FeedHealthWatchJob(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M29_FEED_HEALTH_WATCH_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M29_FEED_HEALTH_WATCH_SCHEDULE, tz: "UTC" }, removeOnComplete: true },

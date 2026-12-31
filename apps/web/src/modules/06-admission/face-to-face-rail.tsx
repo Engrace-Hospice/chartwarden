@@ -17,6 +17,7 @@ import {
 } from "@chartwarden/ui";
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSession } from "../../shell/session";
 import { stateLabel } from "./admission-status";
 import {
   type F2fEncounterLocation,
@@ -28,12 +29,14 @@ import {
   formatBoolean,
   formatDetailDate,
 } from "./election-certification-detail-ui";
+import { F2fCorrectionCard } from "./face-to-face-correction";
 import {
   F2F_LOCATION_LABEL,
   F2fAttestationForm,
   F2fCompletionForm,
   F2fOverrideWindowForm,
 } from "./face-to-face-forms";
+import { F2fNoteCard } from "./face-to-face-note-card";
 
 export interface FaceToFaceSnapshot {
   sequenceNumber: number;
@@ -50,6 +53,7 @@ export interface FaceToFaceSnapshot {
 export interface FaceToFaceRailProps {
   faceToFaceId: string;
   patientId: string | null;
+  admissionId: string | null;
   snapshot: FaceToFaceSnapshot;
   /** Hospice MD / NP may record completion and attest (the server re-checks performer + ABAC). */
   canManage: boolean;
@@ -66,6 +70,7 @@ function attestationSource(s: FaceToFaceSnapshot): string {
 export function FaceToFaceRail({
   faceToFaceId,
   patientId,
+  admissionId,
   snapshot,
   canManage,
   onClose,
@@ -97,6 +102,12 @@ export function FaceToFaceRail({
   };
   const state = detail?.state ?? null;
   const location = snapshot.encounterLocation ?? null;
+  const session = useSession();
+  // Only the clinician who performed the encounter can accept its note, so only they are offered one.
+  const canAuthorNote =
+    state === "completed" &&
+    session?.userId === snapshot.performerUserId &&
+    (session?.permissions?.includes("encounter.author") ?? false);
 
   return (
     <aside className="wx-admission-drawer" {...drawer} aria-label="Face-to-Face details">
@@ -167,6 +178,23 @@ export function FaceToFaceRail({
               ) : null}
             </section>
 
+            {canAuthorNote && patientId && admissionId && snapshot.encounterDate ? (
+              <F2fNoteCard
+                api={api}
+                faceToFaceId={faceToFaceId}
+                patientId={patientId}
+                admissionId={admissionId}
+                performerRole={snapshot.performerRole}
+                encounterDate={snapshot.encounterDate}
+                encounterLocation={location}
+              />
+            ) : null}
+            {detail.noteChanged ? (
+              <InlineAlert>
+                The accepted visit note changed. It has to be reviewed and attested again; the claim
+                is held until then.
+              </InlineAlert>
+            ) : null}
             {canManage && (state === "scheduled" || state === "completed") ? (
               <section className="wx-drawer-card">
                 <h3>{state === "scheduled" ? "Record completion" : "Attest encounter"}</h3>
@@ -186,9 +214,11 @@ export function FaceToFaceRail({
                     version={detail.version}
                     patientId={patientId}
                     encounterDate={snapshot.encounterDate}
+                    encounterLocation={location}
                     performerUserId={snapshot.performerUserId ?? null}
                     onDone={done}
                     onError={setError}
+                    onStale={() => void load()}
                   />
                 )}
               </section>
@@ -208,6 +238,7 @@ export function FaceToFaceRail({
                 />
               </section>
             ) : null}
+            <F2fCorrectionCard api={api} detail={detail} onDone={done} />
           </>
         )}
       </div>

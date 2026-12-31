@@ -7,6 +7,7 @@ import type { DbClient } from "@chartwarden/db";
 import type { DoseSpotTenantConfigResolver } from "@chartwarden/dosespot";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { DoseSpotWriteOutboxPort } from "../dosespot-route-service-db";
 import {
   type ActiveOrgListPort,
@@ -196,7 +197,8 @@ export async function scheduleM12Jobs(connection: ConnectionOptions): Promise<Qu
   for (const key of Object.keys(M12_CRON_QUEUES) as M12CronKey[]) {
     const params = M12_CRON_QUEUE_PARAMS[key];
     const queue = new Queue(M12_CRON_QUEUES[key], { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

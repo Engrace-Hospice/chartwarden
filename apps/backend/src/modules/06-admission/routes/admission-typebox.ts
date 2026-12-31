@@ -440,17 +440,43 @@ export const F2fEncounterLocationSchema = Type.Union([
   Type.Literal("telehealth"),
 ]);
 
-/** R-F2F-05 — the § 418.22(a)(4)(ii)(A)–(C) facts, attested by the completing clinician (no defaults). */
+/**
+ * R-F2F-05 — the § 418.22(a)(4)(ii) facts, attested by the performer (no defaults). The optional keys are
+ * all required for a telehealth completion; the domain refuses a missing one by name (422).
+ */
 export const F2fTelehealthEligibilitySchema = Type.Object({
   patientInMoratoriumArea: Type.Boolean(),
   hospiceUnderEnhancedOversight: Type.Boolean(),
   performerMedicareEnrolledOrOptedOut: Type.Boolean(),
+  audioVideoTwoWayRealTime: Type.Optional(Type.Boolean()),
+  patientPresent: Type.Optional(Type.Boolean()),
+  platformSource: Type.Optional(
+    Type.Union([Type.Literal("external"), Type.Literal("chartwarden_room")]),
+  ),
+  patientLocation: Type.Optional(
+    Type.Object({
+      setting: Type.Union([
+        Type.Literal("patient_home"),
+        Type.Literal("alf"),
+        Type.Literal("snf"),
+        Type.Literal("ipu"),
+        Type.Literal("hospital"),
+      ]),
+      state: Type.String({ pattern: "^[A-Z]{2}$" }),
+    }),
+  ),
+  performerNpi: Type.Optional(Npi()),
+  performerEnrollmentBasis: Type.Optional(
+    Type.Union([Type.Literal("medicare_enrolled"), Type.Literal("opted_out")]),
+  ),
+  performerEnrollmentVerifiedOn: Type.Optional(Type.String({ format: "date" })),
+  oversightVerifiedOn: Type.Optional(Type.String({ format: "date" })),
 });
 
 export const F2fCompleteSchema = Type.Object({
   encounterDate: Type.String({ format: "date" }),
   encounterLocation: F2fEncounterLocationSchema,
-  /** Required when `encounterLocation` is `telehealth` and the encounter is on/after 2026-01-31. */
+  /** Required when `encounterLocation` is `telehealth`, with every evidence field. */
   telehealthEligibility: Type.Optional(F2fTelehealthEligibilitySchema),
   ifVersion: Version(),
 });
@@ -462,11 +488,26 @@ export const F2fCompleteSchema = Type.Object({
 export const F2fAttestSchema = Type.Object({
   attestationNarrative: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
   signedNoteEncounterId: Type.Optional(Uuid()),
+  signedNoteVersion: Type.Optional(Type.Integer({ minimum: 0 })),
   ifVersion: Version(),
 });
 
 export const F2fOverrideWindowSchema = Type.Object({
   reason: Reason(20, 1000),
+  ifVersion: Version(),
+});
+
+export const F2fCorrectionSchema = Type.Object({
+  // 20 characters not counting surrounding spaces (the database check trims).
+  reason: Type.String({
+    minLength: 20,
+    maxLength: 1000,
+    pattern: "^\\s*\\S[\\s\\S]{18,}\\S\\s*$",
+  }),
+  createReplacement: Type.Boolean(),
+});
+
+export const F2fCorrectionApproveSchema = Type.Object({
   ifVersion: Version(),
 });
 

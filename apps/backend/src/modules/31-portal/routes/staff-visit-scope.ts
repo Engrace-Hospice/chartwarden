@@ -98,5 +98,6 @@ export const staffVisitScopeGuard =
   (deps: StaffVisitScopeDeps, opts: { readonly allowM17Fallback?: boolean } = {}) =>
   async (request: FastifyRequest): Promise<void> => {
     const { visitId } = request.params as { visitId: string };
-    await assertStaffMayAccessVisit(deps, actorOf(request), visitId, opts);
+    const facts = await assertStaffMayAccessVisit(deps, actorOf(request), visitId, opts);
+    Object.assign(request, { telehealthPatientId: facts.patientId });
   };

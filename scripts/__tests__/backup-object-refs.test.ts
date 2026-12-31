@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { renderChecks } from "../lib/backup/drill-report";
 import {
+  DESTRUCTION_RECORDS,
   type LiveRef,
   type ManifestEntry,
   OBJECT_REF_SOURCES,
+  destructionRecordCheck,
   indexManifest,
   locate,
   objectRefCheck,
@@ -171,6 +173,41 @@ describe("objectRefCheck", () => {
   it("is not vacuous: zero references is a failure", () => {
     expect(objectRefCheck(0, [], {}).ok).toBe(false);
     expect(objectRefCheck(3, [], { message_attachment: 3 }).ok).toBe(true);
+  });
+});
+
+describe("destruction records", () => {
+  const rows = ["org-a documents/p1/x.pdf", "org-b documents/p2/y.pdf"];
+
+  it("classifies the tombstone key, and requires no object for it", () => {
+    expect(unclassifiedRefColumns(["object_destruction_tombstone.object_key"])).toEqual([]);
+    expect(DESTRUCTION_RECORDS.map((r) => r.table)).toEqual(["object_destruction_tombstone"]);
+    expect(OBJECT_REF_SOURCES.map((s) => s.table)).not.toContain("object_destruction_tombstone");
+  });
+
+  it("passes when the restored rows equal the source's, in any order", () => {
+    expect(destructionRecordCheck(rows, [...rows].reverse()).ok).toBe(true);
+  });
+
+  it("fails on a row count mismatch, either way", () => {
+    expect(destructionRecordCheck(rows, rows.slice(1)).ok).toBe(false);
+    expect(destructionRecordCheck(rows.slice(1), rows).ok).toBe(false);
+  });
+
+  it("fails on a key mismatch with equal counts, and never prints a key", () => {
+    // Arrange
+    const restored = [rows[0] as string, "org-b documents/p2/other.pdf"];
+
+    // Act
+    const check = destructionRecordCheck(rows, restored);
+
+    // Assert
+    expect(check.ok).toBe(false);
+    expect(check.detail).not.toContain("documents/");
+  });
+
+  it("is not vacuous: no source record is a failure", () => {
+    expect(destructionRecordCheck([], []).ok).toBe(false);
   });
 });
 

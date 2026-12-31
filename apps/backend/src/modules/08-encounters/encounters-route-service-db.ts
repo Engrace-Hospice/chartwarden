@@ -31,6 +31,7 @@ import { withOrgContext } from "@chartwarden/tenancy";
 import {
   type AdmissionSummary,
   type CarePlanOverdueStatus,
+  ConflictError,
   type EncounterClockStartSource,
   type EncounterVisitModality,
   type EvvBracketResolution,
@@ -64,6 +65,7 @@ import {
 import { getSeam } from "../../bootstrap/index";
 import {
   assertAtLeastOneCarePlanRef,
+  assertF2fLinkable,
   planF2fDualWrite,
   planMileageCapture,
   planVitalsCapture,
@@ -438,6 +440,7 @@ const toView = (r: EncounterRow): EncounterView => ({
   authoredByUserId: r.authoredByMembershipId,
   // Mirrors the in-memory `isF2f` derivation (§7.4 D1): the F2F encounter type OR a linked M6 F2F row.
   isF2f: r.encounterType === "face_to_face" || r.faceToFaceEncounterId !== null,
+  faceToFaceEncounterId: r.faceToFaceEncounterId,
   signedAt: iso(r.signedAt),
   cosignedAt: iso(r.cosignedAt),
   ...deliveryViewFields(r),
@@ -480,6 +483,11 @@ async function admissionSummaryFor(
   admissionId: string,
 ): Promise<AdmissionSummary> {
   return getSeam("AdmissionStatusReader").getAdmissionSummary(organizationId, admissionId);
+}
+
+/** M6's F2F row as the link check needs it. Opens its own tenant context: call it outside a transaction. */
+async function f2fLinkTargetFor(organizationId: string, faceToFaceEncounterId: string) {
+  return getSeam("FaceToFaceReader").getF2fLinkTarget(organizationId, faceToFaceEncounterId);
 }
 
 /**
@@ -1879,6 +1887,10 @@ export function createDbEncounterRouteService(
       const admission = await admissionSummaryFor(organizationId, args.admissionId);
       // Likewise resolved before the write tx (the VisitReader seam opens its own tenant context).
       const clockPlan = await creationClockPlan(organizationId, args.visitId, actorUserId);
+      // A link is checked before the write (M6's seam opens its own tenant context).
+      if (args.faceToFaceEncounterId !== undefined) {
+        assertF2fLinkable(await f2fLinkTargetFor(organizationId, args.faceToFaceEncounterId), args);
+      }
       return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
         const t = tx as unknown as DbClient;
         // §2.7 pre-write guards (the rest — volunteer assignment, service-date-after-admission — thread
@@ -2931,6 +2943,42 @@ export function createDbEncounterRouteService(
           visitModality: columns.visitModality,
           visitModalityConfirmedAt: columns.visitModalityConfirmedAt.toISOString(),
         };
+      });
+    },
+
+    async linkFaceToFace(organizationId, encounterId, requested, actorUserId) {
+      let faceToFaceEncounterId = requested;
+      if (faceToFaceEncounterId === undefined) {
+        const note = await withOrgContext(db, { organizationId, userId: actorUserId ?? "" }, (tx) =>
+          loadEnc(tx as unknown as DbClient, encounterId),
+        );
+        if (note.encounterType !== "face_to_face") assertF2fLinkable(null, note);
+        const fitting = await getSeam("FaceToFaceReader").getLinkableF2fs(
+          organizationId,
+          note.admissionId,
+          note.serviceDate,
+        );
+        if (fitting.length > 1) {
+          throw new ConflictError("more than one open face-to-face fits this note");
+        }
+        faceToFaceEncounterId = fitting[0]?.faceToFaceEncounterId;
+        if (faceToFaceEncounterId === undefined) {
+          throw new NotFoundError("face_to_face_encounter");
+        }
+      }
+      const target = await f2fLinkTargetFor(organizationId, faceToFaceEncounterId);
+      return withOrgContext(db, { organizationId, userId: actorUserId ?? "" }, async (tx) => {
+        const t = tx as unknown as DbClient;
+        const r = await loadEnc(t, encounterId, { lock: true });
+        if (r.status !== "draft") {
+          throw new EncounterStateError("ILLEGAL_TRANSITION", "only a draft note can be linked");
+        }
+        assertF2fLinkable(target, r);
+        await t
+          .update(ENC)
+          .set({ faceToFaceEncounterId, updatedAt: clock() })
+          .where(eq(ENC.id, encounterId));
+        return { encounterId, faceToFaceEncounterId };
       });
     },
 

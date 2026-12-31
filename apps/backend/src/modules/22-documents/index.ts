@@ -62,6 +62,7 @@ import { createServerUploadService } from "./routes/server-upload";
 import { createSignedUrlService as _createSignedUrlService } from "./routes/signed-url-service";
 import { createVerifiedUploadService } from "./routes/verified-upload";
 import { registerVerifiedUploadRoutes } from "./routes/verified-upload-routes";
+import { createDocumentScopeGuards } from "./routes/write-scope";
 import {
   createDocumentStorageProvider,
   createDrizzleStaffMintAccessLog,
@@ -180,6 +181,10 @@ export function mountDocumentRoutes(
       store: createDbRecordsRequestFaxStore(db),
     },
   });
+  const referralReader = {
+    canAccessReferral: (input: { organizationId: string; userId: string; referralId: string }) =>
+      getSeam("ReferralReader").canAccessReferral(input as never),
+  };
   registerVerifiedUploadRoutes(
     app,
     createVerifiedUploadService({
@@ -193,12 +198,9 @@ export function mountDocumentRoutes(
       scanner: documentContentScannerFromEnv(process.env),
       scanRequired: documentUploadScanRequired(process.env),
       requireEncrypted: objectStoreConfig?.requireServerSideEncryption === true,
-      referralReader: {
-        canAccessReferral(input) {
-          return getSeam("ReferralReader").canAccessReferral(input);
-        },
-      },
+      referralReader,
     }),
+    createDocumentScopeGuards({ service: backend.service, referralReader }),
   );
 
   // §7.1 W1 / depends-on-32 — the DocLens extraction surface (F-090). It was BUILT and MOUNTED BY

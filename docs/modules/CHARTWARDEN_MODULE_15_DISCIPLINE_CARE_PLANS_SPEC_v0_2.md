@@ -1452,7 +1452,7 @@ Pino structured JSON per M1; PHI scrubbing per architecture §15. Free-text narr
 
 ### 8.5 Destruction `eraseFn` Registration
 
-Registered with M4's destruction-cert workflow per architecture §24 / `boot.ts` pattern. The eraser cryptographically shreds (a) every M15-owned PHI row for an organization or patient cohort, (b) every PHI-bearing field on the `data jsonb` column on `discipline_assessment` and `discipline_care_plan_version.state_snapshot`. Idempotent re-invocation. Destruction-cert workflow records affected-row count per table and destruction time.
+Registered with M4's destruction-cert workflow per architecture §24 / `boot.ts` pattern. In one transaction, as chartwarden_destruction, the eraser blanks `discipline_assessment.data` and `discipline_care_plan_version.state_snapshot` for the patient, deletes the M15 child rows covered by the certificate's retention date, and tombstones `discipline_care_plan`. Idempotent re-invocation. Destruction-cert workflow records affected-row count per table and destruction time.
 
 ### 8.6 STRIDE Threat Model (M15-F11 / SEC-007 / ADR-0021)
 

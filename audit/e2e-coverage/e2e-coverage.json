@@ -1,6 +1,6 @@
 {
   "generatedFrom": "audit/ui-parity/ui-parity.json + e2e/specs source text",
-  "totalStaticWebScreens": 225,
+  "totalStaticWebScreens": 227,
   "e2eReachedCount": 212,
   "axeReachedCount": 211,
   "zeroE2eCoverage": [
@@ -77,6 +77,14 @@
       "axeReached": false
     },
     {
+      "id": "identity.authenticator-enrolment",
+      "module": "02-identity",
+      "path": "/login/security",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
       "id": "messaging.devices",
       "module": "36-messaging",
       "path": "/messaging/devices",
@@ -104,6 +112,14 @@
       "id": "identity.reset-password",
       "module": "02-identity",
       "path": "/reset-password",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
+      "id": "identity.authenticator-settings",
+      "module": "02-identity",
+      "path": "/security/authenticator",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -191,6 +207,14 @@
       "axeReached": false
     },
     {
+      "id": "identity.authenticator-enrolment",
+      "module": "02-identity",
+      "path": "/login/security",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
       "id": "messaging.devices",
       "module": "36-messaging",
       "path": "/messaging/devices",
@@ -218,6 +242,14 @@
       "id": "identity.reset-password",
       "module": "02-identity",
       "path": "/reset-password",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
+      "id": "identity.authenticator-settings",
+      "module": "02-identity",
+      "path": "/security/authenticator",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -1461,6 +1493,14 @@
       "axeReached": false
     },
     {
+      "id": "identity.authenticator-enrolment",
+      "module": "02-identity",
+      "path": "/login/security",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
       "id": "mdm.console",
       "module": "40-mdm",
       "path": "/mdm",
@@ -2187,6 +2227,14 @@
       "permission": "patient.read",
       "e2eReached": true,
       "axeReached": true
+    },
+    {
+      "id": "identity.authenticator-settings",
+      "module": "02-identity",
+      "path": "/security/authenticator",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
     },
     {
       "id": "identity.security-passkeys",

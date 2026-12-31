@@ -106,6 +106,15 @@ export const CreateEncounterSchema = Type.Object({
   reasonCode: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 });
 
+export const LinkFaceToFaceSchema = Type.Object({
+  /** Omitted = the admission's one open face-to-face that fits the note's service date. */
+  faceToFaceEncounterId: Type.Optional(Type.String({ format: "uuid" })),
+});
+export const LinkFaceToFaceResponseSchema = Type.Object({
+  encounterId: Type.String(),
+  faceToFaceEncounterId: Type.String(),
+});
+
 /** The reasons for visit offered on one (encounter type × discipline) pair — read before the encounter exists. */
 export const VisitReasonsQuerySchema = Type.Object({
   encounterType: lit(ENCOUNTER_TYPE),
@@ -375,6 +384,8 @@ export const EncounterViewResponseSchema = Type.Object({
   version: Type.Integer(),
   authoredByUserId: Type.String(),
   isF2f: Type.Boolean(),
+  /** The M6 face-to-face row this note is linked to; null = none. */
+  faceToFaceEncounterId: Type.Union([Type.String(), Type.Null()]),
   signedAt: Type.Union([Type.String(), Type.Null()]),
   cosignedAt: Type.Union([Type.String(), Type.Null()]),
   /** How the visit was delivered; null = unknown (never read as in person). */

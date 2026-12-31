@@ -2,10 +2,14 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import type { operations } from "../../packages/ui/src/core/api/schema";
 import { ADMIN_ACCOUNT } from "../fixtures/credentials";
 import { expectNoAxeViolations, signInAs } from "../fixtures/helpers";
 
 const BATCH = "a1000000-0000-4000-8000-000000000001";
+type WorkspaceResponse =
+  operations["getApiV1IntakeUploadsByIdWorkspace"]["responses"][200]["content"]["application/json"];
+type WorkspaceCandidate = WorkspaceResponse["candidates"][number];
 
 const SYNTHETIC_PAGES = Array.from({ length: 19 }, (_, index) => index + 1);
 const SYNTHETIC_DOCUMENTS = SYNTHETIC_PAGES.map((page) => ({
@@ -84,7 +88,7 @@ function observation(
   value: string,
   page: number,
   riskLevel: "low" | "high",
-) {
+): WorkspaceCandidate {
   return {
     id: `b2000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
     jobId: `c3000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
@@ -134,9 +138,11 @@ function syntheticObservations() {
         page,
         "high",
       );
-      item.confidence = 0.61;
-      item.vision = { status: "disagreed", observedValue: "Synthetic alternate reading" };
-      items.push(item);
+      items.push({
+        ...item,
+        confidence: 0.61,
+        vision: { status: "disagreed", observedValue: "Synthetic alternate reading" },
+      });
       sequence += 1;
     }
   }
@@ -233,13 +239,23 @@ test("WardenLens unified review is exception-first, accessible, and responsive",
     };
     const candidate = workspaceResponse.candidates.find((item) => item.id === body.candidateId);
     if (candidate) {
-      candidate.decision = {
-        id: `decision-${candidate.id}`,
-        decision: body.decision,
-        editedValue: body.editedValue ?? null,
-        reason: body.reason ?? null,
-        partOfBulkApprove: false,
-        decidedAt: "2026-11-23T12:00:00.000Z",
+      workspaceResponse = {
+        ...workspaceResponse,
+        candidates: workspaceResponse.candidates.map((item) =>
+          item.id === candidate.id
+            ? {
+                ...item,
+                decision: {
+                  id: `decision-${item.id}`,
+                  decision: body.decision,
+                  editedValue: body.editedValue ?? null,
+                  reason: body.reason ?? null,
+                  partOfBulkApprove: false,
+                  decidedAt: "2026-11-23T12:00:00.000Z",
+                },
+              }
+            : item,
+        ),
       };
     }
     await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });

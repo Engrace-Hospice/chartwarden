@@ -33,9 +33,10 @@ import type {
   LevelOfCare,
   LevelOfCarePeriodSummary,
 } from "@chartwarden/types";
-import { and, asc, desc, eq, gt, inArray, isNotNull, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { pickCertification, pickFaceToFace } from "../certification/adequacy";
 import { rhcCarryOver } from "../intake/benefit-period";
+import { F2F_REQUIRED_FROM_SEQUENCE } from "./idg-recert-windows-for-org";
 import {
   type RhcPriorStayFact,
   loadPriorEpisodes,
@@ -327,6 +328,17 @@ export interface ClaimRangeFaceToFace {
   readonly encounterDate: string | null;
   /** FY2027 (CR 14495) — `telehealth` / `in_person` from `encounter_location`; `null` when not recorded. */
   readonly modality: "in_person" | "telehealth" | null;
+  /** Every telehealth record of this period dated in the range: the G0679 lines and holds are per record. */
+  readonly telehealthSources: readonly {
+    readonly faceToFaceId: string;
+    readonly encounterDate: string;
+    readonly status: "scheduled" | "completed" | "attested" | "entered_in_error";
+    readonly supersededByInPerson: boolean;
+  }[];
+  /** A record this period relied on was entered in error and nothing attested replaces it yet. */
+  readonly correctionHold?: boolean;
+  /** Encounter dates of this period's telehealth records that were entered in error. */
+  readonly correctedTelehealthDates?: readonly string[];
 }
 
 export interface ClaimRangeLevelOfCarePeriod {
@@ -373,7 +385,7 @@ export async function claimAssemblyRangeContextForOrg(
   db: DbClient,
   organizationId: string,
   patientId: string,
-  range: { readonly from: string; readonly to: string },
+  range: { readonly from: string; readonly to: string; readonly admissionId?: string },
 ): Promise<ClaimAssemblyRangeContext | null> {
   return withOrgContext(db, { organizationId, ...ADMISSION_SYSTEM_ACTOR }, async (tx) => {
     const admRows = await tx
@@ -415,6 +427,7 @@ export async function claimAssemblyRangeContextForOrg(
         } => r.start !== null,
       )
       .find((r) => {
+        if (range.admissionId && r.id !== range.admissionId) return false;
         const start = localDate(r.start);
         const end = r.end ? localDate(r.end) : null;
         return start <= range.to && (end === null || end >= range.from);
@@ -586,11 +599,13 @@ export async function claimAssemblyRangeContextForOrg(
       const overlappingSet = new Set(overlappingIds);
       const f2fRows = await tx
         .select({
+          id: F2F.id,
           electionPeriodId: F2F.electionPeriodId,
           status: F2F.status,
           encounterDate: F2F.encounterDate,
           encounterLocation: F2F.encounterLocation,
           createdAt: F2F.createdAt,
+          noteChangedAt: F2F.attestationNoteChangedAt,
         })
         .from(F2F)
         .where(inArray(F2F.electionPeriodId, allPeriodIds))
@@ -600,20 +615,56 @@ export async function claimAssemblyRangeContextForOrg(
       )) {
         const rows = f2fRows.filter((r) => r.electionPeriodId === periodId);
         const pick = pickFaceToFace(rows); // F-217 — shared with the adequacy predicate
-        if (!pick) continue;
-        const encounterDate = localDateN(pick.encounterDate);
-        const modality = f2fModalityOf(pick.encounterLocation);
-        const telehealthInRange =
-          modality === "telehealth" &&
-          encounterDate !== null &&
-          encounterDate >= range.from &&
-          encounterDate <= range.to;
-        if (!overlappingSet.has(periodId) && !telehealthInRange) continue;
+        const inRange = (r: (typeof rows)[number]): boolean => {
+          const on = localDateN(r.encounterDate);
+          return (
+            f2fModalityOf(r.encounterLocation) === "telehealth" &&
+            on !== null &&
+            on >= range.from &&
+            on <= range.to
+          );
+        };
+        // A record entered in error, or whose accepted note changed, holds the claim that would have used it
+        // until an attested row stands. Only a period that needs a face-to-face can be held: nothing would
+        // ever release another.
+        const overlaps = overlappingSet.has(periodId);
+        const held =
+          sequenceOf.get(periodId)! >= F2F_REQUIRED_FROM_SEQUENCE &&
+          pick?.status !== "attested" &&
+          rows.some(
+            (r) =>
+              (r.status === "entered_in_error" || r.noteChangedAt !== null) &&
+              (overlaps || inRange(r)),
+          );
+        const corrected = rows
+          // Also one awaiting re-acceptance: another attested record must not leave its line billable.
+          .filter(
+            (r) =>
+              (r.status === "entered_in_error" ||
+                (r.status !== "attested" && r.noteChangedAt !== null)) &&
+              inRange(r),
+          )
+          .map((r) => localDateN(r.encounterDate)!);
+        const inPersonAttested = rows.some(
+          (r) => r.status === "attested" && f2fModalityOf(r.encounterLocation) === "in_person",
+        );
+        const telehealthSources = rows.filter(inRange).map((r) => ({
+          faceToFaceId: r.id,
+          encounterDate: localDateN(r.encounterDate)!,
+          status: r.status,
+          supersededByInPerson: inPersonAttested,
+        }));
+        const unreported = !pick || (!overlaps && !inRange(pick));
+        if (!held && corrected.length === 0 && telehealthSources.length === 0 && unreported)
+          continue;
         faceToFace.push({
           electionPeriodSequence: sequenceOf.get(periodId)!,
-          attested: pick.status === "attested",
-          encounterDate,
-          modality,
+          attested: pick?.status === "attested",
+          encounterDate: pick ? localDateN(pick.encounterDate) : null,
+          modality: pick ? f2fModalityOf(pick.encounterLocation) : null,
+          telehealthSources,
+          ...(held ? { correctionHold: true } : {}),
+          ...(corrected.length > 0 ? { correctedTelehealthDates: corrected } : {}),
         });
       }
     }
@@ -1196,6 +1247,52 @@ export function createDrizzleAdmissionReaderStore(db: DbClient): AdmissionReader
           windowOverride: pick.windowOverride,
         } as FaceToFaceSummary;
       });
+    },
+
+    async f2fLinkTarget(organizationId, faceToFaceEncounterId) {
+      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+        const rows = await (tx as unknown as DbClient)
+          .select({
+            faceToFaceEncounterId: F2F.id,
+            patientId: ADM.patientId,
+            admissionId: ADM.id,
+            electionPeriodId: F2F.electionPeriodId,
+            status: F2F.status,
+          })
+          .from(F2F)
+          .innerJoin(EP, eq(F2F.electionPeriodId, EP.id))
+          .innerJoin(ADM, eq(EP.admissionId, ADM.id))
+          .where(and(eq(F2F.organizationId, organizationId), eq(F2F.id, faceToFaceEncounterId)))
+          .limit(1);
+        return rows[0] ?? null;
+      });
+    },
+
+    async openF2fs(organizationId, admissionId) {
+      return withOrgContext(db, { organizationId, userId: "" }, async (tx) =>
+        (tx as unknown as DbClient)
+          .select({
+            faceToFaceEncounterId: F2F.id,
+            patientId: ADM.patientId,
+            admissionId: ADM.id,
+            electionPeriodId: F2F.electionPeriodId,
+            status: F2F.status,
+            encounterDate: F2F.encounterDate,
+            linkableFrom: sql<
+              string | null
+            >`to_char(coalesce(${EP.effectiveAt}, ${EP.expectedStart}) - 30, 'YYYY-MM-DD')`,
+          })
+          .from(F2F)
+          .innerJoin(EP, eq(F2F.electionPeriodId, EP.id))
+          .innerJoin(ADM, eq(EP.admissionId, ADM.id))
+          .where(
+            and(
+              eq(F2F.organizationId, organizationId),
+              eq(ADM.id, admissionId),
+              inArray(F2F.status, ["scheduled", "completed"]),
+            ),
+          ),
+      );
     },
 
     async activeAdmissions(scope) {

@@ -260,6 +260,8 @@ export const M6_EVENT_NAMES = [
   "m6.f2f.completed",
   "m6.f2f.attested",
   "m6.f2f.window_overridden",
+  "m6.f2f.entered_in_error",
+  "m6.f2f.attestation_invalidated",
   "m6.f2f.window_missed",
   "m6.f2f.due_7d",
   "m6.f2f.due_3d",
@@ -498,10 +500,33 @@ export interface CertificationReader {
   isCertificationSignedForPeriod(electionPeriodId: ElectionPeriodId): Promise<boolean>;
 }
 
+/** §4.7 — the facts M8 needs before it links a note to one F2F row (ids and status only). */
+export interface F2fLinkTarget {
+  readonly faceToFaceEncounterId: string;
+  readonly patientId: string;
+  readonly admissionId: string;
+  readonly electionPeriodId: string;
+  readonly status: "scheduled" | "completed" | "attested" | "entered_in_error";
+}
+
 /** §4.7 — recert gating reads: the attested F2F for a period and whether one exists. */
 export interface FaceToFaceReader {
   getAttestedF2fForPeriod(electionPeriodId: ElectionPeriodId): Promise<FaceToFaceSummary | null>;
   isF2fAttestedForPeriod(electionPeriodId: ElectionPeriodId): Promise<boolean>;
+  /** ORG-EXPLICIT (own `withOrgContext`); null when unknown or not visible to that organization. */
+  getF2fLinkTarget(
+    organizationId: string,
+    faceToFaceEncounterId: string,
+  ): Promise<F2fLinkTarget | null>;
+  /**
+   * The admission's open rows a note of `serviceDate` can document: those dated that day, else the undated
+   * (scheduled) ones. ORG-EXPLICIT, as above.
+   */
+  getLinkableF2fs(
+    organizationId: string,
+    admissionId: string,
+    serviceDate: string,
+  ): Promise<ReadonlyArray<F2fLinkTarget>>;
 }
 
 /** §4.7 — active-admission census/list reads (M30 dashboards, M22 form prep). */

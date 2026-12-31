@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isSealed } from "@chartwarden/auth";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 // apps/backend/__tests__/auth.live.test.ts — AUTH-T06 (ADR-0033) live-Postgres auth integration.
 // Proves the Better Auth ↔ M1 schema reconciliation (migration 0024): a real email+password sign-up
 // writes user/account/session rows against the migrated schema, and sign-in + the DB-backed session
@@ -101,6 +102,67 @@ describe.skipIf(!DB_URL)(
       await admin?.end();
     });
 
+    // The breached-password range service is stubbed so a runner's network cannot fail this suite. The stub
+    // lists one password; every other request passes through to the real fetch.
+    const BREACH_RANGE_URL = "https://api.pwnedpasswords.com/range/";
+    const BREACHED_PASSWORD = "listed-breached-password-1";
+    const breachedHash = createHash("sha1").update(BREACHED_PASSWORD).digest("hex").toUpperCase();
+    const realFetch = globalThis.fetch;
+
+    beforeEach(() => {
+      vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+        const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+        if (!url.startsWith(BREACH_RANGE_URL)) return realFetch(...args);
+        const listed = url.slice(BREACH_RANGE_URL.length) === breachedHash.slice(0, 5);
+        return new Response(listed ? `${breachedHash.slice(5)}:42` : "");
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function expectSignUpRefused(password: string, refusal: Record<string, unknown>) {
+      const email = `no${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
+      await expect(
+        auth.api.signUpEmail({ body: { email, password, name: "Refused" } }),
+      ).rejects.toMatchObject(refusal);
+      const u = await admin.query('SELECT id FROM "user" WHERE email = $1', [email]);
+      expect(u.rowCount).toBe(0);
+    }
+
+    it("a breached password is rejected and no account is written", async () => {
+      await expectSignUpRefused(BREACHED_PASSWORD, {
+        statusCode: 400,
+        body: { code: "PASSWORD_COMPROMISED" },
+      });
+    });
+
+    it.each([
+      {
+        failure: "answers 503",
+        answer: async () => new Response("", { status: 503 }),
+        message: "Failed to check password. Status: 503",
+      },
+      {
+        failure: "cannot be reached",
+        answer: async (): Promise<Response> => {
+          throw new TypeError("fetch failed");
+        },
+        message: "Failed to check password. Please try again later.",
+      },
+      {
+        failure: "times out",
+        answer: async (): Promise<Response> => {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+        message: "Failed to check password. Please try again later.",
+      },
+    ])("fails closed when the breach service $failure", async ({ answer, message }) => {
+      vi.stubGlobal("fetch", answer);
+      await expectSignUpRefused(`Wx9$${crypto.randomUUID()}Qz!`, { statusCode: 500, message });
+    });
+
     it("sign-up writes user + account + session rows against the migrated schema", async () => {
       const email = `t${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
       const password = `Wx9$${Math.random().toString(36).slice(2)}${Date.now()}Qz!`; // random, >12, non-breached
@@ -193,6 +255,94 @@ describe.skipIf(!DB_URL)(
         ),
       );
       expect(hidden.status).toBe(404);
+    });
+
+    it("an admin reset refused before the password is stored leaves password, credential state and sessions as they were", async () => {
+      const { createDbClient: mkDb } = await import("@chartwarden/db");
+      const { createIdentityCredentialAdmin } = await import("@chartwarden/auth");
+      const { createDbCredentialLifecycleStore, createUserProvisioningService } = await import(
+        "../src/modules/02-identity/credential-lifecycle"
+      );
+      const handle = mkDb({ connectionString: DB_URL as string });
+      const credentials = createIdentityCredentialAdmin(auth);
+      const service = createUserProvisioningService({
+        credentials,
+        lifecycle: {
+          ...createDbCredentialLifecycleStore(handle.db, async () => true),
+          tenantResetEligibility: async () => "eligible",
+        },
+        audit: { insert: () => ({ values: async () => undefined }) },
+      } as never);
+      // The breach service is stubbed: an empty range list means "not breached".
+      const breachService = (answer: () => Promise<Response>) => vi.stubGlobal("fetch", answer);
+      const down = async (): Promise<Response> => {
+        throw new TypeError("fetch failed");
+      };
+      try {
+        breachService(async () => new Response(""));
+        const username = `reset.${Date.now()}`;
+        const password = `Wx9$${crypto.randomUUID()}Qz!`;
+        const { userId } = await credentials.provision({
+          name: "Reset Target",
+          username,
+          email: null,
+          password,
+        });
+        await admin.query(
+          `UPDATE "user" SET credential_state='active', credential_state_reason=NULL WHERE id=$1`,
+          [userId],
+        );
+        await auth.api.signInUsername({ body: { username, password } });
+        const snapshot = async () =>
+          (
+            await admin.query(
+              `SELECT u.credential_state, u.credential_state_reason, u.credential_version,
+                      a.password_hash,
+                      (SELECT count(*) FROM session s WHERE s.user_id = u.id)::int AS sessions
+                 FROM "user" u JOIN account a ON a.user_id = u.id WHERE u.id = $1`,
+              [userId],
+            )
+          ).rows[0];
+        const before = await snapshot();
+
+        for (const path of ["resetPassword", "resetPasswordGlobally"] as const) {
+          const reset = (temporaryPassword: string) =>
+            service[path]({
+              organizationId: crypto.randomUUID(),
+              actorUserId: crypto.randomUUID(),
+              targetUserId: userId,
+              temporaryPassword,
+              auditContext: { organizationId: null, userId, correlationId: "reset" },
+            });
+          breachService(async () => new Response(""));
+          await expect(reset("short")).rejects.toMatchObject({ code: "PASSWORD_TOO_SHORT" });
+          expect(await snapshot()).toEqual(before);
+          breachService(down);
+          await expect(reset(`Vr7#${crypto.randomUUID()}Lp!`)).rejects.toThrow(
+            "Failed to check password",
+          );
+          expect(await snapshot()).toEqual(before);
+        }
+
+        // A change the user completed while the reset was in flight is not undone by the restore.
+        const store = createDbCredentialLifecycleStore(handle.db, async () => true);
+        const flagged = (await store.requirePasswordChange(userId, "admin_reset")) as number;
+        await store.completePasswordChange(userId, flagged);
+        await store.restoreCredentialState(
+          userId,
+          {
+            state: "password_change_required",
+            reason: "admin_provisioned",
+            version: 1,
+            emailVerified: false,
+          },
+          flagged,
+        );
+        expect(await store.state(userId)).toMatchObject({ state: "active", version: flagged });
+      } finally {
+        vi.unstubAllGlobals();
+        await handle.close();
+      }
     });
 
     it("password reset issues a token, sets a new password, and rotates the credential (AUTH polish)", async () => {

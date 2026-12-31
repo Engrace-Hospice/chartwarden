@@ -297,6 +297,116 @@ describe.skipIf(!DB_URL)("M22 Documents write lifecycle — LIVE Postgres (M22L)
     expect(rows[0].active_version_id).toBe(v2.versionId);
   });
 
+  it("#1410: a new version is not written when the target moved to another patient after initiate", async () => {
+    const documentId = await seedDocument(ORG_A);
+    const sha256Hex = "b".repeat(64);
+    const { uploadId } = await verifiedUpload.initiate({
+      organizationId: ORG_A,
+      userId: MEMBER,
+      membershipId: MEMBER,
+      input: {
+        mode: "new_version",
+        targetDocumentId: documentId,
+        patientId: PATIENT,
+        admissionId: null,
+        retentionClass: "clinical_record",
+        aggregateType: "other",
+        aggregateId: null,
+        title: "Late version",
+        patientFacing: false,
+        mimeType: "application/pdf",
+        byteSize: 10,
+        sha256Hex,
+      },
+    });
+    if (!lastStagedObject) throw new Error("presign did not capture staged object");
+    objectMetadata.set(`${lastStagedObject.bucket}/${lastStagedObject.objectKey}`, {
+      byteSize: 10,
+      mimeType: "application/pdf",
+      sha256Hex,
+    });
+    await admin.query("UPDATE document SET patient_id=$2 WHERE id=$1", [documentId, PATIENT_OTHER]);
+    await expect(
+      verifiedUpload.complete({
+        organizationId: ORG_A,
+        userId: MEMBER,
+        membershipId: MEMBER,
+        uploadId,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const { rows } = await admin.query(
+      "SELECT count(*)::int AS n FROM document_version WHERE document_id=$1",
+      [documentId],
+    );
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("#1410: a hold placed during the upload refuses complete; an abort racing complete does not destroy the file", async () => {
+    const documentId = await seedDocument(ORG_A);
+    const sha256Hex = "c".repeat(64);
+    const stage = async () => {
+      const { uploadId } = await verifiedUpload.initiate({
+        organizationId: ORG_A,
+        userId: MEMBER,
+        membershipId: MEMBER,
+        input: {
+          mode: "new_version",
+          targetDocumentId: documentId,
+          patientId: PATIENT,
+          admissionId: null,
+          retentionClass: "clinical_record",
+          aggregateType: "other",
+          aggregateId: null,
+          title: "Held version",
+          patientFacing: false,
+          mimeType: "application/pdf",
+          byteSize: 10,
+          sha256Hex,
+        },
+      });
+      if (!lastStagedObject) throw new Error("presign did not capture staged object");
+      const key = `${lastStagedObject.bucket}/${lastStagedObject.objectKey}`;
+      objectMetadata.set(key, { byteSize: 10, mimeType: "application/pdf", sha256Hex });
+      return {
+        args: { organizationId: ORG_A, userId: MEMBER, membershipId: MEMBER, uploadId },
+        key,
+      };
+    };
+
+    // abort waits on the row lock `complete` holds, then sees the committed status
+    const raced = await stage();
+    await admin.query("BEGIN");
+    await admin.query("SELECT id FROM document_upload WHERE id=$1 FOR UPDATE", [
+      raced.args.uploadId,
+    ]);
+    const aborting = expect(verifiedUpload.abort(raced.args)).rejects.toMatchObject({
+      code: "UPLOAD_NOT_ABORTABLE",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const winner = (
+      await admin.query(
+        "INSERT INTO document_version (organization_id, document_id, version_number, object_key, mime_type, byte_size, sha256_hex, uploaded_by_kind) VALUES ($1,$2,'1','raced','application/pdf','10',$3,'system') RETURNING id",
+        [ORG_A, documentId, sha256Hex],
+      )
+    ).rows[0].id;
+    await admin.query(
+      "UPDATE document_upload SET status='completed', completed_document_id=$2, completed_version_id=$3, completed_at=now() WHERE id=$1",
+      [raced.args.uploadId, documentId, winner],
+    );
+    await admin.query("COMMIT");
+    await aborting;
+    expect(objectMetadata.has(raced.key)).toBe(true);
+
+    const held = await stage();
+    await admin.query(
+      "INSERT INTO document_legal_hold (organization_id, document_id, legal_hold_event_id) VALUES ($1,$2,gen_random_uuid())",
+      [ORG_A, documentId],
+    );
+    await expect(verifiedUpload.complete(held.args)).rejects.toMatchObject({
+      code: "DOCUMENT_IMMUTABLE",
+    });
+  });
+
   // ADR-0109 D10 (PR 3) — the grief-library video policy and the new_version target rules.
   it("a library video completes only when its first bytes carry an MP4 ftyp box; a new version must match its target's type and patient; a library file is fixed", async () => {
     const heads = new Map<string, Uint8Array>();

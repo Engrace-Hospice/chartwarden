@@ -649,6 +649,30 @@ export interface Page<T> {
 }
 
 /** A summary row for the list routes (state + version + the resource's create instant). */
+export interface F2fCorrectionRequest {
+  readonly reason: string;
+  readonly createReplacement: boolean;
+}
+
+export interface F2fCorrectionApproval extends MutationResult {
+  readonly replacementId: string | null;
+}
+
+export interface F2fCorrectionFacts {
+  readonly correction: {
+    readonly reason: string;
+    readonly createReplacement: boolean;
+    readonly requestedByUserId: string;
+    readonly requestedAt: string;
+    readonly approvedByUserId: string | null;
+    readonly approvedAt: string | null;
+    readonly replacementFaceToFaceId: string | null;
+  } | null;
+  readonly correctsFaceToFaceId: string | null;
+  /** The accepted note changed afterwards, so the encounter must be reviewed and accepted again. */
+  readonly noteChanged?: boolean;
+}
+
 export interface SummaryRow {
   readonly id: string;
   readonly state: string;
@@ -872,7 +896,7 @@ export interface AdmissionReadScope {
 /** R-F2F-05 — what the clinician records about HOW the face-to-face took place. */
 export interface F2fCompletionModality {
   readonly encounterLocation: F2fEncounterLocation;
-  /** The § 418.22(a)(4)(ii)(A)–(C) attestation; required for telehealth from 2026-01-31. */
+  /** The § 418.22(a)(4)(ii) facts; required for every telehealth completion. */
   readonly telehealthEligibility: TelehealthEligibilityAttestation | null;
 }
 
@@ -1185,6 +1209,8 @@ export interface AdmissionRouteService {
     encounterDate: string,
     /** R-F2F-05 — the encounter modality (the route requires it; omitted = not recorded). */
     modality?: F2fCompletionModality,
+    /** The acting user. A telehealth completion is refused unless this is the performer. */
+    actorUserId?: string,
   ): Promise<MutationResult>;
   /**
    * GAP-022 - `attestationNarrative` (>= 100 chars, R-F2F-04) is persisted; the attester must be the
@@ -1198,6 +1224,8 @@ export interface AdmissionRouteService {
     actorUserId: string,
     attestationNarrative: string | null,
     signedNoteEncounterId?: string | null,
+    /** The linked note's version the performer was shown; required with `signedNoteEncounterId`. */
+    signedNoteVersion?: number | null,
   ): Promise<MutationResult>;
   overrideF2fWindow(
     organizationId: string,
@@ -1206,6 +1234,20 @@ export interface AdmissionRouteService {
     ifVersion: number,
     actorUserId: string,
   ): Promise<MutationResult>;
+  /** Ask for a completed or attested F2F to be marked entered in error. Changes nothing on the record. */
+  requestF2fCorrection(
+    organizationId: string,
+    id: string,
+    input: F2fCorrectionRequest,
+    actorUserId: string,
+  ): Promise<MutationResult>;
+  /** The second person: marks the original and opens the replacement, if one was asked for. */
+  approveF2fCorrection(
+    organizationId: string,
+    id: string,
+    ifVersion: number,
+    actorUserId: string,
+  ): Promise<F2fCorrectionApproval>;
   // LOC (routes 33–35)
   changeLoc(
     organizationId: string,
@@ -2871,6 +2913,17 @@ export function createInMemoryAdmissionBackend(seed: AdmissionBackendSeed = {}):
       void actorUserId;
       const rec = get(organizationId, id, "f2f") ?? notFound(id);
       return transition(rec, rec.state, ifVersion, "m6.f2f.window_overridden");
+    },
+    // Route-level stub: the two-person rules and the linked replacement live in the DB service (live-tested).
+    async requestF2fCorrection(organizationId, id) {
+      return summary(get(organizationId, id, "f2f") ?? notFound(id));
+    },
+    async approveF2fCorrection(organizationId, id, ifVersion) {
+      const rec = get(organizationId, id, "f2f") ?? notFound(id);
+      return {
+        ...transition(rec, "entered_in_error", ifVersion, "m6.f2f.entered_in_error"),
+        replacementId: null,
+      };
     },
 
     async changeLoc(

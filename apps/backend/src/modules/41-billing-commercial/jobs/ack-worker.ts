@@ -31,6 +31,7 @@ import { COMMERCIAL_UNSUPPORTED_CLEARINGHOUSES } from "@chartwarden/types";
 import { CH, cursorVendorKey } from "@chartwarden/x12-837-client";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, asc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   failureLabel,
   isPerOrgResolveFailure,
@@ -371,7 +372,8 @@ export function registerM41AckWorker(connection: ConnectionOptions, deps: AckWor
 
 export async function scheduleM41AckJobs(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue(M41_CRON_QUEUES.ackPull, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M41_JOB_SCHEDULES.ackPull }, removeOnComplete: true },

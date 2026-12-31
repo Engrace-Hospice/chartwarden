@@ -3,6 +3,7 @@
 // failure is counted inside the org sweep and fails the tick so it is visible.
 import { MESSAGING_JOB_SCHEDULES, MESSAGING_QUEUES } from "@chartwarden/messaging";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type M36IntegrityWorkerDeps, fanOutOrgs } from "../jobs/integrity-workers";
 import type { EmergencySweepSummary } from "./emergency-sweep";
 
@@ -41,7 +42,8 @@ export async function scheduleM36EmergencySweepJobs(
   connection: ConnectionOptions,
 ): Promise<Queue[]> {
   const queue = new Queue(MESSAGING_QUEUES.emergencySweep, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "sweep",
     {},
     { repeat: { pattern: MESSAGING_JOB_SCHEDULES.emergencySweep }, removeOnComplete: true },

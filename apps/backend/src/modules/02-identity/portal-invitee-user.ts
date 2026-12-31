@@ -9,7 +9,7 @@
 // as-is — their name and verification state are never overwritten by an invitation.
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 const USERS = schema.users;
 
@@ -21,7 +21,46 @@ export interface PortalInviteeUserPort {
     organizationId: string,
     input: { readonly email: string; readonly displayName: string },
   ): Promise<{ readonly userId: string }>;
-  markEmailVerified(organizationId: string, userId: string): Promise<void>;
+  claimMailboxInTx(tx: DbClient, userId: string): Promise<void>;
+}
+
+/** Whether the person has an accepted portal account at another organization; an unanswered invitation is not one. */
+export async function holdsPortalAccountElsewhere(
+  db: DbClient,
+  userId: string,
+  organizationId: string,
+): Promise<boolean> {
+  const result = await db.execute(
+    sql`SELECT organization_id, account_status FROM m31_list_own_portal_accounts(${userId}::uuid)`,
+  );
+  const rows =
+    (result as unknown as { rows?: { organization_id: string; account_status: string }[] }).rows ??
+    [];
+  return rows.some(
+    (row) => row.organization_id !== organizationId && row.account_status !== "invited",
+  );
+}
+
+/**
+ * First verification of the address: earlier sign-in state is cleared and second factors stay. A verified identity is
+ * left as it is.
+ */
+export async function claimMailbox(tx: DbClient, userId: string): Promise<void> {
+  const claimed = await tx
+    .update(USERS)
+    .set({
+      emailVerified: true,
+      credentialState: "active",
+      credentialStateReason: null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(USERS.id, userId), eq(USERS.emailVerified, false)))
+    .returning({ id: USERS.id });
+  if (claimed.length === 0) return;
+  await tx.delete(schema.accounts).where(eq(schema.accounts.userId, userId));
+  await tx.delete(schema.passkey).where(eq(schema.passkey.userId, userId));
+  await tx.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
+  await tx.delete(schema.verifications).where(eq(schema.verifications.value, userId));
 }
 
 export function createPortalInviteeUserPort(db: DbClient): PortalInviteeUserPort {
@@ -44,14 +83,6 @@ export function createPortalInviteeUserPort(db: DbClient): PortalInviteeUserPort
       });
     },
 
-    async markEmailVerified(organizationId, userId) {
-      await withOrgContext(db, { organizationId, userId: SYSTEM_USER_ID }, async (scoped) => {
-        const tx = scoped as unknown as DbClient;
-        await tx
-          .update(USERS)
-          .set({ emailVerified: true, updatedAt: new Date() })
-          .where(and(eq(USERS.id, userId), eq(USERS.emailVerified, false)));
-      });
-    },
+    claimMailboxInTx: claimMailbox,
   };
 }

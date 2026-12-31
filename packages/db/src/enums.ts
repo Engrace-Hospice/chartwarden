@@ -994,6 +994,8 @@ export const f2fEncounterStatus = pgEnum("f2f_encounter_status", [
   "scheduled",
   "completed",
   "attested",
+  // 1633: marked through the two-person correction. The row is kept and never changes again.
+  "entered_in_error",
 ]);
 
 /** `f2f_performer_role` — who may attest a recert F2F (§3.2). */

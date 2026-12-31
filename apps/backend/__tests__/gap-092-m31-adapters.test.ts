@@ -122,7 +122,9 @@ describe("M2 invitee-user primitive", () => {
 
   it("verifies the email only when the token is accepted", async () => {
     const { db, rec } = fakeDb({});
-    await createPortalInviteeUserPort(db).markEmailVerified(ORG, "u-1");
+    await db.transaction((tx) =>
+      createPortalInviteeUserPort(db).claimMailboxInTx(tx as unknown as typeof db, "u-1"),
+    );
     expect(rec.updates[0]?.set).toMatchObject({ emailVerified: true });
   });
 });

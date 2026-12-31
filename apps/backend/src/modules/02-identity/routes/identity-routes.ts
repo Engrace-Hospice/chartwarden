@@ -679,7 +679,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
     // GAP-009 — the token must be redeemed by the account it was issued to. Compared BEFORE the atomic
     // consume (via the non-consuming peek) so a wrong-account attempt does not burn the one-time token.
     // Fail closed when no identity reader is bound. `email_verified` is not required to ARRIVE here (the
-    // invite sign-up creates unverified accounts); a successful accept is what verifies it, below.
+    // invite sign-up creates unverified accounts).
     if (!deps.userIdentity) {
       throw unavailable(
         "INVITATION_ACCEPT_UNAVAILABLE",
@@ -706,9 +706,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
       throw err;
     }
 
-    // GAP-009 — the email matched and the one-time token (delivered only to that address) was redeemed:
-    // the invitee has proven control of the mailbox, so the account is verified from here on.
-    await deps.userIdentity.markEmailVerified(actor.userId);
+    // A staff invitation does not verify the address.
 
     const membership = await deps.memberships.create({
       userId: actor.userId,
@@ -1099,7 +1097,7 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
     if (outcome === "member_elsewhere") {
       throw new ChartWardenError(
         "USER_IN_OTHER_ORGS",
-        "the user belongs to other organizations; revoke their membership in this org instead",
+        "this account cannot be deactivated here; revoke their membership in this organization instead",
         409,
       );
     }

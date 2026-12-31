@@ -114,6 +114,12 @@ import {
 } from "./election-cert-picks";
 import { completeActiveElectionPeriod } from "./election-period-completion";
 import {
+  approveF2fCorrectionDb,
+  readF2fCorrectionFacts,
+  requestF2fCorrectionDb,
+} from "./f2f-correction-service-db";
+import { readF2fTelehealthIdentities } from "./f2f-telehealth-identity";
+import {
   type AdmissionReadinessFacts,
   type AdmissionReadinessResult,
   computeActivationGate,
@@ -200,7 +206,10 @@ import {
   transitionElectionPeriod,
 } from "./state-machines/election-period";
 import { AdmissionStateError, ELECTION_STATEMENT_CONFLICT_MESSAGE } from "./state-machines/errors";
-import type { SignedNoteFacts } from "./state-machines/f2f-attestation-rules";
+import {
+  type SignedNoteFacts,
+  buildF2fTelehealthRecord,
+} from "./state-machines/f2f-attestation-rules";
 import { type FaceToFaceState, transitionFaceToFace } from "./state-machines/face-to-face";
 import { type LevelOfCareState, transitionLevelOfCare } from "./state-machines/level-of-care";
 import { TEXT_MINIMUMS } from "./state-machines/validation";
@@ -1569,7 +1578,7 @@ export function createDbAdmissionRouteService(
             windowOverride: F2F.windowOverride,
           })
           .from(F2F)
-          .where(eq(F2F.electionPeriodId, period.id))
+          .where(and(eq(F2F.electionPeriodId, period.id), ne(F2F.status, "entered_in_error")))
           .orderBy(desc(F2F.createdAt))
           .limit(1)
       : [null];
@@ -2428,7 +2437,9 @@ export function createDbAdmissionRouteService(
                 version: F2F.version,
               })
               .from(F2F)
-              .where(inArray(F2F.electionPeriodId, periodIds))
+              .where(
+                and(inArray(F2F.electionPeriodId, periodIds), ne(F2F.status, "entered_in_error")),
+              )
           : [];
         // One row per period, deterministically: a period can hold voided CTIs beside the live one
         // (`cti_period_active_idx` is partial) and scheduled/completed F2Fs beside the attested one, and
@@ -2691,6 +2702,7 @@ export function createDbAdmissionRouteService(
             withinWindow: F2F.withinWindow,
             windowOverride: F2F.windowOverride,
             attestationSignedAt: F2F.attestationSignedAt,
+            attestationNoteChangedAt: F2F.attestationNoteChangedAt,
           })
           .from(F2F)
           .where(eq(F2F.id, id))
@@ -2702,6 +2714,7 @@ export function createDbAdmissionRouteService(
           : null;
         return {
           ...toSummary(r),
+          ...(await readF2fCorrectionFacts(tx as DbClient, id)),
           electionPeriodId: r.electionPeriodId,
           scheduledClinicianId: r.scheduledClinicianId,
           clinicianRole: r.clinicianRole,
@@ -2714,6 +2727,7 @@ export function createDbAdmissionRouteService(
           withinWindow: r.withinWindow,
           windowOverride: r.windowOverride,
           attestationSignedAt: r.attestationSignedAt?.toISOString() ?? null,
+          noteChanged: r.attestationNoteChangedAt !== null,
         };
       });
     },
@@ -5299,13 +5313,15 @@ export function createDbAdmissionRouteService(
       ifVersion,
       encounterDate,
       modality,
+      actorUserId = "",
     ): Promise<MutationResult> {
-      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+      return withOrgContext(db, { organizationId, userId: actorUserId }, async (tx) => {
         const [cur] = await tx
           .select({
             status: F2F.status,
             version: F2F.version,
             role: F2F.performerRole,
+            performer: F2F.performedByUserId,
             override: F2F.windowOverride,
             epId: F2F.electionPeriodId, // F-100 — `m6.f2f.completed` requires it
           })
@@ -5320,10 +5336,9 @@ export function createDbAdmissionRouteService(
         // computed against today + 7, so `within_window` was true on every production write. Dates after the
         // period's first day are outside [start-30, start] (R-F2F-02; MBPM ch. 9 §20.1(5)(a)) and are refused unless a window override
         // (R-F2F-03, `overrideF2fWindow`, legal from `scheduled`) is already on file.
-        assertPlausibleEncounterDate(
-          encounterDate,
-          localDateOfInstant(now().toISOString(), DEFAULT_ORG_TZ),
-        );
+        const completedAt = now().toISOString();
+        const today = localDateOfInstant(completedAt, DEFAULT_ORG_TZ);
+        assertPlausibleEncounterDate(encounterDate, today);
         const windowStart = await resolvePeriodF2fWindowStart(tx as DbClient, cur.epId);
         const t = transitionFaceToFace(cur.status as FaceToFaceState, {
           type: "recordCompletion",
@@ -5336,10 +5351,23 @@ export function createDbAdmissionRouteService(
           telehealthEligibility: modality?.telehealthEligibility ?? null,
           exceptionDocumented: await periodHasF2fException(tx as DbClient, cur.epId),
         });
-        const isTelehealth = modality?.encounterLocation === "telehealth";
+        // Dated evidence, captured now and never recomputed. A transition refusal above keeps its own code.
         const telehealthEligibility =
-          isTelehealth && modality?.telehealthEligibility
-            ? { ...modality.telehealthEligibility, attestedAt: now().toISOString() }
+          modality?.encounterLocation === "telehealth"
+            ? buildF2fTelehealthRecord({
+                claim: modality.telehealthEligibility,
+                performerUserId: cur.performer,
+                actorUserId,
+                performerRole: cur.role,
+                ...(await readF2fTelehealthIdentities(
+                  tx as DbClient,
+                  foundationSites,
+                  organizationId,
+                  { electionPeriodId: cur.epId, performerUserId: cur.performer },
+                )),
+                today,
+                attestedAt: completedAt,
+              })
             : null;
         const withinWindow: boolean | null = t.effects.some(
           (e) => e.kind === "set_flag" && e.field === "within_window_unknown",
@@ -5398,6 +5426,7 @@ export function createDbAdmissionRouteService(
       actorUserId,
       attestationNarrative,
       signedNoteEncounterId = null,
+      signedNoteVersion = null,
     ): Promise<MutationResult> {
       // R-F2F-06 — exactly one § 418.22(b)(4) attestation source: the written narrative OR a linked note.
       const hasNarrative = (attestationNarrative ?? "").trim().length > 0;
@@ -5427,14 +5456,23 @@ export function createDbAdmissionRouteService(
             performer: F2F.performedByUserId,
             epId: F2F.electionPeriodId,
             encounterDate: F2F.encounterDate,
+            location: F2F.encounterLocation,
           })
           .from(F2F)
           .where(eq(F2F.id, id))
-          .limit(1);
+          .limit(1)
+          // The addendum consumer writes this row too; losing that race must answer a version mismatch.
+          .for("update");
         if (!cur) throw new ResourceNotFoundError(id);
         assertVersion(id, Number(cur.version), ifVersion);
-        // GAP-022 / R-F2F-04 — run the real machine: narrative >= 100 chars (or, R-F2F-06, a note signed
-        // and dated by the performer on the encounter date for THIS patient) and the attester IS the
+        const [period] = await tx
+          .select({ admissionId: EP.admissionId })
+          .from(EP)
+          .where(eq(EP.id, cur.epId))
+          .limit(1);
+        if (!period) throw new ResourceNotFoundError(cur.epId);
+        // GAP-022 / R-F2F-04 — run the real machine: narrative >= 100 chars (or, R-F2F-06, a signed note that
+        // matches this F2F row, see `checkF2fSignedNote`) and the attester IS the
         // performer. No falsy-actor bypass: an empty actor id never equals the stored performer.
         transitionFaceToFace(cur.status as FaceToFaceState, {
           type: "attest",
@@ -5442,14 +5480,19 @@ export function createDbAdmissionRouteService(
           signedNote: signedNoteEncounterId
             ? {
                 note,
+                f2fId: id,
                 patientId: await patientForElectionPeriod(tx as DbClient, cur.epId),
+                admissionId: period.admissionId,
                 performerUserId: cur.performer,
                 encounterDate: cur.encounterDate as LocalDate | null,
+                encounterLocation: cur.location,
+                acceptedVersion: signedNoteVersion,
               }
             : null,
           performerIsActor: actorUserId !== "" && cur.performer === actorUserId,
         });
-        const attestedAt = now();
+        // A linked note's signature IS the attestation signature, so its time is the note's, not the linking time.
+        const attestedAt = note?.signedAt ? new Date(note.signedAt) : now();
         const r = firstOrThrow(
           await tx
             .update(F2F)
@@ -5457,8 +5500,10 @@ export function createDbAdmissionRouteService(
               status: "attested",
               ...(signedNoteEncounterId
                 ? { encounterId: signedNoteEncounterId, attestationNarrative: null }
-                : { attestationNarrative: (attestationNarrative ?? "").trim() }),
+                : { encounterId: null, attestationNarrative: (attestationNarrative ?? "").trim() }),
               attestationSignedAt: attestedAt,
+              attestationNoteVersion: note?.noteVersion ?? null,
+              attestationNoteChangedAt: null,
               version: sql`${F2F.version} + 1`,
               updatedAt: now(),
             })
@@ -5471,38 +5516,31 @@ export function createDbAdmissionRouteService(
           "f2f not found",
         );
         // Close the recert F2F window on the owning admission (best-effort; no-op when none is open).
-        const [ep] = await tx
-          .select({ admissionId: EP.admissionId })
-          .from(EP)
-          .where(eq(EP.id, cur.epId))
-          .limit(1);
-        if (ep) {
-          await runEffects(
-            tx,
-            {
-              organizationId,
-              aggregateKind: "face_to_face_encounter",
-              aggregateId: id,
-              admissionId: ep.admissionId,
+        await runEffects(
+          tx,
+          {
+            organizationId,
+            aggregateKind: "face_to_face_encounter",
+            aggregateId: id,
+            admissionId: period.admissionId,
+          },
+          [
+            { kind: "close_window", window: "f2f_recert_30d_prior" },
+            { kind: "outbox", event: "m6.f2f.attested" },
+          ],
+          {
+            "m6.f2f.attested": {
+              f2fId: id,
+              electionPeriodId: cur.epId,
+              attestedAt: attestedAt.toISOString(),
+              // F-100 — the chart M22 files the rendered `f2f` document against.
+              patientId: await patientForAdmission(tx, period.admissionId),
+              ...(await renderPayloadFor(tx as DbClient, organizationId, { f2fId: id }, (ctx) =>
+                buildF2fRenderPayload(ctx, id),
+              )),
             },
-            [
-              { kind: "close_window", window: "f2f_recert_30d_prior" },
-              { kind: "outbox", event: "m6.f2f.attested" },
-            ],
-            {
-              "m6.f2f.attested": {
-                f2fId: id,
-                electionPeriodId: cur.epId,
-                attestedAt: attestedAt.toISOString(),
-                // F-100 — the chart M22 files the rendered `f2f` document against.
-                patientId: await patientForAdmission(tx, ep.admissionId),
-                ...(await renderPayloadFor(tx as DbClient, organizationId, { f2fId: id }, (ctx) =>
-                  buildF2fRenderPayload(ctx, id),
-                )),
-              },
-            },
-          );
-        }
+          },
+        );
         return { id: r.id, state: r.status, version: Number(r.version) };
       });
     },
@@ -5563,6 +5601,11 @@ export function createDbAdmissionRouteService(
         return { id: r.id, state: r.status, version: Number(r.version) };
       });
     },
+
+    requestF2fCorrection: (organizationId, id, input, actorUserId) =>
+      requestF2fCorrectionDb(db, organizationId, id, input, actorUserId),
+    approveF2fCorrection: (organizationId, id, ifVersion, actorUserId) =>
+      approveF2fCorrectionDb(db, outbox, organizationId, id, ifVersion, actorUserId),
 
     // ── M6L-T04: level-of-care period (§2.3.5) ────────────────────────────────────────────────────
     async changeLoc(

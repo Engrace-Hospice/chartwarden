@@ -2978,6 +2978,47 @@ describe.skipIf(!DB_URL)("WX-PR-012 M25 835 receive/post pipeline — LIVE Postg
     expect(none.rows[0].n).toBe(0);
   });
 
+  it("a G0679 line billed and paid at zero, with no adjustment, posts and opens no denial", async () => {
+    const actor: M25IngestActor = { organizationId: ORG_A };
+    const objectKey = "minio/g0679-zero-line.835";
+    const raw = buildFullEdi("000000208", "0208", "500.00", { zeroLineHcpcs: "G0679" });
+    const service = buildDrizzleM25IngestService(handle.db, {
+      payeeNpi: PAYEE_UNCHECKED,
+      client: createX12835Client({ readRaw: async (key) => (key === objectKey ? raw : "") }),
+      terminology: fakeTerminology({}),
+      claims: {
+        medicare: fakeClaims({ "ICN-PAID": [{ claimId: CLAIM_PAID, payerIcn: "ICN-PAID" }] }, {}),
+      },
+      outbox: { async publish() {} },
+    });
+    const received = await service.receiveAdvice(actor, {
+      providerEntityId: PE_A,
+      payerId: PAYER,
+      payerKind: "medicare",
+      objectKey,
+      fileSha256: sha256Hex(raw),
+      rawEdi: raw,
+    });
+    if (received.outcome !== "queued") throw new Error(`not queued: ${received.outcome}`);
+    expect((await service.postAdvice(actor, received.adviceId)).outcome).toBe("posted");
+    const lines = await admin.query(
+      `SELECT s.svc01_procedure_code AS code, s.svc03_paid_amount::text AS paid
+         FROM remittance_service_line s JOIN remittance_line l ON l.id = s.remittance_line_id
+        WHERE l.remittance_advice_id=$1 ORDER BY s.svc01_procedure_code`,
+      [received.adviceId],
+    );
+    expect(lines.rows).toEqual([
+      { code: "G0679", paid: "0.00" },
+      { code: "T1005", paid: "500.00" },
+    ]);
+    const denials = await admin.query(
+      `SELECT count(*)::int AS n FROM denial_case d JOIN remittance_line l ON l.id = d.remittance_line_id
+        WHERE l.remittance_advice_id=$1`,
+      [received.adviceId],
+    );
+    expect(denials.rows[0].n).toBe(0);
+  });
+
   it("#658: receive stages the raw 835 in the store and post reads it back (no readRaw on the client)", async () => {
     const actor: M25IngestActor = { organizationId: ORG_A };
     const objectKey = "minio/staged-by-receive.835";

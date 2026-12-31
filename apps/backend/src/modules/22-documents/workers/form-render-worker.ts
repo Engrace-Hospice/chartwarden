@@ -20,6 +20,7 @@ import type { DocumentRenderer } from "@chartwarden/types";
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
 import { asc, eq } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { UnknownTemplateError } from "../seams/renderer";
 
 export const M22_FORM_RENDER_QUEUE = "documents.form_render";
@@ -211,7 +212,8 @@ export function registerFormRenderWorker(deps: FormRenderWorkerDeps): Worker {
 
 export async function scheduleFormRender(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M22_FORM_RENDER_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "every-minute",
     {},
     {
