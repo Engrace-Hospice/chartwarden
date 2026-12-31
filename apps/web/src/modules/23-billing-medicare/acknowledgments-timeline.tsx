@@ -22,6 +22,7 @@ export interface ClaimAcknowledgment {
   acknowledgmentId: string;
   submissionId: string;
   kind: string;
+  stage?: "clearinghouse" | "payer" | null;
   macJurisdiction: string;
   ackReceivedAt: string;
   parsedAt: string;
@@ -36,7 +37,9 @@ const ACK_KIND_LABEL: Record<string, string> = {
   "835": "835 · Remittance advice",
 };
 
-function ackKindLabel(kind: string): string {
+function ackKindLabel(kind: string, stage?: "clearinghouse" | "payer" | null): string {
+  if (kind.toLowerCase().includes("277ca") && stage === "clearinghouse")
+    return "277CA · Clearinghouse edits";
   return ACK_KIND_LABEL[kind.toLowerCase()] ?? statusLabel(kind);
 }
 
@@ -110,10 +113,14 @@ export function AcknowledgmentsTable({ rows }: { rows: ClaimAcknowledgment[] }):
           return (
             <Fragment key={r.acknowledgmentId}>
               <tr style={{ background: i % 2 === 1 ? "var(--color-surface-low)" : "transparent" }}>
-                <td style={tdStyle}>{ackKindLabel(r.kind)}</td>
+                <td style={tdStyle}>{ackKindLabel(r.kind, r.stage)}</td>
                 <td style={tdStyle}>
                   <StatusPill
-                    label={statusLabel(r.outcomeStatus)}
+                    label={
+                      r.stage === "clearinghouse" && r.kind.toLowerCase().includes("277ca")
+                        ? `Clearinghouse ${r.outcomeStatus}`
+                        : statusLabel(r.outcomeStatus)
+                    }
                     tone={ackOutcomeTone(r.outcomeStatus)}
                   />
                 </td>

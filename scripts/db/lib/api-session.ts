@@ -22,7 +22,7 @@ import { fetchAuthWithRateLimitRetry } from "./auth-rate-limit";
 import { SEED_CREDENTIALS_PATH } from "./credentials";
 
 export const API = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
-export const ORG_SLUG = "chartwarden-demo";
+export const ORG_SLUG = process.env.CHARTWARDEN_SEED_ORG_SLUG ?? "chartwarden-demo";
 
 export interface WxSession {
   client: ApiClient;

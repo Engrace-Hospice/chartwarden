@@ -345,7 +345,7 @@ describe("M23 Claim.MD evidence boundary", () => {
 });
 
 describe("M23 vendor-specific claim representations", () => {
-  it("fails closed for Stedi when a valid raw X12 claim has no Stedi JSON representation", async () => {
+  it("holds ordinary Stedi Test claims before the adapter", async () => {
     const submitClaim = vi.fn();
     const stedi = {
       binding: { vendor: "stedi", transport: { submitClaim } },
@@ -359,7 +359,7 @@ describe("M23 vendor-specific claim representations", () => {
         x12,
         controlNumber: "WXHOSP0001",
       }),
-    ).rejects.toMatchObject({ code: "CH_INVALID_REQUEST", ambiguous: false });
+    ).rejects.toMatchObject({ code: "CH_NOT_WIRED", ambiguous: false });
     expect(submitClaim).not.toHaveBeenCalled();
   });
 });

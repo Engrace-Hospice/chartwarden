@@ -22,11 +22,12 @@ export const syntheticClaimTransportAuthorization = pgTable(
     accountNumber: text("account_number").notNull(),
     accountUsage: text("account_usage").$type<"test">().notNull(),
     transportMode: text("transport_mode")
-      .$type<"fake" | "claimmd_test">()
+      .$type<"fake" | "claimmd_test" | "stedi_test">()
       .notNull()
       .default("fake"),
     credentialReference: text("credential_reference"),
     routeApprovalReference: text("route_approval_reference"),
+    destinationEndpoint: text("destination_endpoint"),
     payerRoute: text("payer_route").notNull(),
     payerRouteId: uuid("payer_route_id"),
     routeFingerprint: text("route_fingerprint").notNull(),

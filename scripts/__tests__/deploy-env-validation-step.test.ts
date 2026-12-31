@@ -14,7 +14,7 @@ const TEMPLATE = readFileSync(join(ROOT, "deploy/production/.env.production.exam
 const STEP = /^\s*bun -e '([^']*assertProductionEnv[^']*)'; then$/m.exec(DEPLOY)?.[1] ?? "";
 
 const run = (env: Record<string, string>) => {
-  const r = spawnSync("bun", ["-e", STEP], {
+  const r = spawnSync("bun", ["--no-env-file", "-e", STEP], {
     cwd: ROOT,
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },

@@ -51,18 +51,27 @@ const fixture = (name: string): string =>
 const withIsa13 = (x12: string, cn: string): string =>
   x12.replace(/^(ISA(?:\*[^*]*){12}\*)[^*]*/, `$1${cn}`);
 const CLAIM_X12 = `${withIsa13(fixture("stedi-claim.x12"), "000000001")}\nREF*SY*${MBI}~`;
+const SYNTHETIC_NPI = "1234567893"; // Luhn-valid, synthetic
 const stediJson = (controlNumber: string): StediClaimJson =>
   ({
-    usageIndicator: "T",
+    usageIndicator: "P",
+    billing: { npi: SYNTHETIC_NPI },
     claimInformation: { patientControlNumber: controlNumber },
   }) as unknown as StediClaimJson;
 
-const ctxFor = (org: string, pe: string): ClearinghouseContext => ({
+// The ordinary worker holds Stedi Test dispatch (CH_NOT_WIRED before any vendor call), so the Stedi cases run as
+// production usage to reach the vendor; the MAC gateway cases stay on test usage.
+const ctxFor = (
+  org: string,
+  pe: string,
+  usage: "test" | "production" = "test",
+): ClearinghouseContext => ({
   organizationId: org,
   providerEntityId: pe,
   payerId: "ngs_j6",
   correlationId: "corr",
-  usage: "test",
+  usage,
+  ...(usage === "production" ? { billingNpi: SYNTHETIC_NPI } : {}),
   jurisdiction: "ngs_j6",
 });
 
@@ -77,10 +86,11 @@ function deps(
   entities: readonly (readonly [string, string])[] = [[ORG_A, PE_A]],
 ) {
   const captured: Captured = { logs: [], alerts: [], clock: Date.parse("2026-10-11T10:00:00Z") };
+  const usage = binding.vendor === "direct_mac" ? "test" : "production";
   const d: M23TransportDeps = {
     binding,
     contexts: {
-      contextFor: async (org, pe) => ctxFor(org, pe),
+      contextFor: async (org, pe) => ctxFor(org, pe, usage),
       providerEntitiesFor: async (org) => entities.filter(([o]) => o === org).map(([, p]) => p),
     },
     alerts: {

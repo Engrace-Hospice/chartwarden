@@ -61,7 +61,7 @@ Legend: D documented, O observed in sandbox, U unknown.
 10. Polling: D, `GET https://core.us.stedi.com/2023-08-01/polling/transactions?startDateTime=...|pageToken=...`, filter `direction=INBOUND` and `x12.transactionSetIdentifier` 277/835; fetch via `GET .../reports/v2/{transactionId}/277|835` (https://www.stedi.com/docs/healthcare/receive-claim-responses). O: both return ACCOUNT_NOT_PROVISIONED here.
 11. Medicare eligibility: O mock via `POST https://healthcare.us.stedi.com/2026-06-01/eligibility-check` payerId CMS, memberId CMS12345678, STC 30 only (D: https://www.stedi.com/docs/healthcare/api-reference/mock-requests-eligibility-checks). CMS payer record: eligibility ENROLLMENT_REQUIRED. HETS CORE/X-Forwarded-For: U.
 12. Hospice coverage in test mode: O, edits only; no hospice-specific edit seen (no NOE timing, benefit period, revenue/HCPCS pairing, or 0652 unit edits). Certification steps: U.
-13. Idempotency: D, `Idempotency-Key` up to 255 chars, 24 h. O: not observable (no successful submission). Keep a permanent local guard.
+13. Idempotency: D, `Idempotency-Key` up to 255 chars, 24 h. O: standalone Test claim validation was later confirmed through a correlated 277CA; idempotency replay itself remains unobserved. Keep a permanent local guard. See the dated BIL-CH2-T1 record.
 Other D: no 835 in test mode except via the Stedi Test Payer (payer FRCPB, id STEDI; member ID prefixes STEDI_PAID_, STEDI_PARTIALLY_PAID_, STEDI_DENIED_ drive the 835), but that also needs provisioning here (https://www.stedi.com/docs/healthcare/test-claims-workflow). 835 for Medicare needs enrollment.
 
 ## Design implications for Phase 4

@@ -52,6 +52,17 @@ describe("M23-CM5-T1 Claim.MD status projection", () => {
               outcomeStatus: "rejected",
               parsedPayload: { reasonCodes: ["A7:21"] },
             },
+            {
+              acknowledgmentId: "stedi-edit-ack",
+              submissionId: "stedi-test-submitted",
+              kind: "277ca",
+              stage: "clearinghouse",
+              macJurisdiction: "ngs_j6",
+              ackReceivedAt: "2026-11-17T15:03:00.000Z",
+              parsedAt: "2026-11-17T15:03:00.000Z",
+              outcomeStatus: "accepted",
+              parsedPayload: { source: "stedi_initial_edits", reasonCodes: ["A1", "20"] },
+            },
           ]}
         />
       </>,
@@ -60,6 +71,8 @@ describe("M23-CM5-T1 Claim.MD status projection", () => {
     expect(screen.getAllByText("Submitted")).toHaveLength(2);
     expect(screen.getByText(/Transport outcome uncertain/)).toBeTruthy();
     expect(screen.getByText("277CA · Claim ack")).toBeTruthy();
+    expect(screen.getByText("277CA · Clearinghouse edits")).toBeTruthy();
+    expect(screen.getByText("Clearinghouse accepted")).toBeTruthy();
     expect(screen.getByText("Rejected")).toBeTruthy();
     expect(screen.queryByText(/paid/i)).toBeNull();
   });

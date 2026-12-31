@@ -210,6 +210,7 @@ export const SYNTHETIC_BILLING_PREPARATION_ROUTES: ReadonlySet<string> = new Set
  * pairs through the onboarding-stage allowlist for local synthetic clinical preparation.
  */
 export const SYNTHETIC_CLINICAL_PREPARATION_ROUTES: ReadonlySet<string> = new Set([
+  "POST /api/v1/patients/:patientId/care-plan",
   "GET /api/v1/patients/:patientId/care-plan",
   "GET /api/v1/care-plans/:planId/readiness",
   "GET /api/v1/care-plans/:planId/review-status",

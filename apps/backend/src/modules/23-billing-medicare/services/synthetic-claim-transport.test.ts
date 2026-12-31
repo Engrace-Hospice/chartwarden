@@ -1,4 +1,4 @@
-import { ClaimMdTransport } from "@chartwarden/x12-837-client";
+import { ClaimMdTransport, StediTransport } from "@chartwarden/x12-837-client";
 import { describe, expect, it } from "vitest";
 import { buildApplicationM23WorkerDeps } from "../jobs/application-worker-runtime";
 import {
@@ -6,6 +6,7 @@ import {
   syntheticArtifactDigest,
   syntheticClaimMdTestRuntimeAllowed,
   syntheticFakeTransportRuntimeAllowed,
+  syntheticStediTestRuntimeAllowed,
 } from "./synthetic-claim-transport";
 
 const ids = {
@@ -42,6 +43,50 @@ function runtime(role: "api" | "worker" = "api") {
 }
 
 describe("M23 durable synthetic transport boundary", () => {
+  it("binds Stedi Test to the dedicated private runtime and rejects production fallback", () => {
+    const env = {
+      DATABASE_URL: "postgres://chartwarden_app:unused@127.0.0.1:55441/bilch2r1",
+      REDIS_URL: "redis://127.0.0.1:55442/2",
+      NODE_ENV: "development",
+      PROCESS_ROLE: "worker",
+      SYNTHETIC_BILCH2R1_STEDI_TEST_TRANSPORT: "1",
+      SYNTHETIC_BILLING_TEST_ORG_ID: ids.org,
+      SYNTHETIC_BILLING_TEST_USER_ID: ids.user,
+      SYNTHETIC_BILCH2R1_CLAIM_ID: ids.claim,
+      SYNTHETIC_BILCH2R1_PROVIDER_ID: ids.provider,
+      SYNTHETIC_BILCH2R1_ROUTE_FINGERPRINT: fingerprint,
+      STEDI_TEST_KEY_IS_TEST: "yes",
+      STEDI_TEST_ACCOUNT_REFERENCE: "engrace-hospice-test",
+      STEDI_TEST_CREDENTIAL_REF: "fixture:stedi-test-key",
+      STEDI_TEST_ROUTE_APPROVAL_REF: "fixture:local-intercept",
+      STEDI_TEST_SUBMITTER_ID: "SYNTHETIC1",
+      STEDI_TEST_PAYER_ID: "STEDI",
+      STEDI_TEST_API_KEY: "synthetic-intercept-only",
+    };
+    expect(syntheticStediTestRuntimeAllowed(env, "worker")).toBe(true);
+    expect(
+      syntheticStediTestRuntimeAllowed({ ...env, STEDI_API_KEY: "production" }, "worker"),
+    ).toBe(false);
+    expect(
+      syntheticStediTestRuntimeAllowed({ ...env, STEDI_TEST_API_KEY: undefined }, "worker"),
+    ).toBe(false);
+    expect(syntheticStediTestRuntimeAllowed({ ...env, NODE_ENV: "production" }, "worker")).toBe(
+      false,
+    );
+    expect(
+      syntheticStediTestRuntimeAllowed({ ...env, DATABASE_URL: runtime().DATABASE_URL }, "worker"),
+    ).toBe(false);
+    const deps = buildApplicationM23WorkerDeps({
+      env,
+      attempts: {} as never,
+      connection: {} as never,
+      db: {} as never,
+      interceptedFetch: async () => Response.json({ status: "SUCCESS" }),
+      syntheticStediResponseStore: { capture: async () => {} } as never,
+    });
+    expect(deps.syntheticStediTestTransport?.credentialReference).toBe("fixture:stedi-test-key");
+    expect(deps.syntheticStediTestTransport?.transport).toBeInstanceOf(StediTransport);
+  });
   it("application worker composition resolves only the dedicated isolated test credential", () => {
     const env = {
       ...runtime("worker"),
