@@ -276,6 +276,8 @@ import {
   ElectionVoidSchema,
   F2fAttestSchema,
   F2fCompleteSchema,
+  F2fCorrectionApproveSchema,
+  F2fCorrectionSchema,
   F2fDetailResponseSchema,
   F2fOverrideWindowSchema,
   F2fScheduleSchema,
@@ -291,7 +293,6 @@ import {
   PatientAdmissionsResponseSchema as M6PatientAdmissionsResponseSchema,
   ReferralListResponseSchema as M6ReferralListResponseSchema,
   SummaryItemsResponseSchema as M6SummaryItemsResponseSchema,
-  SummaryPageResponseSchema as M6SummaryPageResponseSchema,
   SummaryRowResponseSchema as M6SummaryRowResponseSchema,
   NorAcknowledgeSchema,
   NorDetailResponseSchema,
@@ -1463,9 +1464,11 @@ import {
   AckQuarantineAbandonForeignResponseSchema as M41AckAbandonForeignResponseSchema,
   AckQuarantineListQuerySchema as M41AckQuarantineListQuerySchema,
   AckQuarantineListResponseSchema as M41AckQuarantineListResponseSchema,
+  AckQuarantineReplayBodySchema as M41AckReplayBodySchema,
   AckQuarantineReplayResponseSchema as M41AckReplayResponseSchema,
+  AckQuarantineResolveBodySchema as M41AckResolveBodySchema,
+  AckQuarantineResolveParamsSchema as M41AckResolveParamsSchema,
   AckQuarantineResolveResponseSchema as M41AckResolveResponseSchema,
-  AckQuarantineScopeBodySchema as M41AckScopeBodySchema,
   AssembleCommercialClaimBodySchema as M41AssembleBodySchema,
   AssembleCommercialClaimResponseSchema as M41AssembleResponseSchema,
   AuthorizationListQuerySchema as M41AuthorizationListQuerySchema,
@@ -1473,6 +1476,10 @@ import {
   AuthorizationViewSchema as M41AuthorizationViewSchema,
   ClaimListQuerySchema as M41ClaimListQuerySchema,
   ClaimListResponseSchema as M41ClaimListResponseSchema,
+  CommercialClaimStatusRequestBodySchema as M41ClaimStatusBodySchema,
+  CommercialClaimStatusCapabilityResponseSchema as M41ClaimStatusCapabilitySchema,
+  CommercialClaimStatusParamsSchema as M41ClaimStatusParamsSchema,
+  CommercialClaimStatusResponseSchema as M41ClaimStatusResponseSchema,
   CommercialClaimViewSchema as M41ClaimViewSchema,
   InDoubtSubmissionListQuerySchema as M41InDoubtSubmissionListQuerySchema,
   InDoubtSubmissionListResponseSchema as M41InDoubtSubmissionListResponseSchema,
@@ -1683,6 +1690,8 @@ import {
   HearthnoteEnhanceResponseSchema as M8HearthnoteEnhanceResponseSchema,
   HearthnoteEnhanceSchema as M8HearthnoteEnhanceSchema,
   LateEntryOverrideSchema as M8LateEntryOverrideSchema,
+  LinkFaceToFaceResponseSchema as M8LinkFaceToFaceResponseSchema,
+  LinkFaceToFaceSchema as M8LinkFaceToFaceSchema,
   MileageResultResponseSchema as M8MileageResultResponseSchema,
   MileageViewResponseSchema as M8MileageViewResponseSchema,
   ModificationDecisionSchema as M8ModificationDecisionSchema,
@@ -2546,6 +2555,13 @@ import {
   AnnounceBodySchema as M36AnnounceBodySchema,
   AttachmentAccessResponseSchema as M36AttachmentAccessResponseSchema,
   AttachmentStatusResponseSchema as M36AttachmentStatusResponseSchema,
+  AttentionCountersResponseSchema as M36AttentionCountersResponseSchema,
+  AttentionDetailResponseSchema as M36AttentionDetailResponseSchema,
+  AttentionHistoryQuerySchema as M36AttentionHistoryQuerySchema,
+  AttentionHistoryResponseSchema as M36AttentionHistoryResponseSchema,
+  AttentionInboxQuerySchema as M36AttentionInboxQuerySchema,
+  AttentionInboxResponseSchema as M36AttentionInboxResponseSchema,
+  AttentionParamsSchema as M36AttentionParamsSchema,
   AuthorizeAttachmentBodySchema as M36AuthorizeAttachmentBodySchema,
   AuthorizeAttachmentResponseSchema as M36AuthorizeAttachmentResponseSchema,
   ChannelDetailResponseSchema as M36ChannelDetailResponseSchema,
@@ -5527,6 +5543,14 @@ Object.assign(ROUTE_ENRICHMENTS, {
     summary: "Override the F2F timing window (privileged)",
     body: F2fOverrideWindowSchema,
   },
+  "POST /api/v1/face-to-face/:id/correction": {
+    summary: "Ask for a face-to-face to be marked entered in error (privacy officer)",
+    body: F2fCorrectionSchema,
+  },
+  "POST /api/v1/face-to-face/:id/correction/approve": {
+    summary: "Second-person approval of a face-to-face correction (doctor, not an administrator)",
+    body: F2fCorrectionApproveSchema,
+  },
   // Level of care (routes 33–35)
   "POST /api/v1/admissions/:id/level-of-care": {
     summary: "Record a level-of-care change (§5.6)",
@@ -5977,6 +6001,12 @@ Object.assign(ROUTE_ENRICHMENTS, {
       "One-time confirmation of how an already-signed visit was delivered, for a legacy visit whose delivery mode is still unconfirmed (author only; writes only the modality columns); a visit whose delivery mode is already confirmed answers 409 MODALITY_ALREADY_CONFIRMED and is left unchanged (a confirmed mode is not correctable through this route), the guard being part of the same UPDATE so two concurrent calls cannot both win; in person / video is refused on a telephonic encounter type (422 MODALITY_CONFLICTS_WITH_VISIT_TYPE; telephonic is always allowed); an encounter that is not signed answers 409 ILLEGAL_TRANSITION",
     body: M8ConfirmVisitModalitySchema,
     response: M8ConfirmVisitModalityResponseSchema,
+  },
+  "POST /api/v1/encounters/:encounterId/face-to-face-link": {
+    summary:
+      "Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422",
+    body: M8LinkFaceToFaceSchema,
+    response: M8LinkFaceToFaceResponseSchema,
   },
   "POST /api/v1/encounters/:encounterId/late-entry-override": {
     summary: "Significant late-entry tier override (supervisor)",
@@ -11428,7 +11458,8 @@ Object.assign(ROUTE_ENRICHMENTS, {
 
   // ── drilldown (#35–#36) ── (#36 bulk export streams the response → summary-only)
   "POST /api/v1/reporting/drilldown/emit": {
-    summary: "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201)",
+    summary:
+      "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event",
     body: M33DrilldownEmitRequest,
     response: M33DrilldownEmitResponseSchema,
   },
@@ -13003,6 +13034,37 @@ Object.assign(ROUTE_ENRICHMENTS, {
   "GET /api/v1/alerts/inbox": {
     summary: "The actor's recent alerts with delivery status",
     response: M36AlertInboxResponseSchema,
+  },
+  "GET /api/v1/attention": {
+    summary:
+      "A bounded, actor-scoped attention projection with conservative individual fallback and signed keyset pagination",
+    query: M36AttentionInboxQuerySchema,
+    response: M36AttentionInboxResponseSchema,
+  },
+  "GET /api/v1/attention/counters": {
+    summary:
+      "Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked",
+    response: M36AttentionCountersResponseSchema,
+  },
+  "GET /api/v1/attention/:id": {
+    summary: "Return one recipient-authorized attention item or persistent episode summary",
+    params: M36AttentionParamsSchema,
+    response: M36AttentionDetailResponseSchema,
+  },
+  "GET /api/v1/attention/:id/history": {
+    summary: "Return a recipient-authorized, keyset-paginated history of notification occurrences",
+    params: M36AttentionParamsSchema,
+    query: M36AttentionHistoryQuerySchema,
+    response: M36AttentionHistoryResponseSchema,
+  },
+  "POST /api/v1/attention/:id/read": {
+    summary: "Mark the caller's delivered occurrence receipts for one attention item as read",
+    params: M36AttentionParamsSchema,
+    status: 204,
+  },
+  "POST /api/v1/attention/read-all": {
+    summary: "Mark the caller's delivered alert occurrences read in one database snapshot",
+    status: 204,
   },
   "GET /api/v1/alert-rules": {
     summary: "Tenant + inherited platform alert rules",
@@ -16665,6 +16727,20 @@ Object.assign(ROUTE_ENRICHMENTS, {
       "Every reason a commercial claim cannot be sent right now, before the user clicks (commercial_billing.read; provider entity and caseload scope; read-audited). Fixed order: claim state, submission already in flight, validation, authorization, eligibility, transport bound (CH_NOT_WIRED), payer route, enrollment. Each reason has a stable code, a fixed message that says what to do next, and for rule-backed reasons the rule keys. Judged on the claim's current facts, not the stored validation run",
     response: M41SendGateViewSchema,
   },
+  "GET /api/v1/billing/commercial/claims/:id/status-capability": {
+    summary:
+      "Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped",
+    params: M41ClaimStatusParamsSchema,
+    response: M41ClaimStatusCapabilitySchema,
+  },
+  "POST /api/v1/billing/commercial/claims/:id/status-inquiry": {
+    summary:
+      "Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required",
+    params: M41ClaimStatusParamsSchema,
+    body: M41ClaimStatusBodySchema,
+    response: M41ClaimStatusResponseSchema,
+    headers: IDEMPOTENCY_KEY_HEADER,
+  },
   "GET /api/v1/billing/commercial/claims/:id/timeline": {
     summary:
       "A commercial claim's history in order: state changes (from, to, actor kind), submissions (status, control number, attempts, failure code, sent time) and acknowledgments (stage clearinghouse or payer, disposition, reason codes, payer claim number). Ids, dates and codes only; bounded (200 state changes, 50 submissions and 100 acknowledgments, newest kept; `truncated` says when older rows were cut). Read-audited (commercial_billing.read; caseload scope)",
@@ -16679,21 +16755,22 @@ Object.assign(ROUTE_ENRICHMENTS, {
   },
   "GET /api/v1/billing/commercial/ack-quarantine": {
     summary:
-      "The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none",
+      "Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none",
     query: M41AckQuarantineListQuerySchema,
     response: M41AckQuarantineListResponseSchema,
   },
   "POST /api/v1/billing/commercial/ack-quarantine/replay": {
     summary:
       "Run the held-acknowledgment replay for ONE provider entity now instead of waiting for the next pull: each unresolved no_receipt, scope_mismatch or vendor_mismatch row is re-applied if its blocking condition has cleared, otherwise it stays held (past 45 days it is asked about once, then abandoned with an m41.claim.ack_abandoned event). Idempotent. commercial_billing.submit + provider scope + a FRESH step-up, never an AI actor, Idempotency-Key required",
-    body: M41AckScopeBodySchema,
+    body: M41AckReplayBodySchema,
     response: M41AckReplayResponseSchema,
     headers: IDEMPOTENCY_KEY_HEADER,
   },
   "POST /api/v1/billing/commercial/ack-quarantine/:id/resolve": {
     summary:
       "Close ONE unresolved quarantine row (the only exit for a `malformed` row, which keeps nothing to replay) with the resolution abandoned_operator and an m41.claim.ack_abandoned event naming the acting user. 404 for a row that is not this provider entity's; an already-closed row answers outcome already_resolved and publishes nothing. commercial_billing.submit + provider scope + a FRESH step-up, never an AI actor, Idempotency-Key required",
-    body: M41AckScopeBodySchema,
+    params: M41AckResolveParamsSchema,
+    body: M41AckResolveBodySchema,
     response: M41AckResolveResponseSchema,
     headers: IDEMPOTENCY_KEY_HEADER,
   },

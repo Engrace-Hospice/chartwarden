@@ -21,6 +21,7 @@ import {
   PseudonymKekError,
   type PseudonymKekRing,
   type PseudonymKeyProvider,
+  type PseudonymSealScheme,
   mintPseudonymKeyMaterial,
   openPseudonymKeyMaterial,
   sealPseudonymKeyMaterial,
@@ -52,6 +53,7 @@ export function createDrizzlePseudonymKeyProvider(
   platformDb: DbClient,
   ring: PseudonymKekRing,
   now: () => Date = () => new Date(),
+  scheme: PseudonymSealScheme = "legacy",
 ): PseudonymKeyProvider {
   async function readActiveRow() {
     const [row] = await platformDb.select().from(PPK).where(eq(PPK.isActive, true)).limit(1);
@@ -62,7 +64,7 @@ export function createDrizzlePseudonymKeyProvider(
     const plaintext = mintPseudonymKeyMaterial();
     try {
       const keyEpoch = freshEpochId(now());
-      const sealed = sealPseudonymKeyMaterial(ring, keyEpoch, plaintext);
+      const sealed = sealPseudonymKeyMaterial(ring, keyEpoch, plaintext, scheme);
       await platformDb
         .insert(PPK)
         .values({
@@ -124,6 +126,7 @@ export async function rotatePseudonymKey(
   platformDb: DbClient,
   ring: PseudonymKekRing,
   now: () => Date = () => new Date(),
+  scheme: PseudonymSealScheme = "legacy",
 ): Promise<{ readonly retiredEpoch: string | null; readonly newEpoch: string }> {
   const [current] = await platformDb.select().from(PPK).where(eq(PPK.isActive, true)).limit(1);
   const at = now();
@@ -137,7 +140,7 @@ export async function rotatePseudonymKey(
   let newEpoch: string;
   try {
     newEpoch = freshEpochId(at);
-    const sealed = sealPseudonymKeyMaterial(ring, newEpoch, plaintext);
+    const sealed = sealPseudonymKeyMaterial(ring, newEpoch, plaintext, scheme);
     await platformDb.insert(PPK).values({
       keyEpoch: newEpoch,
       keyMaterialCiphertext: sealed.ciphertextB64,

@@ -8,6 +8,7 @@
 // skips the others; all failures are re-raised together so BullMQ retries (the rebuild is idempotent).
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { M5_JOB_SCHEDULES, M5_QUEUES } from "./index";
 import type { SnapshotRebuildSummary } from "./snapshot-rebuild";
 
@@ -88,7 +89,8 @@ export function registerSnapshotRebuildWorker(deps: SnapshotRebuildWorkerDeps): 
 
 export async function scheduleSnapshotRebuild(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M5_SNAPSHOT_REBUILD_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "quarterly",
     {},
     {

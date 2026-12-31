@@ -41,13 +41,16 @@ const M31_WRITE_ERROR_STATUS = {
    *  tenant-tightened cap; M31 emits no `uploaded` event (only `upload_rejected`). */
   UPLOAD_TOO_LARGE: 413,
   /** §7.8 VERBATIM — `415 Unsupported Media Type`. The declared MIME is not in the allowlist
-   *  {PDF, JPEG, PNG, HEIC, TIFF}. */
+   *  {PDF, JPEG, PNG, TIFF}. */
   UPLOAD_MIME_NOT_ALLOWED: 415,
   /** §7.8 — the server-side magic-byte re-check does not match the declared MIME (a `.pdf` whose bytes are
    *  an executable). Fails CLOSED: a content-type spoof never reaches M22 intake. */
   UPLOAD_MAGIC_BYTE_MISMATCH: 415,
   /** GAP-092 — the bytes that arrived are not the size declared at upload-init (a truncated or swapped body). */
   UPLOAD_SIZE_MISMATCH: 422,
+  /** An image whose location and descriptive metadata cannot be removed safely (a malformed or unsupported structure). It is refused,
+   *  never staged as sent: the caregiver is asked to save it again as a standard JPEG, PNG or TIFF. */
+  UPLOAD_IMAGE_UNPARSEABLE: 422,
 
   // ── §7.9 amendment request (HIPAA §164.526) ──────────────────────────────────────────────────────────
   /** §7.9 — the amendment names no target (the M5 field / M8 encounter narrative to correct) or carries no

@@ -1,6 +1,9 @@
 // M36 WP 1.5 — a missing tenant bucket is created on first upload, or fails with an actionable 503 (never a bare 404).
 import { describe, expect, it, vi } from "vitest";
-import { createM22BackedAttachmentStorage } from "../src/m36-attachment-storage";
+import {
+  createM22BackedAttachmentStorage,
+  createRefusingAttachmentStorage,
+} from "../src/m36-attachment-storage";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const upload = {
@@ -51,5 +54,36 @@ describe("attachment storage tenant bucket", () => {
     expect(logged.join(" ")).toMatch(/tenant-.*missing and could not be created/);
     await port.ensureBucket?.(ORG);
     expect(ensure).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes the stripped bytes into the tenant bucket with their type (the store enforces the checksum), and the refusing port refuses", async () => {
+    const putObject = vi.fn().mockResolvedValue({ sha256Hex: "1".repeat(64) });
+    const port = createM22BackedAttachmentStorage({
+      publicStore: {} as never,
+      internalStore: { putObject } as never,
+    });
+    const bytes = new Uint8Array([1, 2, 3]);
+    await expect(
+      port.putObject({
+        organizationId: ORG,
+        objectKey: "k-stripped",
+        mimeType: "image/png",
+        bytes,
+      }),
+    ).resolves.toEqual({ sha256Hex: "1".repeat(64) });
+    expect(putObject).toHaveBeenCalledWith({
+      bucket: `tenant-${ORG}`,
+      objectKey: "k-stripped",
+      bytes,
+      mimeType: "image/png",
+    });
+    await expect(
+      createRefusingAttachmentStorage().putObject({
+        organizationId: ORG,
+        objectKey: "k",
+        mimeType: "image/png",
+        bytes,
+      }),
+    ).rejects.toMatchObject({ code: "DEGRADED" });
   });
 });

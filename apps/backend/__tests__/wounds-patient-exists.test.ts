@@ -32,8 +32,7 @@ const WOUND = { siteCode: "heel", laterality: "left", etiology: "pressure_injury
 const readerOf = (known: readonly string[]): WoundPatientReader => ({
   exists: async ({ patientId }) => known.includes(patientId),
 });
-const identity = (id: string) =>
-  ({ id }) as unknown as NonNullable<Awaited<ReturnType<PatientReader["findById"]>>>;
+const LIVE = { merged: false, destroyed: false };
 
 afterEach(() => __resetSeamsForTest());
 
@@ -75,69 +74,70 @@ describe("woundPatientReaderOver / the PatientReader seam", () => {
     expect(entry?.denyStub).toBeDefined();
   });
 
-  it("asks M5 by organisation and id, and reads null as absent", async () => {
-    const findById = vi.fn(async ({ id }: { organizationId: string; id: string }) =>
-      id === PATIENT ? identity(id) : null,
+  it("asks M5's id-only existence read by organisation and id, and never the full-identity read", async () => {
+    const existenceById = vi.fn(async ({ id }: { organizationId: string; id: string }) =>
+      id === PATIENT ? LIVE : null,
     );
-    const reader = woundPatientReaderOver({ findById });
+    const findById = vi.fn();
+    const reader = woundPatientReaderOver({ existenceById, findById } as unknown as PatientReader);
     await expect(reader.exists({ organizationId: ORG, patientId: PATIENT })).resolves.toBe(true);
     await expect(
       reader.exists({ organizationId: ORG, patientId: "11111111-1111-4111-8111-999999999999" }),
     ).resolves.toBe(false);
-    expect(findById).toHaveBeenCalledWith({ organizationId: ORG, id: PATIENT });
+    expect(existenceById).toHaveBeenCalledWith({ organizationId: ORG, id: PATIENT });
+    expect(findById).not.toHaveBeenCalled();
   });
 
-  it("does not take a merge survivor for the patient asked about: a retired id is not a patient to register a wound for", async () => {
-    const SURVIVOR = "11111111-1111-4111-8111-222222222222";
-    const reader = woundPatientReaderOver({ findById: async () => identity(SURVIVOR) });
+  it("refuses an erased patient (destroyed marker), like an absent one", async () => {
+    const reader = woundPatientReaderOver({
+      existenceById: async () => ({ merged: false, destroyed: true }),
+    });
     await expect(reader.exists({ organizationId: ORG, patientId: PATIENT })).resolves.toBe(false);
-    await expect(reader.exists({ organizationId: ORG, patientId: SURVIVOR })).resolves.toBe(true);
   });
 
-  it("accepts the same patient under an uppercase or mixed-case id: the route's uuid format is case-insensitive and Postgres answers in lowercase", async () => {
-    // an id with hex letters, so that its case really differs (the all-digit PATIENT above reads the same in any case)
-    const LETTERED = "ab12cd34-1111-4111-8111-abcdefabcdef";
-    const reader = woundPatientReaderOver({ findById: async () => identity(LETTERED) }); // M5 answers the stored, lowercase id
-    for (const asked of [
-      LETTERED.toUpperCase(),
-      `${LETTERED.slice(0, 18)}${LETTERED.slice(18).toUpperCase()}`,
-    ]) {
-      expect(asked).not.toBe(LETTERED);
-      await expect(reader.exists({ organizationId: ORG, patientId: asked })).resolves.toBe(true);
-    }
+  it("refuses a patient merged into another: a wound filed under a retired id would be invisible to reads keyed on the survivor", async () => {
+    const reader = woundPatientReaderOver({
+      existenceById: async () => ({ merged: true, destroyed: false }),
+    });
+    await expect(reader.exists({ organizationId: ORG, patientId: PATIENT })).resolves.toBe(false);
   });
 
-  it("still refuses a different id in any case: a merge survivor asked for under the retired id, upper or lower", async () => {
-    const RETIRED = "ab12cd34-1111-4111-8111-abcdefabcdef";
-    const SURVIVOR = "cd34ab12-1111-4111-8111-fedcbafedcba";
-    const reader = woundPatientReaderOver({ findById: async () => identity(SURVIVOR) });
-    await expect(reader.exists({ organizationId: ORG, patientId: RETIRED })).resolves.toBe(false);
-    await expect(
-      reader.exists({ organizationId: ORG, patientId: RETIRED.toUpperCase() }),
-    ).resolves.toBe(false);
-    // the survivor itself, asked for in uppercase, is the patient answered
-    await expect(
-      reader.exists({ organizationId: ORG, patientId: SURVIVOR.toUpperCase() }),
-    ).resolves.toBe(true);
+  it("passes the id as asked, in any case: Postgres compares a uuid case-insensitively, so the reader does not", async () => {
+    const existenceById = vi.fn(async () => LIVE);
+    const reader = woundPatientReaderOver({ existenceById });
+    const LETTERED = "AB12CD34-1111-4111-8111-ABCDEFABCDEF";
+    await expect(reader.exists({ organizationId: ORG, patientId: LETTERED })).resolves.toBe(true);
+    expect(existenceById).toHaveBeenCalledWith({ organizationId: ORG, id: LETTERED });
+  });
+
+  it("does not read a reader error as 'exists'", async () => {
+    const reader = woundPatientReaderOver({
+      existenceById: async () => {
+        throw new Error("patient read failed");
+      },
+    });
+    await expect(reader.exists({ organizationId: ORG, patientId: PATIENT })).rejects.toThrow(
+      "patient read failed",
+    );
   });
 
   it("fails closed until M5 registers it: the deny-stub throws, so no wound is registered", async () => {
     validateSeams();
-    expect(() => getSeam("PatientReader").findById({ organizationId: ORG, id: PATIENT })).toThrow(
-      NotImplementedError,
-    );
+    expect(() =>
+      getSeam("PatientReader").existenceById({ organizationId: ORG, id: PATIENT }),
+    ).toThrow(NotImplementedError);
     await expect(
       seamWoundPatientReader.exists({ organizationId: ORG, patientId: PATIENT }),
     ).rejects.toThrow(NotImplementedError);
   });
 
   it("is resolved per call, so the reader M5 registers is the one consulted", async () => {
-    const findById = vi.fn(async () => null);
-    registerSeam("PatientReader", { findById } as unknown as PatientReader);
+    const existenceById = vi.fn(async () => null);
+    registerSeam("PatientReader", { existenceById } as unknown as PatientReader);
     await expect(
       seamWoundPatientReader.exists({ organizationId: ORG, patientId: PATIENT }),
     ).resolves.toBe(false);
-    expect(findById).toHaveBeenCalledTimes(1);
+    expect(existenceById).toHaveBeenCalledTimes(1);
   });
 });
 

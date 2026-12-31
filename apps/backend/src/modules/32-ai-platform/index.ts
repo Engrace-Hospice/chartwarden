@@ -78,7 +78,13 @@ export { M32_OUTBOX_EVENTS } from "./events-by-m32";
 export * from "./governance/index";
 export { createRuleBasedAiChartContextValidator } from "./invocation/chart-context-rules";
 export * from "./invocation/index";
-export { type AiPayloadKeyProvider, createAiPayloadCipher } from "./invocation/payload-cipher";
+export {
+  AI_PAYLOAD_SEAL_SCHEME_ENV,
+  type AiPayloadCipherOptions,
+  type AiPayloadKeyProvider,
+  aiPayloadSealSchemeFromEnv,
+  createAiPayloadCipher,
+} from "./invocation/payload-cipher";
 export { createOrganizationSettingsAiTokenBudgetResolver } from "./invocation/token-budget-settings";
 // GAP-161 - the §4.8 `ai:token-ledger-rollup` cron (cap alerts).
 export {

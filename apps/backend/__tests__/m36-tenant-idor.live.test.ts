@@ -299,6 +299,14 @@ const ROUTES: Record<string, Verdict> = {
   "GET /api/v1/alerts/inbox": { kind: "scoped" },
   "POST /api/v1/alerts/read-all": { kind: "scoped" }, // own alerts only: org B reading all leaves org A's alert unread (asserted below)
   "POST /api/v1/alerts/:id/read": { kind: "idor" },
+  // The attention projection reads the same alerts: org and user come from the request context, the list, counters and read-all are
+  // the caller's own rows, and an id from another org or another recipient is the 404 a random id gets (asserted below).
+  "GET /api/v1/attention": { kind: "scoped" },
+  "GET /api/v1/attention/counters": { kind: "scoped" },
+  "GET /api/v1/attention/:id": { kind: "idor" },
+  "GET /api/v1/attention/:id/history": { kind: "idor" },
+  "POST /api/v1/attention/:id/read": { kind: "idor" },
+  "POST /api/v1/attention/read-all": { kind: "scoped" }, // own alerts only: org B reading all leaves org A's alert unread (asserted below)
   "GET /api/v1/alert-rules": { kind: "scoped" },
   "PATCH /api/v1/alert-rules/:id": { kind: "idor" },
   "GET /api/v1/admin/messaging/alert-deliveries": {
@@ -447,6 +455,8 @@ const REGISTRAR_FILES = [
   "ack-broadcast-typebox.ts", // schemas only
   "death-board-routes.ts", // WP 6.9 death-event board (flag off): a foreign-tenant or non-viewer id is the missing-board 404, byte-identical body, FORCEd RLS hides the rows - m36-death-board.live "3. routes"
   "death-board-typebox.ts", // schemas only
+  "death-notification-routes.ts", // WP 6.9 death notifications (flag off, mounted by registerMessagingRoutes when opts.deathNotifications is set): another tenant's user gets the 404 and no row, FORCEd RLS as chartwarden_app refuses a cross-tenant insert - m36-death-notifications.live "4. tenancy as chartwarden_app" and "3. external funeral-home notice"
+  "death-notification-typebox.ts", // schemas only
   "external-share-routes.ts", // ADR-0096 external partner share (flag off): another org's staff lists/revokes nothing, a bearer or invitation under another org matches nothing, RLS on all three tables - m36-external-share.live "tenancy"
   "external-share-typebox.ts", // schemas only
   "family-routes.ts", // ADR-0099 family messaging (flag off): another org's staff lists/revokes/blocks nothing and gets the byte-identical unknown-id 404, a contact bearer or link under another org matches nothing, contact A cannot reach contact B's thread (no id in any contact URL), FORCEd RLS on all five tables - m36-family-messaging.live "tenancy" and "scope"
@@ -1043,6 +1053,10 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
           : null;
       },
       readBytes: async ({ objectKey }) => blobs.get(objectKey) ?? null,
+      putObject: async ({ objectKey, bytes }) => {
+        blobs.set(objectKey, bytes);
+        return { sha256Hex: sha256Of(bytes) };
+      },
       destroyObject: async ({ objectKey }) => {
         blobs.delete(objectKey);
       },
@@ -3051,6 +3065,21 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
       await expectNoOracle("POST /api/v1/alerts/:id/read", bUser, { id: alertA });
       await expectNoOracle("POST /api/v1/alerts/:id/read", outsider, { id: alertA });
     });
+    it("attention: B's list and counters hold none of A's, and A's alert id answers like a random id", async () => {
+      attackers.add(bUser.name);
+      const list = await call("GET /api/v1/attention", bUser);
+      expect(list.statusCode).toBe(200);
+      expect(list.body).not.toContain(A_NAME_TOKEN);
+      expect(list.body).not.toContain(alertA);
+      const counters = await call("GET /api/v1/attention/counters", bUser);
+      expect(counters.statusCode).toBe(200);
+      expect(counters.body).not.toContain(alertA);
+      for (const attacker of [bUser, outsider]) {
+        await expectNoOracle("GET /api/v1/attention/:id", attacker, { id: alertA });
+        await expectNoOracle("GET /api/v1/attention/:id/history", attacker, { id: alertA });
+        await expectNoOracle("POST /api/v1/attention/:id/read", attacker, { id: alertA });
+      }
+    });
     it("read-all by org B leaves org A's alert unread, and B's endpoint list never shows A's", async () => {
       attackers.add(bUser.name);
       const readAll = await call("POST /api/v1/alerts/read-all", bUser);
@@ -3060,6 +3089,13 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
         [alertA, u1.userId],
       );
       expect(receipts.rowCount).toBe(0);
+      const attentionReadAll = await call("POST /api/v1/attention/read-all", bUser);
+      expect(attentionReadAll.statusCode).toBe(204);
+      const attentionReceipts = await admin.query(
+        `SELECT 1 FROM alert_receipt WHERE alert_id = $1 AND recipient_user_id = $2`,
+        [alertA, u1.userId],
+      );
+      expect(attentionReceipts.rowCount).toBe(0);
       const endpoints = await call("GET /api/v1/notifications/endpoints", bUser);
       expect(endpoints.statusCode).toBe(200);
       expect(endpoints.body).not.toContain("wp17-u1@x.test");
@@ -3196,6 +3232,9 @@ describe.skipIf(!DB_URL)("M36 WP 1.7 tenant & IDOR proof — LIVE Postgres", () 
           { body: "x", deviceId: "d", baseRevision: 0 },
         ],
         ["POST /api/v1/alerts/:id/read", bUser, { id: alertA }],
+        ["GET /api/v1/attention/:id", bUser, { id: alertA }],
+        ["GET /api/v1/attention/:id/history", bUser, { id: alertA }],
+        ["POST /api/v1/attention/:id/read", bUser, { id: alertA }],
         ["PATCH /api/v1/alert-rules/:id", adminB, { id: ruleA }, { enabled: true }],
         ["GET /api/v1/messaging/channels/:id/members", adminB, { id: locA }],
         ["POST /api/v1/messaging/channels/:id/archive", adminB, { id: locA }],

@@ -3,6 +3,7 @@
 // `scheduleM29OutboundRetrySweepJob` template: the processor is `runPostDischargeGraceSweepOnce`, driven
 // directly by tests without BullMQ.
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type LateJoinWatchdogDeps, runLateJoinWatchdogOnce } from "./late-join-watchdog";
 import {
   type PostDischargeGraceSweepDeps,
@@ -13,6 +14,10 @@ import {
   type SignatureReminderSweepDeps,
   runSignatureReminderSweepOnce,
 } from "./signature-reminder-sweep";
+import {
+  type VendorSwitchOffSweepDeps,
+  createVendorSwitchOffSweep,
+} from "./telehealth-switch-off-sweep";
 
 /** Construct the Worker. The caller owns the lifecycle (`close()` on shutdown). */
 export function registerM31PostDischargeGraceWorker(
@@ -41,7 +46,8 @@ export async function scheduleM31PostDischargeGraceJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M31_CRON_QUEUES.postDischargeGrace, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.postDischargeGrace, tz: "UTC" } },
@@ -64,10 +70,47 @@ export async function scheduleM31LateJoinWatchdogJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M31_CRON_QUEUES.lateJoinWatchdog, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.lateJoinWatchdog, tz: "UTC" } },
+  );
+  return queue;
+}
+
+/** The every-minute Worker that ends open video visits: all while the video switch is off, else lapsed consent. */
+export function registerM31VendorSwitchOffWorker(
+  deps: VendorSwitchOffSweepDeps & { readonly connection: ConnectionOptions },
+): Worker {
+  const sweep = createVendorSwitchOffSweep(deps);
+  return new Worker(
+    M31_CRON_QUEUES.vendorSwitchOff,
+    async () => {
+      const result = await sweep();
+      // Fail the job after every organization has had its turn, so anything left open raises the alert.
+      if (result.failed > 0) throw new Error(`video visit close: ${result.failed} not closed`);
+      return result;
+    },
+    {
+      connection: deps.connection,
+      concurrency: M31_QUEUE_PARAMS.vendorSwitchOff.concurrency,
+    },
+  );
+}
+
+/** Register the switch-off sweep's repeatable schedule; returns the Queue for the root to `close()`. */
+export async function scheduleM31VendorSwitchOffJob(connection: ConnectionOptions): Promise<Queue> {
+  const queue = new Queue(M31_CRON_QUEUES.vendorSwitchOff, { connection });
+  await upsertRepeatingJob(
+    queue,
+    "tick",
+    {},
+    {
+      repeat: { pattern: M31_JOB_SCHEDULES.vendorSwitchOff, tz: "UTC" },
+      removeOnComplete: 100,
+      removeOnFail: 500,
+    },
   );
   return queue;
 }
@@ -91,7 +134,8 @@ export async function scheduleM31SignatureReminderJob(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M31_CRON_QUEUES.signatureReminder, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     { repeat: { pattern: M31_JOB_SCHEDULES.signatureReminder, tz: "UTC" } },

@@ -23,6 +23,22 @@ function firstId(value: unknown, key: "items" | "orders", source: string): strin
   return id;
 }
 
+/**
+ * The demo tenant is an unconfigured Medicaid tenant on purpose (billing.spec.ts header): assembly is refused
+ * with clearinghouse_not_chosen and no claim exists. The claim screens are then walked on this well-formed
+ * id, which scans their "claim not found" state instead of failing discovery.
+ */
+const NO_CLAIM_ID = "00000000-0000-4000-8000-000000000000";
+
+function firstIdOrNone(value: unknown): string {
+  const rows = (value as Record<string, unknown> | null)?.items;
+  if (!Array.isArray(rows)) {
+    throw new Error("discoverSeededResourceIds: the Medicaid claims response has no items list");
+  }
+  const id = (rows[0] as IdRow | undefined)?.id;
+  return typeof id === "string" && id ? id : NO_CLAIM_ID;
+}
+
 export interface SeededResourceIds {
   readonly admissionId: string;
   readonly medicaidClaimId: string;
@@ -41,7 +57,7 @@ export async function discoverSeededResourceIds(
   ]);
   return {
     admissionId: firstId(admissions, "items", "patient admissions"),
-    medicaidClaimId: firstId(medicaidClaims, "items", "Medicaid claims"),
+    medicaidClaimId: firstIdOrNone(medicaidClaims),
     medicationOrderId: firstId(medicationOrders, "orders", "medication orders"),
   };
 }

@@ -37,12 +37,14 @@ describe("deploy/production/.env.tenant.example", () => {
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://chartwarden_app:x@postgres:5432/chartwarden",
       DATABASE_PLATFORM_URL: "postgresql://chartwarden_platform_login:x@postgres:5432/chartwarden",
-      REDIS_URL: "redis://valkey:6379",
+      REDIS_URL: `redis://:${filled.VALKEY_PASSWORD}@valkey:6379`,
       // Production Compose injects the internal-only scanner address rather than the operator template.
       CLAMD_HOST: "clamav",
       ...filled,
     });
+    // The gateway hosts and the in-memory assertion's reason are left for the operator to fill in (the template ships both unset).
     expect(problems.map((p) => p.key).sort()).toEqual([
+      "CHARTWARDEN_INMEM_ASSERT_REASON",
       "M23_MAC_GATEWAY_URL",
       "M23_X12_GATEWAY_URL",
       "M34_PROVISION_GATEWAY_URL",

@@ -54,9 +54,12 @@ export {
 } from "./alert-port";
 // GAP-129 — the per-tenant DEK envelope for the four `*_cipher` columns, the contact-channel reader and the roster seed.
 export {
+  BEREAVEMENT_SEAL_SCHEME_ENV,
   type BereavementCipher,
   type BereavementCipherColumn,
+  type BereavementCipherOptions,
   type BereavementKeyProvider,
+  bereavementSealSchemeFromEnv,
   createBereavementCipher,
 } from "./bereavement-crypto";
 export * from "./consumers/index";

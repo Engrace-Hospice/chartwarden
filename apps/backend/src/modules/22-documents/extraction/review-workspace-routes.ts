@@ -566,6 +566,8 @@ export function registerDocLensReviewWorkspaceRoutes(
           resourceKind: "intake_review_workspace",
           resourceIdParam: "id",
           patientIdPayloadPath: "batch.patientId",
+          // Part 2 content: a read that cannot be audited is not served (as on the platform routes).
+          failClosed: true,
         },
       },
     },
@@ -586,6 +588,7 @@ export function registerDocLensReviewWorkspaceRoutes(
           resourceIdParam: "id",
           // The render knows the patient the packet is filed under; the audit names it.
           patientIdContextAttribute: "readAuditPatientId",
+          failClosed: true,
         },
       },
     },

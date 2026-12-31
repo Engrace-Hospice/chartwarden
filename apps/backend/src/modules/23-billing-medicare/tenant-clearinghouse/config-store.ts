@@ -47,7 +47,8 @@ export interface HeldFingerprint {
   readonly keyId: string | null;
   readonly fingerprint: string;
 }
-export type NewConfigRow = Omit<schema.NewTenantClearinghouseConfigRow, "id" | "createdAt">;
+/** `id` is optional: a first choice supplies it, because the ring format binds the row id the credential is sealed with. */
+export type NewConfigRow = Omit<schema.NewTenantClearinghouseConfigRow, "createdAt">;
 /** Every column an update may touch (the migration's column-level UPDATE grant). */
 export type ConfigPatch = Partial<Omit<ConfigRow, "id" | "organizationId" | "createdAt">>;
 

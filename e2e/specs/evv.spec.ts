@@ -186,6 +186,9 @@ test.describe("EVV", () => {
     ).toBeVisible();
 
     const evidenceButtons = page.getByRole("button", { name: "View evidence" });
+    const emptyState = page.getByText("No submission records");
+    // The list loads after the heading: wait until it has rendered evidence or the empty state, then branch.
+    await expect(evidenceButtons.first().or(emptyState)).toBeVisible({ timeout: 15_000 });
     if ((await evidenceButtons.count()) > 0) {
       await evidenceButtons.first().click();
       const evidenceDialog = page.getByRole("dialog", { name: "Submission evidence" });
@@ -205,7 +208,7 @@ test.describe("EVV", () => {
         });
       }
     } else {
-      await expect(page.getByText("No submission records")).toBeVisible();
+      await expect(emptyState).toBeVisible();
       await expect(page.getByText(/empty queue does not confirm/i)).toBeVisible();
       await captureEvvEvidence(page, "aggregator-empty-state");
     }

@@ -484,6 +484,11 @@ describe("M2-T06 identity route inventory", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(res.json().error.details).toContainEqual({
+        field: "requirement",
+        code: "MFA_REQUIREMENT",
+        message: "second_factor",
+      });
       await denied.app.close();
       const met = makeServer({
         seed,
@@ -524,6 +529,10 @@ describe("M2-T06 identity route inventory", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.json().error.code).toBe("MFA_ENROLMENT_REQUIRED");
+      expect(res.json().error.details).toEqual([
+        { field: "requirement", code: "MFA_REQUIREMENT", message: "passkey" },
+        { field: "reason", code: "MFA_DENIAL_REASON", message: "not_enrolled" },
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({
@@ -743,16 +752,9 @@ describe("M2-T06 identity route inventory", () => {
       expect(wrong.statusCode).toBe(403);
       expect(wrong.json().error.code).toBe("INVITATION_EMAIL_MISMATCH");
 
-      // A refused accept verifies nothing.
-      expect(identity.isVerified("intruder")).toBe(false);
-      expect(identity.isVerified("rightful")).toBe(false);
-
       // The mismatch did not consume the one-time token; the case-insensitive rightful account can,
-      // and redeeming it marks that account's email verified.
       const right = await accept("rightful");
       expect(right.statusCode).toBe(200);
-      expect(identity.isVerified("rightful")).toBe(true);
-      expect(identity.isVerified("intruder")).toBe(false);
       await app.close();
     });
 
@@ -1173,6 +1175,7 @@ describe("M2-T06 identity route inventory", () => {
         payload: { email: "new@example.com" },
       });
       expect(res.statusCode).toBe(201);
+      expect(res.headers["cache-control"]).toBe("no-store");
       const body = res.json() as { inviteUrl?: string };
       expect(body.inviteUrl).toMatch(/^https:\/\/app\.chartwarden\.example\/invite\//);
       expect(transport.sent).toHaveLength(1);
@@ -1276,6 +1279,7 @@ describe("M2-T06 identity route inventory", () => {
         headers: ADMIN,
       });
       expect(resend.statusCode).toBe(200);
+      expect(resend.headers["cache-control"]).toBe("no-store");
       expect(transport.sent).toHaveLength(2); // create + resend
 
       // The OLD token is dead now.

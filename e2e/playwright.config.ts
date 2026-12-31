@@ -13,7 +13,7 @@ const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:5173";
 
 // #852 — specs owned by dedicated projects; the default `chromium` project must not run them.
 const VIEWPORT_SPEC = /viewport-matrix\.spec\.ts$/;
-const ADMIN_SPEC = /admin-console-smoke\.spec\.ts$/;
+const ADMIN_SPEC = /admin-console-(smoke|passkey)\.spec\.ts$/;
 const PORTAL_SPEC = /portal-smoke\.spec\.ts$/;
 const SPECIAL_SPECS = [VIEWPORT_SPEC, ADMIN_SPEC, PORTAL_SPEC];
 

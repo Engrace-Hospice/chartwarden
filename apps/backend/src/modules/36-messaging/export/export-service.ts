@@ -35,6 +35,7 @@ import {
 } from "@chartwarden/types";
 import type { HintOutboxPort } from "../message-hint-events";
 import { cacheFlagRead } from "../presence/binding";
+import { ExportLegacyFormatError } from "./export-crypto";
 import { publishExportEvent } from "./export-events";
 import type { ExportArtefactReader, ExportFlagReader, ExportPermissionCheck } from "./export-ports";
 import type { ExportActor, ExportJobRow, ExportStore, NewExportJob } from "./export-store";
@@ -360,16 +361,29 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       ) {
         throw new ChartWardenError(EXPORT_NOT_READY_CODE, "the export is not ready", 409);
       }
-      const bytes = Buffer.from(
-        await reader({
-          jobId,
-          organizationId: orgId,
-          artefactKey: job.artefactKey,
-          wrappedDek: job.wrappedDek,
-          artefactSha256: job.artefactSha256,
-          artefactBytes: job.artefactBytes,
-        }),
-      );
+      let bytes: Buffer;
+      try {
+        bytes = Buffer.from(
+          await reader({
+            jobId,
+            organizationId: orgId,
+            artefactKey: job.artefactKey,
+            wrappedDek: job.wrappedDek,
+            artefactSha256: job.artefactSha256,
+            artefactBytes: job.artefactBytes,
+          }),
+        );
+      } catch (error) {
+        // An artefact written by a release before the shared seal envelope (ADR-0117) is never opened again: it is as good as expired.
+        if (error instanceof ExportLegacyFormatError) {
+          throw new ChartWardenError(
+            EXPORT_EXPIRED_CODE,
+            "this export is no longer available; request a new one",
+            409,
+          );
+        }
+        throw error;
+      }
       // The trail first: the guard re-judges "ready and unexpired NOW" on the database clock, so a link that expired while the artefact was
       // being read is refused here, and a failed trail insert means no bytes leave.
       try {

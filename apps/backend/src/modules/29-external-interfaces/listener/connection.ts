@@ -19,6 +19,7 @@ import { type InboundAckDisposition, buildAckFrame } from "./ack";
 // A malformed MSH (`MllpMshParseError`) → `AE`. A framing error (`MllpFramingError`) → close the socket
 // (the stream is out of MLLP sync; no ACK is meaningful).
 import {
+  MLLP_MAX_FRAME_BYTES,
   MllpFrameBuffer,
   MllpFramingError,
   MllpMshParseError,
@@ -34,8 +35,13 @@ export interface MllpSocket {
   on(event: "data", listener: (chunk: Buffer) => void): void;
   on(event: "close" | "error" | "timeout" | "end", listener: () => void): void;
   write(data: Buffer): void;
+  /** Bytes queued to send and not yet taken by the peer (a real socket has it). */
+  readonly writableLength?: number;
   destroy(): void;
   setTimeout(ms: number): void;
+  /** Stop / restart reading (a real socket has both): the handler pauses while it processes the frames it was given. */
+  pause?(): void;
+  resume?(): void;
 }
 
 /** The ingest sink (implemented by T04/T05): persist-after-redact + enqueue the parse job; returns the
@@ -69,13 +75,18 @@ export interface MllpConnectionDeps {
   now(): Date;
   /** Format an HL7 `YYYYMMDDHHMMSS` timestamp for the ACK's MSH-7. */
   hl7Timestamp(at: Date): string;
-  /** The per-frame read timeout (§4.11.3 step 1 — 60s default). */
+  /** The per-frame read timeout (§4.11.3 step 1 — 60s default): idle time, and the time a frame has to complete. */
   readTimeoutMs: number;
+  /** Largest frame payload accepted; default {@link MLLP_MAX_FRAME_BYTES} (8 MiB, the spec's guard). Tests lower it. */
+  maxFrameBytes?: number;
   log(level: "info" | "warn", event: string, fields: Record<string, unknown>): void;
 }
 
 /** §4.11.3 default read timeout — 60s of no complete frame closes the socket. */
 export const MLLP_READ_TIMEOUT_MS = 60_000;
+
+/** ACK bytes a peer may leave unread before the connection is closed (an ACK is a few hundred bytes). */
+const MAX_UNSENT_ACK_BYTES = 64 * 1024;
 
 /** True when the frame's MSH-4 sending facility is in the feed's allowlist. An EMPTY allowlist accepts none
  *  (fail-closed): an active inbound feed must name its senders (the BAA gate also required them). */
@@ -165,7 +176,7 @@ export function handleMllpConnection(
   feed: SupervisorFeedDescriptor,
   deps: MllpConnectionDeps,
 ): void {
-  const buffer = new MllpFrameBuffer();
+  const buffer = new MllpFrameBuffer(deps.maxFrameBytes ?? MLLP_MAX_FRAME_BYTES);
   socket.setTimeout(deps.readTimeoutMs);
   socket.on("timeout", () => {
     deps.log("warn", "hl7.listener.read_timeout", {
@@ -174,33 +185,82 @@ export function handleMllpConnection(
     });
     socket.destroy();
   });
-  socket.on("data", (chunk: Buffer) => {
-    void (async () => {
-      let frames: string[];
+
+  // §4.11.3 step 1: a frame must be COMPLETE within `readTimeoutMs` of its first byte. The idle timeout above resets on
+  // every byte, so the frame deadline is what bounds a slow sender and frees the connection slot.
+  let frameTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopFrameTimer = (): void => {
+    if (frameTimer !== undefined) clearTimeout(frameTimer);
+    frameTimer = undefined;
+  };
+  const armFrameTimer = (): void => {
+    if (frameTimer !== undefined) return;
+    frameTimer = setTimeout(() => {
+      frameTimer = undefined;
+      deps.log("warn", "hl7.listener.frame_deadline", {
+        feedId: feed.id,
+        pending: buffer.pendingBytes,
+      });
+      socket.destroy();
+    }, deps.readTimeoutMs);
+    frameTimer.unref?.();
+  };
+  socket.on("close", stopFrameTimer);
+  // A reset or any other socket error closes THIS connection only: an 'error' event nobody listens for ends the whole process.
+  socket.on("error", () => {
+    deps.log("warn", "hl7.listener.socket_error", { feedId: feed.id });
+    socket.destroy();
+  });
+
+  const processFrames = async (frames: readonly string[]): Promise<void> => {
+    for (const payload of frames) {
       try {
-        buffer.append(chunk);
-        frames = buffer.drain();
+        const ack = await processInboundFrame(feed, payload, deps);
+        socket.write(ack);
+        // Unsent ACKs are capped per connection (MAX_UNSENT_ACK_BYTES).
+        if ((socket.writableLength ?? 0) > MAX_UNSENT_ACK_BYTES) {
+          deps.log("warn", "hl7.listener.ack_backlog", { feedId: feed.id });
+          socket.destroy();
+          return;
+        }
       } catch (err) {
-        if (err instanceof MllpFramingError) {
-          deps.log("warn", "hl7.listener.framing_error", { feedId: feed.id, message: err.message });
-          socket.destroy();
-          return;
-        }
-        throw err;
+        deps.log("warn", "hl7.inbound.ingest_error", {
+          feedId: feed.id,
+          message: err instanceof Error ? err.message : String(err),
+        });
+        socket.destroy();
+        return;
       }
-      for (const payload of frames) {
-        try {
-          const ack = await processInboundFrame(feed, payload, deps);
-          socket.write(ack);
-        } catch (err) {
-          deps.log("warn", "hl7.inbound.ingest_error", {
-            feedId: feed.id,
-            message: err instanceof Error ? err.message : String(err),
-          });
-          socket.destroy();
-          return;
-        }
-      }
-    })();
+    }
+  };
+
+  socket.on("data", (chunk: Buffer) => {
+    let frames: string[];
+    try {
+      buffer.append(chunk);
+      frames = buffer.drain();
+    } catch (err) {
+      stopFrameTimer();
+      // A framing error names the rule that was broken, never any frame content.
+      deps.log("warn", "hl7.listener.framing_error", {
+        feedId: feed.id,
+        message: err instanceof MllpFramingError ? err.message : "frame buffer failure",
+      });
+      socket.destroy();
+      return;
+    }
+    if (frames.length > 0) stopFrameTimer();
+    if (frames.length === 0) {
+      if (buffer.pendingBytes > 0) armFrameTimer();
+      return;
+    }
+    // One chunk at a time: stop reading while these frames are processed, so frames cannot queue faster than the ingest
+    // sink commits them (bounded memory per connection, and ACKs go out in the order the frames came in). The frame
+    // deadline of a partial next frame starts when reading resumes, not while the socket is paused.
+    socket.pause?.();
+    void processFrames(frames).finally(() => {
+      socket.resume?.();
+      if (buffer.pendingBytes > 0) armFrameTimer();
+    });
   });
 }

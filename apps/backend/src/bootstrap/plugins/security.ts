@@ -56,6 +56,33 @@ function setSecurityHeaders(reply: FastifyReply): void {
   reply.header("X-DNS-Prefetch-Control", "off");
 }
 
+/**
+ * Routes that keep exactly the headers they set themselves: the probe and scrape routes (read by
+ * orchestration and Prometheus, no PHI) and the two public FHIR discovery documents. The backend serves
+ * no static assets and no OpenAPI document (the SPA's assets come from the web container). Matched on the
+ * route pattern Fastify resolved, so spelling variants of the URL cannot dodge or hit it.
+ */
+const CACHE_HEADER_EXEMPT_ROUTES: ReadonlySet<string> = new Set([
+  "/health",
+  "/ready",
+  "/version",
+  "/metrics",
+  "/fhir/r4/metadata",
+  "/fhir/.well-known/smart-configuration",
+]);
+
+/**
+ * Nothing the API returns is stored by a browser or shared cache unless the route says so: a route that sets
+ * its own `Cache-Control` (a deliberate `private, max-age=…`, or its own `no-store`) keeps it. Responses that
+ * skip `onSend` (a hijacked stream) set the header themselves.
+ */
+function applyDefaultCacheControl(request: FastifyRequest, reply: FastifyReply): void {
+  if (reply.hasHeader("cache-control")) return;
+  const route = request.routeOptions?.url;
+  if (route !== undefined && CACHE_HEADER_EXEMPT_ROUTES.has(route)) return;
+  reply.header("Cache-Control", "no-store");
+}
+
 export function applySecurityBaseline(app: FastifyInstance, opts: SecurityOptions = {}): void {
   const tiers = opts.rateLimitTiers ?? DEFAULT_RATE_LIMIT_TIERS;
   const now = opts.now ?? Date.now;
@@ -64,8 +91,9 @@ export function applySecurityBaseline(app: FastifyInstance, opts: SecurityOption
   const store = opts.rateLimitStore ?? createInMemoryRateLimitStore(now);
 
   // Helmet-equivalent headers on every response.
-  app.addHook("onSend", async (_request, reply, payload) => {
+  app.addHook("onSend", async (request, reply, payload) => {
     setSecurityHeaders(reply);
+    applyDefaultCacheControl(request, reply);
     return payload;
   });
 

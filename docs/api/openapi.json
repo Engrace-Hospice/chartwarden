@@ -49877,6 +49877,1505 @@
         }
       }
     },
+    "/api/v1/attention": {
+      "get": {
+        "operationId": "getApiV1Attention",
+        "tags": [
+          "36-messaging"
+        ],
+        "summary": "A bounded, actor-scoped attention projection with conservative individual fallback and signed keyset pagination",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "all",
+                  "type": "string"
+                },
+                {
+                  "const": "unread",
+                  "type": "string"
+                },
+                {
+                  "const": "important",
+                  "type": "string"
+                },
+                {
+                  "const": "mentions",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "next_cursor",
+                    "has_more"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "kind",
+                          "presentationKind",
+                          "eventType",
+                          "qualification",
+                          "semantics",
+                          "summary",
+                          "deepLink",
+                          "severity",
+                          "priority",
+                          "firstOccurredAt",
+                          "lastOccurredAt",
+                          "occurrenceCount",
+                          "unreadOccurrenceCount",
+                          "isUnread",
+                          "lifecycle",
+                          "acknowledgment",
+                          "actionOwnership",
+                          "safety",
+                          "technicalEventId",
+                          "category",
+                          "deliveryStatus",
+                          "createdAt"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "const": "alert",
+                            "type": "string"
+                          },
+                          "presentationKind": {
+                            "anyOf": [
+                              {
+                                "const": "individual",
+                                "type": "string"
+                              },
+                              {
+                                "const": "group",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "eventType": {
+                            "type": "string"
+                          },
+                          "qualification": {
+                            "anyOf": [
+                              {
+                                "const": "qualified",
+                                "type": "string"
+                              },
+                              {
+                                "const": "conservative_default",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "semantics": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "const": "informational",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "persistent_condition",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "action_required",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "communication_activity",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "acknowledgment_required",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "emergency",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "operational_summary",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "security_audit_event",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "deepLink": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "severity": {
+                            "anyOf": [
+                              {
+                                "const": "info",
+                                "type": "string"
+                              },
+                              {
+                                "const": "warn",
+                                "type": "string"
+                              },
+                              {
+                                "const": "critical",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "priority": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "kind"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "unassigned",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "fixed",
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "anyOf": [
+                                      {
+                                        "const": "low",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "normal",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "high",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "critical",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "firstOccurredAt": {
+                            "type": "string"
+                          },
+                          "lastOccurredAt": {
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "unreadOccurrenceCount": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "isUnread": {
+                            "type": "boolean"
+                          },
+                          "lifecycle": {
+                            "type": "object",
+                            "required": [
+                              "state",
+                              "owner"
+                            ],
+                            "properties": {
+                              "state": {
+                                "anyOf": [
+                                  {
+                                    "const": "not_applicable",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unknown",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "active",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "resolved",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "completed",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "cancelled",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "expired",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "missed",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "unavailable",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "owner": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "acknowledgment": {
+                            "anyOf": [
+                              {
+                                "const": "unknown",
+                                "type": "string"
+                              },
+                              {
+                                "const": "not_required",
+                                "type": "string"
+                              },
+                              {
+                                "const": "required",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "actionOwnership": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "required": [
+                                  "kind"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "none",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "owner"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "domain",
+                                    "type": "string"
+                                  },
+                                  "owner": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          "safety": {
+                            "type": "object",
+                            "required": [
+                              "protectedWorkflow",
+                              "groupingAllowed"
+                            ],
+                            "properties": {
+                              "protectedWorkflow": {
+                                "type": "boolean"
+                              },
+                              "groupingAllowed": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "technicalEventId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "category": {
+                            "anyOf": [
+                              {
+                                "const": "clinical_urgent",
+                                "type": "string"
+                              },
+                              {
+                                "const": "clinical_routine",
+                                "type": "string"
+                              },
+                              {
+                                "const": "operational",
+                                "type": "string"
+                              },
+                              {
+                                "const": "field_safety",
+                                "type": "string"
+                              },
+                              {
+                                "const": "administrative",
+                                "type": "string"
+                              },
+                              {
+                                "const": "system",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "deliveryStatus": {
+                            "anyOf": [
+                              {
+                                "const": "delivered",
+                                "type": "string"
+                              },
+                              {
+                                "const": "partial",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "pending",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/attention/{id}": {
+      "get": {
+        "operationId": "getApiV1AttentionById",
+        "tags": [
+          "36-messaging"
+        ],
+        "summary": "Return one recipient-authorized attention item or persistent episode summary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "item"
+                  ],
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "kind",
+                        "presentationKind",
+                        "eventType",
+                        "qualification",
+                        "semantics",
+                        "summary",
+                        "deepLink",
+                        "severity",
+                        "priority",
+                        "firstOccurredAt",
+                        "lastOccurredAt",
+                        "occurrenceCount",
+                        "unreadOccurrenceCount",
+                        "isUnread",
+                        "lifecycle",
+                        "acknowledgment",
+                        "actionOwnership",
+                        "safety",
+                        "technicalEventId",
+                        "category",
+                        "deliveryStatus",
+                        "createdAt"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "const": "alert",
+                          "type": "string"
+                        },
+                        "presentationKind": {
+                          "anyOf": [
+                            {
+                              "const": "individual",
+                              "type": "string"
+                            },
+                            {
+                              "const": "group",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "eventType": {
+                          "type": "string"
+                        },
+                        "qualification": {
+                          "anyOf": [
+                            {
+                              "const": "qualified",
+                              "type": "string"
+                            },
+                            {
+                              "const": "conservative_default",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "semantics": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "informational",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "persistent_condition",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "action_required",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "communication_activity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "acknowledgment_required",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "emergency",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "operational_summary",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "security_audit_event",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "summary": {
+                          "type": "string"
+                        },
+                        "deepLink": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "severity": {
+                          "anyOf": [
+                            {
+                              "const": "info",
+                              "type": "string"
+                            },
+                            {
+                              "const": "warn",
+                              "type": "string"
+                            },
+                            {
+                              "const": "critical",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "priority": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "kind"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "unassigned",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "value"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "fixed",
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "anyOf": [
+                                    {
+                                      "const": "low",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "normal",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "high",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "critical",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "firstOccurredAt": {
+                          "type": "string"
+                        },
+                        "lastOccurredAt": {
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "unreadOccurrenceCount": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "isUnread": {
+                          "type": "boolean"
+                        },
+                        "lifecycle": {
+                          "type": "object",
+                          "required": [
+                            "state",
+                            "owner"
+                          ],
+                          "properties": {
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "not_applicable",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unknown",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "active",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "resolved",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "completed",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "cancelled",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "expired",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "missed",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "owner": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "acknowledgment": {
+                          "anyOf": [
+                            {
+                              "const": "unknown",
+                              "type": "string"
+                            },
+                            {
+                              "const": "not_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "required",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "actionOwnership": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "required": [
+                                "kind"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "none",
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "owner"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "const": "domain",
+                                  "type": "string"
+                                },
+                                "owner": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "safety": {
+                          "type": "object",
+                          "required": [
+                            "protectedWorkflow",
+                            "groupingAllowed"
+                          ],
+                          "properties": {
+                            "protectedWorkflow": {
+                              "type": "boolean"
+                            },
+                            "groupingAllowed": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "technicalEventId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "category": {
+                          "anyOf": [
+                            {
+                              "const": "clinical_urgent",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clinical_routine",
+                              "type": "string"
+                            },
+                            {
+                              "const": "operational",
+                              "type": "string"
+                            },
+                            {
+                              "const": "field_safety",
+                              "type": "string"
+                            },
+                            {
+                              "const": "administrative",
+                              "type": "string"
+                            },
+                            {
+                              "const": "system",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "deliveryStatus": {
+                          "anyOf": [
+                            {
+                              "const": "delivered",
+                              "type": "string"
+                            },
+                            {
+                              "const": "partial",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "pending",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/attention/{id}/history": {
+      "get": {
+        "operationId": "getApiV1AttentionByIdHistory",
+        "tags": [
+          "36-messaging"
+        ],
+        "summary": "Return a recipient-authorized, keyset-paginated history of notification occurrences",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "occurrences",
+                    "next_cursor",
+                    "has_more"
+                  ],
+                  "properties": {
+                    "occurrences": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "alertId",
+                          "eventType",
+                          "severity",
+                          "occurredAt",
+                          "readAt",
+                          "summary",
+                          "deepLink",
+                          "occurrenceKind"
+                        ],
+                        "properties": {
+                          "alertId": {
+                            "type": "string"
+                          },
+                          "eventType": {
+                            "type": "string"
+                          },
+                          "severity": {
+                            "anyOf": [
+                              {
+                                "const": "info",
+                                "type": "string"
+                              },
+                              {
+                                "const": "warn",
+                                "type": "string"
+                              },
+                              {
+                                "const": "critical",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "occurredAt": {
+                            "type": "string"
+                          },
+                          "readAt": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "deepLink": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "occurrenceKind": {
+                            "const": "notification",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/attention/{id}/read": {
+      "post": {
+        "operationId": "postApiV1AttentionByIdRead",
+        "tags": [
+          "36-messaging"
+        ],
+        "summary": "Mark the caller's delivered occurrence receipts for one attention item as read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/attention/counters": {
+      "get": {
+        "operationId": "getApiV1AttentionCounters",
+        "tags": [
+          "36-messaging"
+        ],
+        "summary": "Authoritative alert receipt counters for the actor; unsupported domain-owned sources are explicitly marked",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "unreadPresentationItems",
+                    "unreadOccurrences",
+                    "activePersistentConditions",
+                    "activeCriticalConditions",
+                    "outstandingAcknowledgments",
+                    "actionableWork"
+                  ],
+                  "properties": {
+                    "unreadPresentationItems": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "unreadOccurrences": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "activePersistentConditions": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "activeCriticalConditions": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "outstandingAcknowledgments": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "actionableWork": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value"
+                          ],
+                          "properties": {
+                            "status": {
+                              "const": "available",
+                              "type": "string"
+                            },
+                            "value": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "value",
+                            "reason"
+                          ],
+                          "properties": {
+                            "status": {
+                              "anyOf": [
+                                {
+                                  "const": "unsupported",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "value": {
+                              "type": "null"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "const": "no_qualified_source",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "source_unavailable",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/attention/read-all": {
+      "post": {
+        "operationId": "postApiV1AttentionReadall",
+        "tags": [
+          "36-messaging"
+        ],
+        "summary": "Mark the caller's delivered alert occurrences read in one database snapshot",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/v1/audit-requests": {
       "get": {
         "operationId": "getApiV1Auditrequests",
@@ -85892,15 +87391,23 @@
         "tags": [
           "41-billing-commercial"
         ],
-        "summary": "The unresolved held acknowledgments of ONE provider entity (commercial_billing.read; provider scope): id, reason (malformed, scope_mismatch, vendor_mismatch, no_receipt), control number, clearinghouse key, whether a replayable event is kept, age. No patient data and no event payload; newest first, bounded to 200. Read-audited as none",
+        "summary": "Held or resolved acknowledgment records in the authenticated actor's provider scope (commercial_billing.read). An optional providerEntityId narrows that scope; includeResolved returns processing history. Id, provider, reason, control number, clearinghouse stream, evidence-present flag, held/resolved time and resolution only. No patient data or event payload; newest first, bounded to 200. Read-audited as none",
         "parameters": [
           {
             "name": "providerEntityId",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "name": "includeResolved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -85921,14 +87428,21 @@
                         "type": "object",
                         "required": [
                           "id",
+                          "providerEntityId",
                           "reason",
                           "controlNumber",
                           "clearinghouseKey",
                           "hasEvent",
-                          "createdAt"
+                          "createdAt",
+                          "resolvedAt",
+                          "resolution"
                         ],
                         "properties": {
                           "id": {
+                            "type": "string"
+                          },
+                          "providerEntityId": {
+                            "format": "uuid",
                             "type": "string"
                           },
                           "reason": {
@@ -85952,6 +87466,26 @@
                           },
                           "createdAt": {
                             "type": "string"
+                          },
+                          "resolvedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "resolution": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }
@@ -86043,11 +87577,29 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "providerEntityId"
+                  "providerEntityId",
+                  "reasonCode",
+                  "confirmation"
                 ],
                 "properties": {
                   "providerEntityId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "reasonCode": {
+                    "anyOf": [
+                      {
+                        "const": "malformed_event_reviewed",
+                        "type": "string"
+                      },
+                      {
+                        "const": "reconciled_outside_chartwarden",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "confirmation": {
+                    "const": "RESOLVE_HELD_ACKNOWLEDGMENT",
                     "type": "string"
                   }
                 }
@@ -86108,7 +87660,20 @@
               "schema": {
                 "additionalProperties": false,
                 "type": "object",
-                "properties": {}
+                "required": [
+                  "reasonCode",
+                  "confirmation"
+                ],
+                "properties": {
+                  "reasonCode": {
+                    "const": "foreign_stream_not_current_binding",
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "const": "ABANDON_FOREIGN_HELD_ACKNOWLEDGMENTS",
+                    "type": "string"
+                  }
+                }
               }
             }
           }
@@ -86171,11 +87736,16 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
-                  "providerEntityId"
+                  "providerEntityId",
+                  "confirmation"
                 ],
                 "properties": {
                   "providerEntityId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "const": "REPLAY_HELD_ACKNOWLEDGMENTS",
                     "type": "string"
                   }
                 }
@@ -87737,6 +89307,466 @@
           },
           "5XX": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/commercial/claims/{id}/status-capability": {
+      "get": {
+        "operationId": "getApiV1BillingCommercialClaimsByIdStatuscapability",
+        "tags": [
+          "41-billing-commercial"
+        ],
+        "summary": "Whether this claim has a sent submission, payer-stage acceptance, complete current subscriber/provider facts and the same active clearinghouse route required for a status inquiry. Stedi real-time 276/277 is production-only and needs provider enrollment; Test credentials are never used. Read-audited, provider and caseload scoped",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "claimId",
+                    "available",
+                    "reasonCode",
+                    "message",
+                    "clearinghouseKey",
+                    "payerId",
+                    "submissionId"
+                  ],
+                  "properties": {
+                    "claimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "reasonCode": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "claim_not_received",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_not_accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unbound",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unsupported",
+                              "type": "string"
+                            },
+                            {
+                              "const": "production_only",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_context_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "claim_information_incomplete",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_identity_mismatch",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_ambiguous",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unrecognized",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_enrollment_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "account_not_provisioned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "credential_rejected",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_request_invalid",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "clearinghouseKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "submissionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/v1/billing/commercial/claims/{id}/status-inquiry": {
+      "post": {
+        "operationId": "postApiV1BillingCommercialClaimsByIdStatusinquiry",
+        "tags": [
+          "41-billing-commercial"
+        ],
+        "summary": "Request one payer claim-status inquiry for a claim whose submission has a payer-stage acceptance. Stedi requires a production credential and a claim already in payer processing; Test API keys are refused. Uses persisted claim, payer, provider, subscriber and service-date facts, returns matched/pending/rejected/no-match status codes only, and never writes an acknowledgment, ERA or payment. commercial_billing.submit + provider/caseload scope + fresh step-up, not an AI actor, Idempotency-Key required",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Client-generated key (1-128 chars). A retried request with the same key + body returns the cached result instead of re-executing (§4.1.1). The same key with a different body is 409 IDEMPOTENCY_CONFLICT. A duplicate that arrives while the first request is still running is 409 IDEMPOTENCY_IN_FLIGHT: keep the key and retry with the SAME key for at most 15 minutes (renewing it would start a second write). A claim still pending after 15 minutes answers 409 IDEMPOTENCY_KEY_STUCK: the first request's outcome is unknown, so do not retry with this key and do not assume it failed; read the resource to see whether the change was applied, and use a new key only if it was not.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "claimId",
+                    "available",
+                    "reasonCode",
+                    "message",
+                    "clearinghouseKey",
+                    "payerId",
+                    "submissionId",
+                    "requestedAt",
+                    "result",
+                    "state",
+                    "categoryCode",
+                    "statusCode",
+                    "payerClaimNumber",
+                    "transactionControlNumber"
+                  ],
+                  "properties": {
+                    "claimId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "reasonCode": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "const": "claim_not_received",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_not_accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unbound",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_route_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_source_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_account_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "submission_mode_changed",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unsupported",
+                              "type": "string"
+                            },
+                            {
+                              "const": "production_only",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_context_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "claim_information_incomplete",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_identity_mismatch",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_ambiguous",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_unrecognized",
+                              "type": "string"
+                            },
+                            {
+                              "const": "clearinghouse_unavailable",
+                              "type": "string"
+                            },
+                            {
+                              "const": "payer_enrollment_required",
+                              "type": "string"
+                            },
+                            {
+                              "const": "account_not_provisioned",
+                              "type": "string"
+                            },
+                            {
+                              "const": "credential_rejected",
+                              "type": "string"
+                            },
+                            {
+                              "const": "status_request_invalid",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "clearinghouseKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "submissionId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "requestedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "result": {
+                      "anyOf": [
+                        {
+                          "const": "matched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_match",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unavailable",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unsupported",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "categoryCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "statusCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "payerClaimNumber": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "transactionControlNumber": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "confirmation"
+                ],
+                "properties": {
+                  "confirmation": {
+                    "const": "CHECK_PAYER_CLAIM_STATUS",
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -151852,6 +153882,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt"
                         ],
@@ -152040,6 +154071,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -152769,6 +154810,7 @@
                     "version",
                     "authoredByUserId",
                     "isF2f",
+                    "faceToFaceEncounterId",
                     "signedAt",
                     "cosignedAt"
                   ],
@@ -152957,6 +154999,16 @@
                     },
                     "isF2f": {
                       "type": "boolean"
+                    },
+                    "faceToFaceEncounterId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "signedAt": {
                       "anyOf": [
@@ -157507,6 +159559,71 @@
                   "evvMissingReason": {
                     "minLength": 20,
                     "maxLength": 4000,
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/encounters/{encounterId}/face-to-face-link": {
+      "post": {
+        "operationId": "postApiV1EncountersByEncounterIdFacetofacelink",
+        "tags": [
+          "08-encounters"
+        ],
+        "summary": "Link a DRAFT face-to-face note to the face-to-face record it documents. The record must be the same patient's, on the same admission, and scheduled or completed; otherwise 404. A note that is no longer a draft answers 409 ILLEGAL_TRANSITION, and a note of another type 422",
+        "parameters": [
+          {
+            "name": "encounterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "encounterId",
+                    "faceToFaceEncounterId"
+                  ],
+                  "properties": {
+                    "encounterId": {
+                      "type": "string"
+                    },
+                    "faceToFaceEncounterId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "faceToFaceEncounterId": {
+                    "format": "uuid",
                     "type": "string"
                   }
                 }
@@ -162237,6 +164354,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt",
                           "cosign"
@@ -162426,6 +164544,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -163150,6 +165278,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt",
                           "closure"
@@ -163339,6 +165468,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -169952,6 +172091,10 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "signedNoteVersion": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "ifVersion": {
                     "minimum": 0,
                     "type": "integer"
@@ -170051,9 +172194,192 @@
                       },
                       "performerMedicareEnrolledOrOptedOut": {
                         "type": "boolean"
+                      },
+                      "audioVideoTwoWayRealTime": {
+                        "type": "boolean"
+                      },
+                      "patientPresent": {
+                        "type": "boolean"
+                      },
+                      "platformSource": {
+                        "anyOf": [
+                          {
+                            "const": "external",
+                            "type": "string"
+                          },
+                          {
+                            "const": "chartwarden_room",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "patientLocation": {
+                        "type": "object",
+                        "required": [
+                          "setting",
+                          "state"
+                        ],
+                        "properties": {
+                          "setting": {
+                            "anyOf": [
+                              {
+                                "const": "patient_home",
+                                "type": "string"
+                              },
+                              {
+                                "const": "alf",
+                                "type": "string"
+                              },
+                              {
+                                "const": "snf",
+                                "type": "string"
+                              },
+                              {
+                                "const": "ipu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "hospital",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "state": {
+                            "pattern": "^[A-Z]{2}$",
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "performerNpi": {
+                        "pattern": "^[0-9]{10}$",
+                        "type": "string"
+                      },
+                      "performerEnrollmentBasis": {
+                        "anyOf": [
+                          {
+                            "const": "medicare_enrolled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "opted_out",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "performerEnrollmentVerifiedOn": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "oversightVerifiedOn": {
+                        "format": "date",
+                        "type": "string"
                       }
                     }
                   },
+                  "ifVersion": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-to-face/{id}/correction": {
+      "post": {
+        "operationId": "postApiV1FacetofaceByIdCorrection",
+        "tags": [
+          "06-admission"
+        ],
+        "summary": "Ask for a face-to-face to be marked entered in error (privacy officer)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "createReplacement"
+                ],
+                "properties": {
+                  "reason": {
+                    "minLength": 20,
+                    "maxLength": 1000,
+                    "pattern": "^\\s*\\S[\\s\\S]{18,}\\S\\s*$",
+                    "type": "string"
+                  },
+                  "createReplacement": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-to-face/{id}/correction/approve": {
+      "post": {
+        "operationId": "postApiV1FacetofaceByIdCorrectionApprove",
+        "tags": [
+          "06-admission"
+        ],
+        "summary": "Second-person approval of a face-to-face correction (doctor, not an administrator)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ifVersion"
+                ],
+                "properties": {
                   "ifVersion": {
                     "minimum": 0,
                     "type": "integer"
@@ -193194,6 +195520,7 @@
                           "version",
                           "authoredByUserId",
                           "isF2f",
+                          "faceToFaceEncounterId",
                           "signedAt",
                           "cosignedAt"
                         ],
@@ -193382,6 +195709,16 @@
                           },
                           "isF2f": {
                             "type": "boolean"
+                          },
+                          "faceToFaceEncounterId": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "signedAt": {
                             "anyOf": [
@@ -349686,7 +352023,7 @@
         "tags": [
           "33-reporting"
         ],
-        "summary": "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201)",
+        "summary": "Resolve + consent-narrow a drilldown URL + write the audit row (W-R-05) (201). 409 DRILLDOWN_NOT_SUPPORTED: the base has no drilldown URL template; 422 DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION / DRILLDOWN_CONTEXT_MISSING_VALUE / DRILLDOWN_TEMPLATE_INVALID: the template cannot produce a target. These refusals write no audit row and emit no event",
         "parameters": [],
         "responses": {
           "200": {

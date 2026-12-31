@@ -28,7 +28,7 @@ import {
   resetAuthorizationContract,
   resetRbacEngine,
 } from "@chartwarden/auth";
-import { medicareReceiptDay } from "@chartwarden/billing";
+import { medicareReceiptDay, repositories } from "@chartwarden/billing";
 import { createDbClient } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { FastifyRequest } from "fastify";
@@ -86,7 +86,6 @@ import {
   type Parsed999,
   runAckPull277ca,
   runAckPull999,
-  runNotrSubmit,
 } from "../src/modules/23-billing-medicare/jobs/m23-jobs";
 import { readClaimRhcCarryOver } from "../src/modules/23-billing-medicare/services/rhc-carry-over";
 import { M25_OUTBOX_EVENTS } from "../src/modules/25-remittance/index";
@@ -168,6 +167,44 @@ describe.skipIf(!DB_URL)("Readmission workflow — LIVE Postgres", () => {
   async function one<T = Record<string, unknown>>(sql: string, params: unknown[]): Promise<T> {
     const { rows } = await admin.query(sql, params);
     return rows[0] as T;
+  }
+  /**
+   * The database effects the `notr.submit` worker had when it transmitted: the notice row locked, its queued attempt closed as
+   * sent, the notice SUBMITTED, `m23.notr.submitted` announced. The real processor now stops short of transmitting (it throws
+   * M23_NOTICE_DISPATCH_NOT_AUTHORIZED until an authoritative source is wired), so a fixture that needs a transmitted notice
+   * stages it through the same repository calls, as chartwarden_app (mirrors `stageNoeTransmission` in m23-noe-draft.live).
+   */
+  async function stageNotrTransmission(notrId: string, submissionId: string): Promise<void> {
+    const outbox = workerDeps.outbox;
+    if (!outbox) throw new Error("the suite's worker deps carry no outbox");
+    await withOrgContext(handle.db, { organizationId: ORG, userId: "" }, async (tx) => {
+      const notrs = new repositories.NotrRepository(tx as never);
+      const submissions = new repositories.ClaimSubmissionRepository(tx as never);
+      const notr = await notrs.findByIdForUpdate(notrId);
+      if (!notr) throw new Error(`notr_record ${notrId} not found`);
+      const now = new Date();
+      const submission = await submissions.terminalize(submissionId, {
+        outcome: "submitted",
+        outcomeReason: null,
+        generatedFileUri: `s3://notices/${notr.notrControlNumber}.x12`,
+        submittedAt: now,
+        workerCorrelationId: `corr-${notrId}`,
+      });
+      const moved = await notrs.transitionToState(notrId, notr.version, "submitted", {
+        latestSubmissionId: submission.id,
+      });
+      if (!moved.ok) throw new Error(`notr ${notrId} version conflict on submit`);
+      await outbox.publish(
+        tx as never,
+        {
+          eventName: "m23.notr.submitted",
+          organizationId: ORG,
+          aggregateKind: "notr",
+          aggregateId: notrId,
+          payload: { notrId, submissionId: submission.id, submittedAt: now.toISOString() },
+        } as never,
+      );
+    });
   }
   async function periodsOf(admissionId: string) {
     const { rows } = await admin.query(
@@ -584,16 +621,10 @@ describe.skipIf(!DB_URL)("Readmission workflow — LIVE Postgres", () => {
       [first],
     );
 
-    // File the prior stay's NOTR for real: the route queues it, the `notr.submit` processor transmits it.
+    // File the prior stay's NOTR: the route queues it; the transmission is staged (see stageNotrTransmission).
     const queued = await m23.submitNotr(WRITE_ACTOR as never, notr.id);
     expect(queued.kind).toBe("notr");
-    await withOrgContext(handle.db, { organizationId: ORG, userId: "" }, (tx) =>
-      runNotrSubmit(tx as never, workerDeps, {
-        organizationId: ORG,
-        notrId: notr.id,
-        submissionId: queued.submissionId!,
-      }),
-    );
+    await stageNotrTransmission(notr.id, queued.submissionId!);
     const submission = await one<{ id: string }>(
       "SELECT id FROM claim_submission WHERE notr_id=$1 AND kind='notr' AND outcome='submitted'",
       [notr.id],
@@ -684,13 +715,7 @@ describe.skipIf(!DB_URL)("Readmission workflow — LIVE Postgres", () => {
 
     // The correction goes through the ordinary queue, worker and ack routing.
     const queued2 = await m23.submitNotr(WRITE_ACTOR as never, corrected);
-    await withOrgContext(handle.db, { organizationId: ORG, userId: "" }, (tx) =>
-      runNotrSubmit(tx as never, workerDeps, {
-        organizationId: ORG,
-        notrId: corrected,
-        submissionId: queued2.submissionId!,
-      }),
-    );
+    await stageNotrTransmission(corrected, queued2.submissionId!);
     const ctl = await one<{ notr_control_number: string }>(
       "SELECT notr_control_number FROM notr_record WHERE id=$1",
       [corrected],

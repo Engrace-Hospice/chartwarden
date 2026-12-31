@@ -37,8 +37,8 @@ Display name, discipline, signature setup, preferred language, contact details.
 
 ### Security
 - Password (live policy meter).
-- MFA: enroll TOTP (QR + secret + backup codes); SMS only as accessibility fallback.
-- Passkeys: register, label, last-used, remove.
+- Authenticator app: enroll by QR or manual key, verify the first code, save one-time recovery codes, regenerate them after password confirmation.
+- Passkeys: register, label, last-used, remove; explain nearby-device use at sign-in.
 - Step-up factors (WebAuthn / TOTP).
 
 > Roles that require a factor (e.g. `org_admin` / `platform_ops` → passkey) cannot disable it.

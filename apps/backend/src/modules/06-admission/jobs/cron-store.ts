@@ -59,7 +59,13 @@ export async function f2fDueRowsForOrg(
     })
     .from(F2F)
     .innerJoin(EP, eq(EP.id, F2F.electionPeriodId))
-    .where(and(eq(F2F.organizationId, organizationId), isNotNull(F2F.scheduledDate)));
+    .where(
+      and(
+        eq(F2F.organizationId, organizationId),
+        isNotNull(F2F.scheduledDate),
+        ne(F2F.status, "entered_in_error"),
+      ),
+    );
 
   return rows
     .filter(

@@ -1,12 +1,12 @@
 // apps/backend/src/modules/15-discipline-care-plans/erasers/discipline-plan-eraser.ts — M15-T06 the
 // `discipline_plan_record` data eraser (M15 spec §8.5; M4 destruction-cert workflow).
 //
-// Under an M4 destruction certificate this (1) acquires a per-patient advisory lock so a concurrent write
-// cannot interleave with the destruction, (2) SCRUBS the two PHI-bearing jsonb payloads first — the
-// version `state_snapshot` (the sealed plan document) and the assessment `data` (the per-kind §3.4
-// psychosocial / spiritual / ADL payload) — so the PHI is gone even if a later delete step fails, then
-// (3) deletes the patient's discipline subtree, and (4) leaves the ≤4 `discipline_care_plan` roots as
-// TOMBSTONES for FK referential integrity (the M5 `clinical_record` / M6 / M7 / M8 root-tombstone pattern).
+// Under an M4 destruction certificate this, in ONE transaction, (1) acquires a per-patient advisory lock,
+// (2) SCRUBS the two PHI-bearing jsonb payloads — the version `state_snapshot` (the sealed plan document)
+// and the assessment `data` (the per-kind §3.4 psychosocial / spiritual / ADL payload) — which also covers
+// rows newer than the retention boundary that step 3 keeps, (3) deletes the patient's discipline subtree,
+// and (4) leaves the ≤4 `discipline_care_plan` roots as TOMBSTONES for FK referential integrity (the M5
+// `clinical_record` / M6 / M7 / M8 root-tombstone pattern). A failure rolls back all of it.
 //
 // What SURVIVES (§8.5): the WORKFORCE-scoped `volunteer_compliance_gate`, `volunteer_hour_ledger` and
 // `volunteer_hour_entry` rows. Those are a volunteer's own 418.78 credential + hours record — the agency's
@@ -25,6 +25,10 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { registerEraser } from "../../../bootstrap/index";
 
 type Tx = Parameters<Parameters<DbClient["transaction"]>[0]>[0];
+
+/** Written over an amendment's `amendment_reason` (the M23 `M23_REDACT_SENTINEL` pattern). */
+const M15_REDACT_SENTINEL =
+  "[ERASED under M4 destruction certificate — 42 CFR retention satisfied]";
 
 /** The per-table counts a discipline-record destruction removed (recorded on the destruction cert, §8.5). */
 export interface DisciplinePlanEraseCounts {
@@ -54,31 +58,31 @@ export interface DisciplinePlanEraseOptions {
   readonly now?: () => string;
 }
 
+/** What one erase did: payload rows scrubbed, and the per-table counts. */
+export interface DisciplinePlanEraseResult {
+  readonly scrubbed: number;
+  readonly counts: DisciplinePlanEraseCounts;
+}
+
 /** The narrow data port the eraseFn composes over (Drizzle deletes in prod, under RLS). */
 export interface DisciplinePlanEraseStore {
-  /** Advisory-lock the patient so a concurrent write cannot interleave with the destruction. */
-  lockPatient(organizationId: string, patientId: string): Promise<void>;
   /**
-   * Scrub the two PHI-bearing jsonb payloads for the patient's plans — `discipline_care_plan_version.
-   * state_snapshot` and `discipline_assessment.data` — BEFORE any delete. Returns rows scrubbed.
+   * Atomically: advisory-lock the patient; scrub `discipline_care_plan_version.state_snapshot` and
+   * `discipline_assessment.data` on the patient's plans; delete the discipline subtree (goals,
+   * interventions, assessments, signatures, versions, supervisory visits, volunteer assignments) with
+   * `created_at < retentionAsOf`; tombstone the `discipline_care_plan` roots. The workforce-scoped
+   * volunteer tables are NOT touched (§8.5).
    */
-  scrubPayloads(organizationId: string, patientId: string): Promise<number>;
-  /**
-   * Delete the patient's discipline subtree (goals, interventions, assessments, signatures, versions,
-   * supervisory visits, volunteer assignments) with `created_at < retentionAsOf`, then tombstone the
-   * `discipline_care_plan` roots. The workforce-scoped volunteer tables are NOT touched (§8.5).
-   */
-  erasePatientRecords(
+  erasePatient(
     organizationId: string,
     patientId: string,
     retentionAsOf: string,
-  ): Promise<DisciplinePlanEraseCounts>;
+  ): Promise<DisciplinePlanEraseResult>;
 }
 
 /**
- * Erase a patient's discipline record under a destruction certificate (§8.5): lock, scrub the jsonb
- * payloads, delete the subtree, tombstone the roots, and report the total removed. Pure orchestration over
- * the store — no I/O of its own.
+ * Erase a patient's discipline record under a destruction certificate (§8.5) and report the total removed.
+ * Pure orchestration over the store — no I/O of its own.
  */
 export async function eraseDisciplinePlanRecord(
   organizationId: string,
@@ -89,10 +93,7 @@ export async function eraseDisciplinePlanRecord(
   const now = options.now ?? (() => new Date().toISOString());
   const retentionAsOf = options.retentionAsOf ?? now();
 
-  await store.lockPatient(organizationId, patientId);
-  // PHI first: if the delete pass fails halfway, the payloads are already unreadable.
-  const scrubbed = await store.scrubPayloads(organizationId, patientId);
-  const counts = await store.erasePatientRecords(organizationId, patientId, retentionAsOf);
+  const { scrubbed, counts } = await store.erasePatient(organizationId, patientId, retentionAsOf);
   // `plansTombstoned` is bookkeeping (rows preserved for FK integrity) — excluded from the deleted tally.
   const erased =
     counts.goals +
@@ -132,14 +133,9 @@ export function createInMemoryDisciplinePlanEraseStore(
   return {
     locked,
     store: {
-      async lockPatient(_org, patientId) {
+      async erasePatient(_org, patientId) {
         locked.push(patientId);
-      },
-      async scrubPayloads() {
-        return used ? 0 : (seed.scrubbed ?? 0);
-      },
-      async erasePatientRecords() {
-        const out = used ? ZERO : counts;
+        const out = used ? { scrubbed: 0, counts: ZERO } : { scrubbed: seed.scrubbed ?? 0, counts };
         used = true;
         return out;
       },
@@ -148,9 +144,9 @@ export function createInMemoryDisciplinePlanEraseStore(
 }
 
 /**
- * The Drizzle-backed store: the REAL destruction path. Runs inside the caller's `withOrgContext` so RLS
- * scopes every statement to the acting org (a destruction certificate can never reach across tenants), and
- * scrubs the two jsonb payloads before it deletes anything.
+ * The Drizzle-backed store: the REAL destruction path. One `withOrgContext` transaction, so RLS scopes every
+ * statement to the acting org (a destruction certificate can never reach across tenants) and a failure
+ * leaves the record as it was.
  */
 export function createDrizzleDisciplinePlanEraseStore(db: DbClient): DisciplinePlanEraseStore {
   const P = schema.disciplineCarePlan;
@@ -168,36 +164,28 @@ export function createDrizzleDisciplinePlanEraseStore(db: DbClient): DisciplineP
     (await tx.select({ id: P.id }).from(P).where(eq(P.patientId, patientId))).map((r) => r.id);
 
   return {
-    async lockPatient(organizationId, patientId) {
-      await withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
-        // Advisory lock on the patient key, released by the surrounding transaction commit.
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${patientId}))`);
-      });
-    },
-
-    async scrubPayloads(organizationId, patientId) {
+    async erasePatient(organizationId, patientId, retentionAsOf) {
       return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
+        // Advisory lock on the patient key, held until this transaction ends.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${patientId}))`);
         const planIds = await planIdsFor(tx, patientId);
-        if (planIds.length === 0) return 0;
-        const inPlans = inArray(V.planId, planIds);
+        if (planIds.length === 0) return { scrubbed: 0, counts: ZERO };
+
         const scrubbedVersions = await tx
           .update(V)
           .set({ stateSnapshot: null, requiredSignerSet: null })
-          .where(inPlans)
+          .where(inArray(V.planId, planIds))
           .returning({ id: V.id });
         const scrubbedAssessments = await tx
           .update(A)
-          .set({ data: {}, amendmentReason: null })
+          .set({
+            data: {},
+            // `discipline_assessment_amendment_reason_ck` requires a reason on an amendment row.
+            amendmentReason: sql`CASE WHEN ${A.amendsAssessmentId} IS NULL THEN NULL ELSE ${M15_REDACT_SENTINEL}::text END`,
+          })
           .where(inArray(A.planId, planIds))
           .returning({ id: A.id });
-        return scrubbedVersions.length + scrubbedAssessments.length;
-      });
-    },
 
-    async erasePatientRecords(organizationId, patientId, retentionAsOf) {
-      return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
-        const planIds = await planIdsFor(tx, patientId);
-        if (planIds.length === 0) return ZERO;
         const boundary = new Date(retentionAsOf);
         const del = async <T extends { id: string }>(run: () => Promise<T[]>): Promise<number> =>
           (await run()).length;
@@ -263,14 +251,17 @@ export function createDrizzleDisciplinePlanEraseStore(db: DbClient): DisciplineP
           .returning({ id: P.id });
 
         return {
-          goals,
-          interventions,
-          assessments,
-          signatures,
-          versions,
-          supervisoryVisits,
-          volunteerAssignments,
-          plansTombstoned: tombstoned.length,
+          scrubbed: scrubbedVersions.length + scrubbedAssessments.length,
+          counts: {
+            goals,
+            interventions,
+            assessments,
+            signatures,
+            versions,
+            supervisoryVisits,
+            volunteerAssignments,
+            plansTombstoned: tombstoned.length,
+          },
         };
       });
     },

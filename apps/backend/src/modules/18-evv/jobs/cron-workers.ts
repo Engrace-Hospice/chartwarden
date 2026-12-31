@@ -5,6 +5,7 @@
 // together so the job still fails (DLQ / alerting sees it) while every other tenant got its tick.
 import type { DbClient } from "@chartwarden/db";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { EvvCoordsKeyProvider } from "../coords";
 import type { EvvWriteOutboxPort } from "../evv-route-service-db";
 import { createDrizzleCoordsResealStore, resealOrgCoords } from "./dek-rotation";
@@ -106,7 +107,8 @@ export async function scheduleM18Jobs(connection: ConnectionOptions): Promise<Qu
     const name: M18CronQueueName = M18_CRON_QUEUES[key];
     const params = M18_CRON_QUEUE_PARAMS[key];
     const queue = new Queue(name, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "scheduled",
       {},
       {

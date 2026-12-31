@@ -16,6 +16,7 @@ import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FormModal } from "../../shell/form-modal";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import {
   type ActiveSosView,
   NO_ANSWER,
@@ -47,8 +48,6 @@ const POLL_MS = 15_000;
 const PAGE_SIZES = [5, 10, 15, 20, 30, 50] as const;
 
 type Board = "ready" | "unknown";
-type AckFilter = "all" | "unacknowledged" | "acknowledged";
-
 export function ActiveSosScreen(): JSX.Element {
   const client = useApiClient();
   const [active, setActive] = useState<ActiveSosView | null>(null);
@@ -57,7 +56,7 @@ export function ActiveSosScreen(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [stateFilter, setStateFilter] = useState("");
-  const [ackFilter, setAckFilter] = useState<AckFilter>("all");
+  const [ackFilter, setAckFilter] = useSearchParamState("ack", "all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -360,7 +359,7 @@ export function ActiveSosScreen(): JSX.Element {
                     aria-label="Acknowledgment status"
                     value={ackFilter}
                     onChange={(e) => {
-                      setAckFilter(e.target.value as AckFilter);
+                      setAckFilter(e.target.value);
                       setPage(1);
                     }}
                     style={selectStyle}

@@ -131,6 +131,10 @@ export function IntakeWorkspace(): JSX.Element {
   const activeIndex = stepIndex(currentPresentation.activeStepId);
   const displayedIndex = stepIndex(displayedStepId);
   const isReviewingEarlierStep = displayedIndex < activeIndex && !advancingFromReview;
+  const savesReopenedStep =
+    isReviewingEarlierStep &&
+    (displayedStepId === "verify" ||
+      (displayedStepId === "review" && currentPresentation.blockers.length > 0));
 
   function selectStep(stepId: string): void {
     const nextStepId = stepId as IntakeStepId;
@@ -151,11 +155,7 @@ export function IntakeWorkspace(): JSX.Element {
       return;
     }
 
-    if (
-      isReviewingEarlierStep &&
-      (displayedStepId === "verify" ||
-        (displayedStepId === "review" && currentPresentation.blockers.length > 0))
-    ) {
+    if (savesReopenedStep) {
       if (stageAction?.stageId === displayedStepId && !stageAction.disabled) {
         stageAction.run();
       } else {
@@ -258,9 +258,13 @@ export function IntakeWorkspace(): JSX.Element {
           tone="primary"
           onClick={runPrimaryAction}
           disabled={
-            !isReviewingEarlierStep &&
-            !["declined", "duplicate", "withdrawn", "converted"].includes(currentReferral.status) &&
-            (stageAction?.stageId !== displayedStepId || stageAction.disabled)
+            (!isReviewingEarlierStep &&
+              !["declined", "duplicate", "withdrawn", "converted"].includes(
+                currentReferral.status,
+              ) &&
+              (stageAction?.stageId !== displayedStepId || stageAction.disabled)) ||
+            // A reopened step whose button saves must not act before its action is registered.
+            (savesReopenedStep && stageAction?.stageId !== displayedStepId)
           }
         >
           {displayedStepId === "verify" && !verificationValid

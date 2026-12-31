@@ -61,6 +61,7 @@ const ACTOR_MEMBERSHIP = "66666666-6666-6666-6666-666666666666";
 function fakeShard(moduleKey: string): TenantExportShard {
   return {
     moduleKey,
+    coversChartData: true,
     async streamShardForOrg(_orgId, sink) {
       await sink.write({ table: `${moduleKey}_widget`, row: { id: "1", name: "alpha" } });
       await sink.write({ table: `${moduleKey}_widget`, row: { id: "2", name: "beta" } });

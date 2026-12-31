@@ -587,6 +587,8 @@ export function createDrizzleM29Store(db: DbClient, storeDeps: DrizzleM29StoreDe
             typeof storeDeps.credentialCipher === "function"
               ? storeDeps.credentialCipher()
               : storeDeps.credentialCipher;
+          // The row id is generated here, before the insert, so the sealed bundle can be bound to the row it is stored in.
+          const credentialId = randomUUID();
           let secretCipher = digest;
           if (cipher && args.kind === "mllp_client_cert") {
             try {
@@ -602,11 +604,13 @@ export function createDrizzleM29Store(db: DbClient, storeDeps: DrizzleM29StoreDe
               orgId,
               "external_feed_credential.secret",
               args.secret,
+              credentialId,
             );
           }
           const [row] = await tx
             .insert(CRED)
             .values({
+              id: credentialId,
               feedId,
               organizationId: orgId,
               kind: args.kind,

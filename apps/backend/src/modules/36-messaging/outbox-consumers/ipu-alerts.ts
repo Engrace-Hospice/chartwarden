@@ -144,6 +144,7 @@ function planFor(event: DispatchableOutboxEvent): IpuAlertPlan {
     case "m37.shift.rn_uncovered": {
       const unitId = requireString(p, "unitId", name);
       const hourStartAt = requireString(p, "hourStartAt", name);
+      const episodeId = requireString(p, "episodeId", name);
       return {
         // The spec's block-severity alert (`critical` on the legacy ladder): no RN on shift this hour.
         severity: "critical",
@@ -152,6 +153,7 @@ function planFor(event: DispatchableOutboxEvent): IpuAlertPlan {
         safe: {
           unitId,
           hourStartAt,
+          episodeId,
           deepLink: "/ipu",
           message:
             "No RN is on shift for this inpatient unit this hour; admissions, transfers and restraints are blocked until coverage is restored.",

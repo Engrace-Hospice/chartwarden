@@ -10,6 +10,7 @@
 // call opens its own `withOrgContext` transaction before touching an order.
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import type { StuckTransmissionRecovery } from "../stuck-transmission-recovery";
 import type { ActiveOrgListPort } from "./standing-spawn-worker";
 
@@ -59,7 +60,8 @@ export function registerM11StuckTransmissionWorker(deps: StuckTransmissionWorker
 
 export async function scheduleM11StuckTransmission(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M11_STUCK_TRANSMISSION_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "every-15-minutes",
     {},
     {

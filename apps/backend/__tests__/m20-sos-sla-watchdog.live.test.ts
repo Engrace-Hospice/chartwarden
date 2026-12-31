@@ -415,6 +415,7 @@ describe.skipIf(!DB_URL)("F-111 M20 SOS SLA watchdog cron — LIVE Postgres", ()
     const sealed = await ciphers.cipher.encrypt({
       organizationId: ORG_A,
       plaintext: JSON.stringify({ name: "Pat Example", phone, relationship: "spouse" }),
+      column: "safety_emergency_contact_consent.scope_detail_contact",
     });
     await admin.query(
       `INSERT INTO safety_emergency_contact_consent

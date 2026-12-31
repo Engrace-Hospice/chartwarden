@@ -21,12 +21,13 @@ export const SECRET_WORDS = String.raw`[A-Za-z0-9_]*(?:DATABASE_URL|SECRET|TOKEN
 
 /**
  * The repo's own key-encryption and administrative variables (the names of the `.env.example` files): a key-encryption key
- * (`M34_TENANT_KEK`, `M35_PSEUDONYM_KEY_KEK`, their `_RETIRED` twins), the admin, platform and destruction database URLs, the Redis
+ * (`M34_TENANT_KEK`, `M35_PSEUDONYM_KEY_KEK`, their `_RETIRED` twins, and the retired list of an encryption key such as
+ * `TWO_FACTOR_ENCRYPTION_KEY_RETIRED`), the admin, platform and destruction database URLs, the Redis
  * URL and an alert webhook URL (they carry a password or a token), a key ring, the sealed DoseSpot tenant configs, an APNs key and a service-account JSON.
  * Printing one is an ask, not a deny (wave 10, B9; round-7 R7-ADV-14): the documented seed workflow passes M34_TENANT_KEK from
  * the api container, so a human approves a deliberate one. The names `SECRET_WORDS` matches before keep their deny.
  */
-export const GUARDED_WORDS = String.raw`[A-Za-z0-9_]*(?:_KEK(?:_RETIRED)?|DATABASE_(?:ADMIN|PLATFORM|DESTRUCTION|AUDIT_ARCHIVE)_URL|REDIS_URL|WEBHOOK_URL|KEYRING|TENANT_CONFIGS|KEY_P8|SERVICE_ACCOUNT_JSON|SUBSCRIPTION_KEY(?:_PRODUCTION|_SANDBOX)?)`;
+export const GUARDED_WORDS = String.raw`[A-Za-z0-9_]*(?:_KEK(?:_RETIRED)?|_KEY_RETIRED|DATABASE_(?:ADMIN|PLATFORM|DESTRUCTION|AUDIT_ARCHIVE)_URL|REDIS_URL|WEBHOOK_URL|KEYRING|TENANT_CONFIGS|KEY_P8|SERVICE_ACCOUNT_JSON|SUBSCRIPTION_KEY(?:_PRODUCTION|_SANDBOX)?)`;
 
 /** What prints or serializes its argument, with the open parenthesis (or the space of a `puts X`). */
 const SINK = String.raw`\b(?:print|pprint|repr|str|json\.dumps?|console\.(?:log|info|warn|error|dir|table)|JSON\.stringify|Object\.(?:keys|values|entries|fromEntries)|puts|pp|p|say|echo|write)\b\s*\(?\s*`;

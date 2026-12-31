@@ -905,7 +905,11 @@ describe.skipIf(!DB_URL)("F-236 — DocLens intake job + live M32 pipeline — L
       });
       const envelope = row.rows[0].prompt_payload_cipher as Buffer;
       expect(envelope.toString("utf8")).not.toContain("Mae Doclens");
-      const plain = await createAiPayloadCipher(keys).decrypt(ORG_A, envelope);
+      const plain = await createAiPayloadCipher(keys).decrypt(
+        ORG_A,
+        envelope,
+        "ai_invocation.prompt_payload_cipher",
+      );
       expect(plain).toContain("Mae Doclens");
       const ledger = await admin.query(
         "SELECT input_tokens, output_tokens FROM ai_token_ledger WHERE organization_id=$1",

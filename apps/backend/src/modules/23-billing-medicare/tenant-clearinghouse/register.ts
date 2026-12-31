@@ -12,6 +12,16 @@ import {
   platformFallbackFromEnv,
 } from "./choice";
 
+/**
+ * The M23 filing services' outside-biller decision, resolved from the same live tenant choice that the
+ * clearinghouse resolver uses. Resolve the seam per call so this stays safe across boot ordering and
+ * reads the persisted choice on every request; an explicit `outside` row wins over platform fallback.
+ */
+export function createM23BillsOutsidePort(): (organizationId: string) => Promise<boolean> {
+  return async (organizationId) =>
+    (await getSeam("TenantClearinghouseReader").choiceForOrg(organizationId)).vendor === "outside";
+}
+
 export function registerM23TenantClearinghouseSeams(deps: {
   readonly db?: DbClient;
   readonly env: Readonly<Record<string, string | undefined>>;

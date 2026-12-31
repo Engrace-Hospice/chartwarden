@@ -11,13 +11,31 @@
 //         read as a production key) fails authentication.
 // Fail-closed: an unopenable envelope throws one generic error and never yields an empty secret; plaintext is never put in
 // an error, a log line or an audit row.
+//
+// SECOND FORMAT (`M23_SECRET_SEAL_SCHEME=ring`, ../secret-ring.ts): new values are sealed under the TENANT's key-ring DEK as
+// `<DEK version>:<base64 envelope>`, bound to the organization, `tenant_clearinghouse_config.id`, the column and the row's vendor and
+// mode. `decrypt` opens either format by the shape of the stored value (a `<DEK version>:` prefix is a ring value; the legacy format is
+// plain base64 and never has a colon) and a ring value that does not open throws the same single message as a legacy one.
+// `secret_dek_version` then records the FORMAT (2); the DEK version is the stored prefix. Fingerprints are unaffected: they derive from
+// the master key and a plaintext, whichever format the secret is stored in.
 import { Buffer } from "node:buffer";
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import type { TenantClearinghouseMode, TransmittingClearinghouseVendor } from "@chartwarden/types";
 import { STRICT_KEY_LIST_PROBLEM, parseStrictKeyList } from "../../../bootstrap/strict-key-base64";
 import { MAC_SECRET_KEK_ENV, loadMacSecretKek } from "../routes/secret-cipher";
+import {
+  type M23SecretSealScheme,
+  type M23SecretSlot,
+  type ResealedSecret,
+  type SecretKeyProvider,
+  buildSecretRing,
+  isRingSecret,
+  m23SecretSealSchemeFromEnv,
+} from "../secret-ring";
 
 export const CLEARINGHOUSE_SECRET_CIPHER_VERSION = 1;
+/** What `secret_dek_version` records for a ring value: the format. Which DEK version sealed it is the stored prefix. */
+export const CLEARINGHOUSE_SECRET_RING_FORMAT_VERSION = 2;
 const NONCE_LEN = 12;
 const TAG_LEN = 16;
 const KEY_LEN = 32;
@@ -49,7 +67,41 @@ export interface CredentialFingerprint {
 export interface ClearinghouseSecretContext {
   readonly vendor: TransmittingClearinghouseVendor;
   readonly mode: TenantClearinghouseMode;
+  /**
+   * `tenant_clearinghouse_config.id`: the row the secret is stored in (generated before the first insert). The legacy format ignores
+   * it; the ring format binds it and refuses a context without one.
+   */
+  readonly rowId?: string;
 }
+
+/** The cipher the composition root and the backfill build: the port plus the format choice and the move onto the tenant ring. */
+export interface ClearinghouseSecretRingCipher extends ClearinghouseSecretCipher {
+  /** The format `encrypt` writes. */
+  readonly scheme: M23SecretSealScheme;
+  /** The DEK version a ring value written now carries. Throws when the tenant has no usable ring. */
+  activeKeyId(organizationId: string): Promise<string>;
+  /** Move one stored value onto the tenant's ACTIVE DEK, whatever the scheme. Writes nothing; the caller does the compare-and-set. */
+  reseal(
+    organizationId: string,
+    context: ClearinghouseSecretContext,
+    stored: string,
+  ): Promise<ResealedSecret>;
+}
+
+export interface ClearinghouseSecretCipherOptions {
+  /** Default `legacy`. The composition root passes the scheme read from `M23_SECRET_SEAL_SCHEME`. */
+  readonly scheme?: M23SecretSealScheme;
+  /** The tenant key ring. Without one a ring operation throws. */
+  readonly keys?: SecretKeyProvider;
+}
+
+/** What a ring value is bound to, spelled the way the legacy format spells it (lowercase ids). */
+const ringSlot = (organizationId: string, context: ClearinghouseSecretContext): M23SecretSlot => ({
+  kind: "clearinghouse",
+  organizationId: organizationId.toLowerCase(),
+  rowId: (context.rowId ?? "").toLowerCase(),
+  bindings: { vendor: context.vendor, mode: context.mode },
+});
 
 export interface ClearinghouseSecretCipher {
   encrypt(
@@ -135,9 +187,46 @@ const fingerprintKeyOf = (key: Buffer): FingerprintKey => {
 export function buildClearinghouseSecretCipher(
   kek: Buffer,
   retiredSubkeys: readonly Buffer[] = [],
-): ClearinghouseSecretCipher {
+  options: ClearinghouseSecretCipherOptions = {},
+): ClearinghouseSecretRingCipher {
   if (kek.length !== KEY_LEN) throw new Error(`clearinghouse secret KEK must be ${KEY_LEN} bytes`);
   const root = Buffer.from(kek);
+  const scheme = options.scheme ?? "legacy";
+  const ring = buildSecretRing(options.keys);
+
+  async function legacyDecrypt(
+    organizationId: string,
+    context: ClearinghouseSecretContext,
+    sealed: string,
+  ): Promise<string> {
+    const raw = Buffer.from(sealed, "base64");
+    if (raw.length < MIN_ENVELOPE_LEN || raw[0] !== CLEARINGHOUSE_SECRET_CIPHER_VERSION) {
+      throw new Error("clearinghouse secret cipher: ciphertext did not open");
+    }
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      deriveDek(root, organizationId),
+      raw.subarray(1, 1 + NONCE_LEN),
+    );
+    decipher.setAAD(aadFor(organizationId, context));
+    decipher.setAuthTag(raw.subarray(raw.length - TAG_LEN));
+    try {
+      return Buffer.concat([
+        decipher.update(raw.subarray(1 + NONCE_LEN, raw.length - TAG_LEN)),
+        decipher.final(),
+      ]).toString("utf8");
+    } catch {
+      // one generic refusal: the node error text is not an oracle
+      throw new Error("clearinghouse secret cipher: ciphertext did not open");
+    }
+  }
+
+  /** Either format, by the shape of the stored value. A ring refusal is an `M23SecretRingError`, a legacy one a plain error. */
+  const readAny = (organizationId: string, context: ClearinghouseSecretContext, sealed: string) =>
+    isRingSecret(sealed)
+      ? ring.open(ringSlot(organizationId, context), sealed)
+      : legacyDecrypt(organizationId, context, sealed);
+
   const current = fingerprintKeyOf(deriveFingerprintSubkey(root));
   const keys: FingerprintKey[] = [current];
   for (const retired of retiredSubkeys) {
@@ -153,7 +242,19 @@ export function buildClearinghouseSecretCipher(
     fingerprints(vendor, accountKey) {
       return keys.map((k) => ({ keyId: k.keyId, fingerprint: k.mac(vendor, accountKey) }));
     },
+    scheme,
+    activeKeyId: (organizationId) => ring.activeKeyId(organizationId.toLowerCase()),
+    reseal: (organizationId, context, stored) =>
+      ring.reseal(ringSlot(organizationId, context), stored, (value) =>
+        readAny(organizationId, context, value),
+      ),
     async encrypt(organizationId, plaintext, context) {
+      if (scheme === "ring") {
+        return {
+          cipher: await ring.seal(ringSlot(organizationId, context), plaintext),
+          dekVersion: CLEARINGHOUSE_SECRET_RING_FORMAT_VERSION,
+        };
+      }
       const nonce = randomBytes(NONCE_LEN);
       const cipher = createCipheriv("aes-256-gcm", deriveDek(root, organizationId), nonce);
       cipher.setAAD(aadFor(organizationId, context));
@@ -170,38 +271,29 @@ export function buildClearinghouseSecretCipher(
       };
     },
     async decrypt(organizationId, context, sealed) {
-      const raw = Buffer.from(sealed, "base64");
-      if (raw.length < MIN_ENVELOPE_LEN || raw[0] !== CLEARINGHOUSE_SECRET_CIPHER_VERSION) {
-        throw new Error("clearinghouse secret cipher: ciphertext did not open");
-      }
-      const decipher = createDecipheriv(
-        "aes-256-gcm",
-        deriveDek(root, organizationId),
-        raw.subarray(1, 1 + NONCE_LEN),
-      );
-      decipher.setAAD(aadFor(organizationId, context));
-      decipher.setAuthTag(raw.subarray(raw.length - TAG_LEN));
       try {
-        return Buffer.concat([
-          decipher.update(raw.subarray(1 + NONCE_LEN, raw.length - TAG_LEN)),
-          decipher.final(),
-        ]).toString("utf8");
+        return await readAny(organizationId, context, sealed);
       } catch {
-        // one generic refusal: the node error text is not an oracle
+        // One message for every refusal, whichever format the value is in.
         throw new Error("clearinghouse secret cipher: ciphertext did not open");
       }
     },
   };
 }
 
-/** The production binding over the shared KEK; undefined when unset (credential writes then answer 503). */
+/**
+ * The production binding over the shared KEK and `M23_SECRET_SEAL_SCHEME`; undefined when the KEK is unset (credential writes then
+ * answer 503). `keys` is the tenant key ring, bound lazily by the composition root.
+ */
 export function buildClearinghouseSecretCipherFromEnv(
   env: Readonly<Record<string, string | undefined>>,
-): ClearinghouseSecretCipher | undefined {
+  keys?: SecretKeyProvider,
+): ClearinghouseSecretRingCipher | undefined {
   if (!env[MAC_SECRET_KEK_ENV]?.trim()) return undefined;
   return buildClearinghouseSecretCipher(
     loadMacSecretKek(env[MAC_SECRET_KEK_ENV]),
     retiredFingerprintSubkeys(env),
+    { scheme: m23SecretSealSchemeFromEnv(env), ...(keys ? { keys } : {}) },
   );
 }
 

@@ -6,7 +6,8 @@
 // `portal_document_upload` provenance table either (the manifest owns exactly the three PHI tables — ADR-0005),
 // so this core owns only the §7.8 step-1 VALIDATION gate + the outbox-event plan:
 //   • byte size ≤ min(50 MB platform floor, tenant cap)         → else UPLOAD_TOO_LARGE (413)
-//   • declared MIME ∈ {PDF, JPEG, PNG, HEIC, TIFF}              → else UPLOAD_MIME_NOT_ALLOWED (415)
+//   • declared MIME ∈ {PDF, JPEG, PNG, TIFF}                    → else UPLOAD_MIME_NOT_ALLOWED (415)
+//     (HEIC is not accepted: M22 files only PDF/JPEG/PNG/TIFF/DOCX and the image metadata stripper reads only JPEG/PNG/TIFF)
 //   • server-side magic-byte prefix matches the declared MIME   → else UPLOAD_MAGIC_BYTE_MISMATCH (415)
 // A clean upload plans `m31.portal_document.upload_started` (at mint) + `m31.portal_document.uploaded` (once
 // M22 intake ACKs); a rejected one plans `m31.portal_document.upload_rejected` with a SANITIZED reason (§7.8
@@ -26,14 +27,12 @@ const PORTAL_UPLOAD_MIME_ALLOWLIST = [
   "application/pdf",
   "image/jpeg",
   "image/png",
-  "image/heic",
   "image/tiff",
 ] as const;
 
 export type PortalUploadMime = (typeof PORTAL_UPLOAD_MIME_ALLOWLIST)[number];
 
-/** The magic-byte signatures per allowed MIME (first bytes of the file). HEIC's `ftyp` box begins at byte 4,
- *  so it is matched as a substring within the first 12 bytes rather than a strict prefix. */
+/** The magic-byte signatures per allowed MIME (first bytes of the file). */
 const MAGIC_PREFIXES: Readonly<Record<PortalUploadMime, readonly number[][]>> = {
   "application/pdf": [[0x25, 0x50, 0x44, 0x46]], // %PDF
   "image/jpeg": [[0xff, 0xd8, 0xff]],
@@ -42,7 +41,6 @@ const MAGIC_PREFIXES: Readonly<Record<PortalUploadMime, readonly number[][]>> = 
     [0x49, 0x49, 0x2a, 0x00], // little-endian
     [0x4d, 0x4d, 0x00, 0x2a], // big-endian
   ],
-  "image/heic": [], // ftyp box — matched specially below (substring 'ftyp' in the first 12 bytes)
 };
 
 /** The §7.8 upload validation input — the caller reads size + declared MIME + a magic-byte prefix off the
@@ -76,17 +74,8 @@ function isAllowedMime(mime: string): mime is PortalUploadMime {
   return (PORTAL_UPLOAD_MIME_ALLOWLIST as readonly string[]).includes(mime);
 }
 
-/** Does the file's leading bytes match one of the declared MIME's magic signatures? HEIC matches on the
- *  `ftyp` box appearing within the first 12 bytes (its brand follows). */
+/** Does the file's leading bytes match one of the declared MIME's magic signatures? */
 export function magicBytesMatch(mime: PortalUploadMime, magic: readonly number[]): boolean {
-  if (mime === "image/heic") {
-    const ftyp = [0x66, 0x74, 0x79, 0x70]; // 'ftyp'
-    const window = magic.slice(0, 12);
-    for (let i = 0; i + ftyp.length <= window.length; i++) {
-      if (ftyp.every((b, j) => window[i + j] === b)) return true;
-    }
-    return false;
-  }
   return MAGIC_PREFIXES[mime].some((sig) => sig.every((b, i) => magic[i] === b));
 }
 
@@ -126,7 +115,7 @@ export function planDocumentUpload(input: PortalUploadInput): PortalUploadPlan {
   requirePortalWrite(
     isAllowedMime(input.declaredMime),
     "UPLOAD_MIME_NOT_ALLOWED",
-    "That file type is not accepted. Allowed types: PDF, JPEG, PNG, HEIC, TIFF.",
+    "That file type is not accepted. Allowed types: PDF, JPEG, PNG, TIFF. HEIC photos are not accepted: share the photo as a JPEG (on iPhone, Settings > Camera > Formats > Most Compatible).",
   );
   const mime = input.declaredMime;
 

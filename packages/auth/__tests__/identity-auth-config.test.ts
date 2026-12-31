@@ -66,6 +66,27 @@ describe("createIdentityAuth — plugin wiring (AUTH-T05)", () => {
   });
 });
 
+describe("a password reset ends the account's other sessions", () => {
+  it("revokes every session on reset (Better Auth defaults to leaving them alive)", () => {
+    expect(auth.options.emailAndPassword?.revokeSessionsOnPasswordReset).toBe(true);
+  });
+});
+
+describe("passkeys require user verification", () => {
+  // Better Auth sets `requireUserVerification` on BOTH the registration and the authentication check only when the
+  // configured `userVerification` is exactly "required", and sends the same value to the browser in the options. A
+  // presence-only assertion (no PIN or biometric) must not count as a proved factor.
+  const passkeyOptions = (
+    (auth.options.plugins ?? []).find((plugin) => plugin.id === "passkey") as unknown as {
+      options: { authenticatorSelection?: { userVerification?: string } };
+    }
+  ).options;
+
+  it("requires user verification at registration and authentication", () => {
+    expect(passkeyOptions.authenticatorSelection?.userVerification).toBe("required");
+  });
+});
+
 describe("native origins stay separate from browser/WebAuthn origins", () => {
   const env = {
     NODE_ENV: "production",

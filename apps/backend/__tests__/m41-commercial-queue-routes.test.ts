@@ -67,6 +67,7 @@ function makeServer() {
     lifecycle: {} as never,
     authorizations: {} as never,
     submissions: {} as never,
+    claimStatus: {} as never,
   });
   return app;
 }

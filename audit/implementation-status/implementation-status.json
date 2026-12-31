@@ -111,15 +111,15 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 98,
-        "enriched": 98
+        "routes": 100,
+        "enriched": 100
       },
       "screens": true,
       "tests": true,
       "adapter": null,
       "liveInfra": {
-        "tables": 20,
-        "covered": 20
+        "tables": 21,
+        "covered": 21
       }
     },
     {
@@ -151,8 +151,8 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 70,
-        "enriched": 70
+        "routes": 71,
+        "enriched": 71
       },
       "screens": true,
       "tests": true,
@@ -711,8 +711,8 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 215,
-        "enriched": 215
+        "routes": 221,
+        "enriched": 221
       },
       "screens": true,
       "tests": true,
@@ -738,8 +738,8 @@
       "tests": true,
       "adapter": null,
       "liveInfra": {
-        "tables": 27,
-        "covered": 27
+        "tables": 29,
+        "covered": 28
       }
     },
     {
@@ -811,8 +811,8 @@
       "migration": true,
       "routes": true,
       "enriched": {
-        "routes": 31,
-        "enriched": 31
+        "routes": 33,
+        "enriched": 33
       },
       "screens": true,
       "tests": true,

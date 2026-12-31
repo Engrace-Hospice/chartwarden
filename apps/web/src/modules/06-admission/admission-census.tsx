@@ -25,6 +25,7 @@ import type { JSX, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSession } from "../../shell/session";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { ADMISSION_TONE, stateLabel as enumLabel } from "./admission-status";
 import { AdmissionsTabs, Avatar, Filter, Stat } from "./admissions-chrome";
 
@@ -114,7 +115,7 @@ export function AdmissionCensus(): JSX.Element {
   const [retryKey, setRetryKey] = useState(0);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
 
-  const [state, setState] = useState("");
+  const [state, setState] = useSearchParamState("state");
   const [source, setSource] = useState("");
   const [range, setRange] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");

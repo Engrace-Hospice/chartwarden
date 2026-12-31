@@ -44,7 +44,7 @@ describe("deploy/production/nginx/chartwarden-platform.conf", () => {
     expect(baa).toContain("proxy_read_timeout 90s;");
   });
 
-  it("the snippet carries all eight proxy directives, the stripped actor assertion and the REPLACED X-Forwarded-Host included", () => {
+  it("the snippet carries all ten proxy directives, the stripped actor assertion and internal credential headers and the REPLACED X-Forwarded-Host included", () => {
     const snippet = withoutComments(
       readFileSync(join(NGINX, "chartwarden-platform-proxy.conf"), "utf8"),
     );
@@ -55,6 +55,8 @@ describe("deploy/production/nginx/chartwarden-platform.conf", () => {
     expect(directives).toEqual([
       "proxy_pass http://127.0.0.1:3000;",
       'proxy_set_header X-CW-Actor-Assertion "";',
+      'proxy_set_header X-Internal-Service-Token "";',
+      'proxy_set_header X-Internal-Org-Id "";',
       "proxy_http_version 1.1;",
       "proxy_set_header Host $host;",
       "proxy_set_header X-Forwarded-Host $host;",
@@ -98,6 +100,20 @@ describe("deploy/production/nginx/chartwarden-platform.conf", () => {
       'install -m 0644 "$SOURCE_DIR/nginx/chartwarden-platform-limits.conf" /etc/nginx/conf.d/chartwarden-platform-limits.conf';
     expect(bootstrap).toContain(install);
     expect(bootstrap.indexOf(install)).toBeLessThan(bootstrap.indexOf("nginx -t"));
+  });
+
+  // certbot edits these vhosts in place (adds the TLS server blocks), so a re-run of bootstrap must keep an existing one.
+  it("bootstrap keeps an app, api, portal or platform vhost that is already on the host", () => {
+    const bootstrap = readFileSync(join(ROOT, "deploy/production/bootstrap-vps.sh"), "utf8");
+    expect(bootstrap).toContain(
+      'if [ -e "$vhost_available" ] || [ -L "$vhost_available" ] || [ -e "$vhost_enabled" ] || [ -L "$vhost_enabled" ]; then',
+    );
+    for (const name of ["frontend", "backend", "portal", "platform"]) {
+      expect(bootstrap, name).toMatch(new RegExp(`^\\s*install_vhost ${name} `, "m"));
+      expect(bootstrap, name).not.toMatch(
+        new RegExp(`> /etc/nginx/sites-available/chartwarden-${name}\\.conf`),
+      );
+    }
   });
 
   it("the SPA location replaces X-Forwarded-Host too, as the tenant vhost does", () => {

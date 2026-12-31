@@ -132,6 +132,7 @@ function makeServer() {
     assembly: {} as never,
     lifecycle: {} as never,
     authorizations: {} as never,
+    claimStatus: {} as never,
   });
   return app;
 }

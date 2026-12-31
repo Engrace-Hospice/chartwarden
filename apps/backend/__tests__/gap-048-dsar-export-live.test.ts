@@ -68,12 +68,13 @@ const ACTOR_MEMBERSHIP = "44444444-4444-4444-4444-444444444444";
 function fakeShard(moduleKey: string): TenantExportShard {
   return {
     moduleKey,
+    coversChartData: true,
     async streamShardForOrg() {
       return { rowCount: 0, tableCount: 0, sha256: "unused" };
     },
     async streamDsarShardForPatient(_orgId, patientId, sink) {
       await sink.write({ resourceType: "Observation", id: `${moduleKey}-1`, subject: patientId });
-      return { resourceCount: 1, sha256: "unused" };
+      return { resourceCount: 1, sha256: "unused", partTwoRedactionApplied: true };
     },
   };
 }

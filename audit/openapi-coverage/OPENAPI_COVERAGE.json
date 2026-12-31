@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2170,
-    "enriched": 2170,
+    "routes": 2181,
+    "enriched": 2181,
     "deficit": 0,
-    "mutating": 1244,
+    "mutating": 1250,
     "mutatingNoBody": 1,
-    "gets": 872,
+    "gets": 877,
     "getsNoResponse": 10
   },
   "modules": [
@@ -51,10 +51,10 @@
     },
     {
       "module": "06-admission",
-      "routes": 98,
-      "enriched": 98,
+      "routes": 100,
+      "enriched": 100,
       "deficit": 0,
-      "mutating": 72,
+      "mutating": 74,
       "mutatingNoBody": 0,
       "gets": 26,
       "getsNoResponse": 0
@@ -71,10 +71,10 @@
     },
     {
       "module": "08-encounters",
-      "routes": 70,
-      "enriched": 70,
+      "routes": 71,
+      "enriched": 71,
       "deficit": 0,
-      "mutating": 39,
+      "mutating": 40,
       "mutatingNoBody": 0,
       "gets": 30,
       "getsNoResponse": 0
@@ -351,12 +351,12 @@
     },
     {
       "module": "36-messaging",
-      "routes": 215,
-      "enriched": 215,
+      "routes": 221,
+      "enriched": 221,
       "deficit": 0,
-      "mutating": 107,
+      "mutating": 109,
       "mutatingNoBody": 0,
-      "gets": 90,
+      "gets": 94,
       "getsNoResponse": 1
     },
     {
@@ -401,12 +401,12 @@
     },
     {
       "module": "41-billing-commercial",
-      "routes": 31,
-      "enriched": 31,
+      "routes": 33,
+      "enriched": 33,
       "deficit": 0,
-      "mutating": 18,
+      "mutating": 19,
       "mutatingNoBody": 0,
-      "gets": 13,
+      "gets": 14,
       "getsNoResponse": 0
     },
     {

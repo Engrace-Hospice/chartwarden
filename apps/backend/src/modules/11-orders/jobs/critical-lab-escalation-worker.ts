@@ -5,6 +5,7 @@
 import type { DbClient } from "@chartwarden/db";
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type QuarantinedCritical, sweepQuarantinedCriticalLabs } from "../critical-lab-result";
 import type { ActiveOrgListPort } from "./standing-spawn-worker";
 
@@ -55,7 +56,8 @@ export async function scheduleM11CriticalLabEscalation(
   connection: ConnectionOptions,
 ): Promise<Queue> {
   const queue = new Queue(M11_CRITICAL_LAB_ESCALATION_QUEUE, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "tick",
     {},
     {

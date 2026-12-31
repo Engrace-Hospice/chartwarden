@@ -13,8 +13,11 @@ export {
 } from "./batch-identity";
 // F-235 (#248) — the §7.1 W1 steps 11–13 chart writeback (DocLens → M5 demographics; A1 + B).
 export {
+  CANDIDATE_VALUE_SEAL_SCHEME_ENV,
   type CandidateValueCipher,
+  type CandidateValueCipherOptions,
   type CandidateValueKeyProvider,
+  candidateValueSealSchemeFromEnv,
   createCandidateValueCipher,
 } from "./candidate-value-cipher";
 // F-238 — the coding checks' ICD-10-CM port over M38's TerminologyProvider seam.

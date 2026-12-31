@@ -246,6 +246,7 @@ export const M37_OUTBOX_EVENTS: ModuleEventContribution = [
       unitId: id,
       organizationId: id,
       hourStartAt: iso,
+      episodeId: id,
       coveredHours: Type.Optional(count),
       totalHours: Type.Optional(count),
     }),

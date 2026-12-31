@@ -287,6 +287,8 @@ export interface EncounterView {
   readonly version: number;
   readonly authoredByUserId: string;
   readonly isF2f: boolean;
+  /** The M6 face-to-face row this note is linked to; null = none. */
+  readonly faceToFaceEncounterId: string | null;
   readonly signedAt: string | null;
   readonly cosignedAt: string | null;
   /** How the visit was delivered; null = unknown, never read as in person (migration 1510). */
@@ -591,6 +593,13 @@ export interface EncounterRouteService {
     actor: SigningActor,
     args: { visitModality: EncounterVisitModality },
   ): Promise<{ visitModality: EncounterVisitModality; visitModalityConfirmedAt: string }>;
+  /** Link a DRAFT face-to-face note to the M6 F2F row it documents (the row is checked through M6's reader seam). */
+  linkFaceToFace(
+    organizationId: string,
+    encounterId: string,
+    faceToFaceEncounterId: string | undefined,
+    actorUserId?: string,
+  ): Promise<{ encounterId: string; faceToFaceEncounterId: string }>;
   lateEntryOverride(
     organizationId: string,
     encounterId: string,
@@ -901,6 +910,7 @@ const toView = (r: EncounterRecord): EncounterView => ({
   version: r.version,
   authoredByUserId: r.authoredByUserId,
   isF2f: r.isF2f,
+  faceToFaceEncounterId: r.faceToFaceEncounterId,
   signedAt: r.signedAt,
   cosignedAt: r.cosignedAt,
   visitModality: r.visitModality ?? null,
@@ -1491,6 +1501,18 @@ export function createInMemoryEncounterBackend(seed: EncounterRouteSeed = {}): {
       r.visitModality = args.visitModality;
       r.visitModalityConfirmedAt = confirmedAt;
       return { visitModality: args.visitModality, visitModalityConfirmedAt: confirmedAt };
+    },
+
+    // ponytail: no M6 rows in memory, so only the note-side rules; the row is checked in the DB service.
+    async linkFaceToFace(organizationId, encounterId, faceToFaceEncounterId) {
+      const r = load(organizationId, encounterId);
+      if (r.status !== "draft") {
+        throw new EncounterStateError("ILLEGAL_TRANSITION", "only a draft note can be linked");
+      }
+      if (faceToFaceEncounterId === undefined) throw new NotFoundError("face_to_face_encounter");
+      r.faceToFaceEncounterId = faceToFaceEncounterId;
+      r.isF2f = true;
+      return { encounterId, faceToFaceEncounterId };
     },
 
     async lateEntryOverride(organizationId, encounterId, _args) {

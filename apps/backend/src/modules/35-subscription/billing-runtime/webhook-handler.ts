@@ -254,7 +254,7 @@ export async function runWebhookHandlerSweep(
       if (!INVOICE_EVENT_STATUS[row.eventType]) {
         ignored += 1;
       } else {
-        const event = JSON.parse(deps.cipher.decrypt(row.payloadCiphertext)) as Json;
+        const event = JSON.parse(deps.cipher.decrypt(row.payloadCiphertext, row.id)) as Json;
         const invoice = obj(obj(event.data).object);
         const customer = str(invoice.customer);
         const owner = customer

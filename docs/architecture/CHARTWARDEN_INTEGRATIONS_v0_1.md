@@ -60,6 +60,8 @@
 
 **Changelog:**
 
+- **2026-12-11 (no version bump):** §3.7 gains a transport rule for inbound webhook senders: verify delivery to a TLS 1.3-only endpoint with the sender's own test event before enabling it. "Last reviewed" is unchanged.
+- **2026-12-10 (no version bump):** §3.10 records the transport key-exchange posture of DoseSpot, the claims clearinghouse, Anthropic and the off-site backup storage as classical until the vendor upgrades. "Last reviewed" is unchanged.
 - **v0.1:** Initial integration catalog. Establishes the cross-cutting integration patterns, the master integration inventory, the BAA register, the credential/secrets model, the consolidated webhook catalog, the per-integration contracts, the failure/degraded-mode matrix, and per-integration tenant onboarding flows.
 
 **Scope distinction:** This document is the **vendor- and protocol-facing contract layer**. It owns the *what* and *how* of each external connection. It is the document referenced when:
@@ -233,10 +235,11 @@ Every integration inherits these patterns unless its §6 section explicitly over
 For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth):
 
 - **Signature verification** on every request using the vendor's signing scheme; reject unsigned/invalid.
-- **Replay protection** via timestamp tolerance + persisted event-ID dedup (idempotent handlers).
+- **Replay protection** via timestamp tolerance + persisted event-ID dedup (idempotent handlers), where the vendor signs a timestamp or an event id. A vendor that signs neither (Twilio, Postmark) is held to its signature, or IP allowlist plus bearer token, and a forward-only idempotent state reconcile; an unsigned header is never used as a freshness check (SYSTEM_DESIGN §6.7, M36 §4.9.1).
 - **Allowlisting** of source where the vendor publishes stable egress ranges; otherwise rely on signature.
 - Handlers are **idempotent** — the same event delivered twice produces one effect.
 - Webhook receipt is audited; PHI-bearing webhook bodies (DoseSpot) are processed inside the perimeter and never logged in the clear (Pino redaction rules, Security Hardening).
+- **Transport:** before enabling any inbound webhook sender, verify that it delivers to a TLS 1.3-only endpoint with its own test event (the edge refuses TLS 1.2). Documented to support TLS 1.3 for webhook delivery: Stripe, Twilio. Not settled (no vendor statement found): Postmark, DoseSpot, Claim.MD, Daily.co; ask the vendor and test before enabling, with the revert block ready (host runbook `docs/runbooks/host-nginx-openssl-35.md`, 7.3).
 
 ### 3.8 Observability Per Integration
 
@@ -250,6 +253,19 @@ For every inbound webhook (DoseSpot, Stripe, Twilio status, Postmark, telehealth
 - PHI leaves the perimeter only to PHI-cleared, BAA-covered destinations, and only the minimum necessary (architecture §164.502(b)).
 - **Redaction-before-send** for Anthropic per AI Governance — narrative content is sent under ZDR + redaction rules; this catalog enforces the *wire* contract, AI Governance owns the *redaction policy*.
 - **No-PHI-in-payload rule** for Twilio/Postmark/Web Push is enforced in the notification builder: outbound notifications carry "You have a new message" + authenticated deep link, never clinical content (architecture Module 36 HIPAA constraints).
+
+### 3.10 Transport Key Exchange of External Partners (post-quantum posture)
+
+The edge offers a hybrid post-quantum key exchange (`X25519MLKEM768`, with `X25519` and `prime256v1` as the classical fallback) to inbound clients ([SECURITY_HARDENING §4.3](./CHARTWARDEN_SECURITY_HARDENING_v0_2.md)); a host nginx on Ubuntu 24.04 needs a privately built OpenSSL 3.5.x for it, and the operator then owns that OpenSSL's patching (§4.3, "OpenSSL on the host nginx"). The other direction, ChartWarden's calls to its external partners, is recorded as **classical until the vendor upgrades**. That is a working assumption, not a measurement: a key exchange needs both ends, so it depends on the partner's TLS terminator accepting the hybrid group and on ChartWarden's own outbound TLS client offering it, and nothing in this repository configures or tests either. A partner behind a current CDN may already negotiate the hybrid group. Recorded 2026-12-10 so a security review gets an exact answer rather than an implied "post-quantum everywhere". This subsection adds no inventory row and changes no contract in §6.
+
+|Partner|Inventory row|PHI?|Recorded posture|
+|-------|-------------|----|----------------|
+|DoseSpot|1 (§6.1)|Yes|Classical until DoseSpot upgrades|
+|Claims clearinghouse (Stedi or Claim.MD, per tenant)|35 (§6.26)|Yes|Classical until the clearinghouse upgrades|
+|Anthropic API|16 (§6.16)|Yes (with ZDR + redaction)|Classical until Anthropic upgrades|
+|Off-site backup storage (the Object Lock bucket in `deploy/production/README.md`, "Backups and restore")|none (infrastructure, not an integration)|Yes (backups are encrypted before upload)|Classical until the storage provider upgrades|
+
+Nothing is actionable on the ChartWarden side. To measure a row, run `openssl s_client -connect <vendor-host>:443 -groups X25519MLKEM768 -tls1_3` from a client with OpenSSL 3.5 or newer: a `Negotiated TLS1.3 group: X25519MLKEM768` line means that partner accepts the group, and the row and the date above change. That shows the partner's side only: whether ChartWarden's own outbound TLS client offers the group has not been verified.
 
 -----
 
@@ -576,12 +592,12 @@ Each section follows the same shape: **Purpose · Direction & protocol · Endpoi
 - **Rate-limit posture:** NPPES public-API throttling; adapter paces + caches aggressively (provider data is slow-changing).
 - **Failure handling:** Tier 4; validation rule degrades to `warn` with cached data when NPPES is unreachable.
 
-### 6.21 Telehealth Video — Daily.co (Module 31; decided — ADR-0041)
+### 6.21 Telehealth Video — self-hosted LiveKit target, Daily.co legacy adapter (Module 31; decided — ADR-0041)
 
-- **Purpose:** Video visits embedded in scheduling; audio-only fallback. Vendor-pluggable behind `packages/telehealth-client`; default **Daily.co (ADR-0041)** with Twilio Video / native WebRTC as interface-conformant scaffolds.
+- **Purpose:** Video visits embedded in scheduling; audio-only fallback. Vendor-pluggable behind `packages/telehealth-client`. The decided target media service is **self-hosted LiveKit** (ADR-0041, amended 2026-12-23; not built or enabled). **Daily.co** remains as the legacy adapter behind the same port; Twilio Video / native WebRTC are interface-conformant scaffolds. LiveKit Cloud is excluded for production and for any patient information.
 - **Direction & protocol:** Bidirectional REST (room/token creation) + WebRTC media + webhooks (room events).
 - **Credential model:** Platform or per-tenant (finalized at tenant onboarding per ADR-0041) API key; short-lived room tokens minted per visit.
-- **BAA / PHI:** Video stream is PHI; BAA required (gated on ADR-003 vendor selection).
+- **BAA / PHI:** Video stream is PHI; a BAA is required with every party that carries the media (ADR-0041).
 - **Sandbox vs prod:** Vendor sandbox; synthetic visits.
 - **Webhooks (inbound):** Room lifecycle (joined/left/ended); signature-verified, idempotent.
 - **Retry/idempotency:** Room creation idempotent per `telehealth_visit_id`.
@@ -691,7 +707,7 @@ The per-integration input to CHARTWARDEN_DR_BCP §2 vendor-outage response. "Deg
 |Print/mail vendor|4|Statement/letter mailing|Queue render+mail; retry within SLA|(internal; mailing-lag alert)|
 |Fax/email ingest|3|Inbound document ingest|Vendor re-sends; manual upload unaffected|(no user-visible block)|
 |External triage vendor|2|After-hours triage|Fall back to on-call supervisor + tenant emergency number (ADR-0009 degraded fallback)|"After-hours triage degraded — calls routed to on-call supervisor"|
-|HIBP|4|Password breach check|Accept password, flag for async re-check (M02-F10)|(silent; no block on password set)|
+|HIBP|4|Password breach check|Fail closed: sign-up and password change, reset or set are refused until the check succeeds; sign-in unaffected|"Failed to check password. Please try again later."|
 |Outbound HL7 ORM (labs)|3|Lab order transmission|Order queues; M11 lab-transmission retry; results path unaffected|(no care block; transmission-lag alert)|
 |MAC / esMD / QIC filing channels|2|Nothing is transmitted today|Filing is made outside ChartWarden; the attempt is `needs_manual` with a guided checklist, and a missing receipt raises the nightly `submission.proof_missing` alert|"Electronic channel not configured. Use guided manual submission."|
 
@@ -748,7 +764,7 @@ the consuming module ships:
 |ADR|Affects|This catalog section|Decision needed|
 |---|-------|---------------------|----------------|
 |ADR-001|Stripe plan model (per-seat / per-patient-month / hybrid)|§6.11|Determines usage-metering wiring|
-|ADR-003|Telehealth vendor — **RESOLVED (ADR-0041): Daily.co default**|§6.21|Remaining: BAA execution + credential scope at onboarding|
+|ADR-003|Telehealth vendor — **RESOLVED (ADR-0041, amended 2026-12-23): self-hosted LiveKit target, Daily.co legacy adapter**|§6.21|Remaining: BAA execution + credential scope at onboarding|
 |ADR-005|CAHPS vendor default|§6.8|Sets the default partner + BAA|
 |ADR-006|EPCS certification timeline|§6.1|Enables controlled-substance prescribing path|
 |ADR-007|Routing provider (Mapbox vs OSRM self-hosted)|§6.22|Decides whether patient addresses leave the perimeter + BAA need|

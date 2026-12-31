@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   CASCADE_CONSUMERS,
   CONSENT_TYPE_STRUCTURE,
@@ -248,7 +249,8 @@ export interface ConsentWriteOutboxPort {
 }
 
 export interface ConsentInternalNotesCipher {
-  encrypt(organizationId: string, plaintext: string): Promise<string>;
+  /** `rowId` is the `consent_record` id the sealed notes are stored on; the cipher is bound to it. */
+  encrypt(organizationId: string, rowId: string, plaintext: string): Promise<string>;
 }
 
 /** M5's id-only existence read (#1205): the draft needs to know the patient is there and not erased, never who they are. */
@@ -388,6 +390,7 @@ export function createDbConsentRouteService(
 
   const sealNotes = async (
     organizationId: string,
+    rowId: string,
     plaintext: string | null | undefined,
   ): Promise<string | null | undefined> => {
     if (plaintext === undefined) return undefined;
@@ -398,7 +401,7 @@ export function createDbConsentRouteService(
         "tenant DEK cipher is not bound; internal consent notes were not stored",
         503,
       );
-    return deps.cipher.encrypt(organizationId, plaintext);
+    return deps.cipher.encrypt(organizationId, rowId, plaintext);
   };
 
   return {
@@ -452,7 +455,9 @@ export function createDbConsentRouteService(
     async createDraft(organizationId, input): Promise<ConsentRecordView> {
       const now = new Date();
       const effectiveAt = new Date(input.effectiveAt ?? now.toISOString());
-      const notesCipher = await sealNotes(organizationId, input.internalNotesPlaintext);
+      // The id is minted here (not by the column default) so the sealed notes can be bound to the row they land on.
+      const consentId = randomUUID();
+      const notesCipher = await sealNotes(organizationId, consentId, input.internalNotesPlaintext);
       const sd = validateSurvivesDeath(input.typeKey, input.survivesDeath ?? false);
       if (!sd.ok) refuse(sd);
       if (deps.patientReader) {
@@ -536,6 +541,7 @@ export function createDbConsentRouteService(
         const [inserted] = await tx
           .insert(CR)
           .values({
+            id: consentId,
             organizationId,
             patientId: input.patientId,
             typeKey: input.typeKey,
@@ -791,7 +797,7 @@ export function createDbConsentRouteService(
     // legally-operative record, so they fail clear. The CHILD-row writes (recipients, DPOA agents,
     // the tenant overlay) carry neither the DEK nor the supersession chain and ARE live below.
     async updateDraft(organizationId, consentId, input): Promise<ConsentRecordView> {
-      const notesCipher = await sealNotes(organizationId, input.internalNotesPlaintext);
+      const notesCipher = await sealNotes(organizationId, consentId, input.internalNotesPlaintext);
       return withOrgContext(db, { organizationId, userId: "" }, async (tx) => {
         const current = (
           await tx

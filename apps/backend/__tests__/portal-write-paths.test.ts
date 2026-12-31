@@ -16,7 +16,6 @@ import {
   PortalWriteError,
   createInMemoryCaregiverSessionPort,
   createPortalCaregiverSessionResolver,
-  magicBytesMatch,
   planAmendmentRequest,
   planCaregiverAttestation,
   planDocumentUpload,
@@ -302,12 +301,21 @@ describe("§7.8 document upload → M22 intake", () => {
     expect(plan.mime).toBe("application/pdf");
   });
 
-  it("matches HEIC by its ftyp box within the first 12 bytes", () => {
+  it("refuses HEIC with a clear error: M22 cannot file it and the image stripper does not read it, so it would only fail later", () => {
     const heic = [0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63];
-    expect(magicBytesMatch("image/heic", heic)).toBe(true);
-    expect(magicBytesMatch("image/heic", [0x00, 0x00, 0x00, 0x18, 0x6d, 0x6f, 0x6f, 0x76])).toBe(
-      false,
-    );
+    const refused = () =>
+      planDocumentUpload({
+        orgId: "org-1",
+        patientId: "pat-1" as never,
+        portalAccountId: "acct-1",
+        byteSize: 1024,
+        declaredMime: "image/heic",
+        magicBytes: heic,
+        patientDischargedReadOnly: false,
+      });
+    expectCode(refused, "UPLOAD_MIME_NOT_ALLOWED");
+    expect(() => refused()).toThrow(/JPEG/);
+    expect(() => refused()).toThrow(/Most Compatible/);
   });
 
   it("refuses uploads while discharged-read-only", () => {

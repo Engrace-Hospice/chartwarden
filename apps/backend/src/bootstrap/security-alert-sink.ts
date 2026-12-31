@@ -77,6 +77,9 @@ export function buildSecurityAlertSink(opts?: {
           occurredAt: now().toISOString(),
         }),
         signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+        // closed before any answer, which would deliver this alert twice from one attempt.
+        keepalive: false,
         // A 307/308 would replay the body (org, user and event ids) at wherever it points: an operator's URL is the destination.
         redirect: "error",
       });

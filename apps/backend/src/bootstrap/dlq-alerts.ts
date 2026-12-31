@@ -70,6 +70,9 @@ export function buildDlqPromotionSink(opts?: {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(event),
+      // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+      // closed before any answer, which would deliver this alert twice from one attempt.
+      keepalive: false,
     }).catch((err) => {
       log(`⚠️  DLQ alert webhook delivery failed: ${safeErrorMessage(err)}`);
     });

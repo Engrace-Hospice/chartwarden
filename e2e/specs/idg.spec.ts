@@ -81,6 +81,14 @@ test.describe("IDG", () => {
     test.setTimeout(180_000);
     await signInAs(page, PRESCRIBER_ACCOUNT());
 
+    // The seeded meeting starts minutes after the seed ran, but the screen reads from local midnight, so a run that
+    // crosses midnight would not list it. Ask for the window from two days back; the screen itself is unchanged.
+    await page.route("**/api/v1/idg/schedule?*", (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.set("from", new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString());
+      return route.continue({ url: url.toString() });
+    });
+
     // The one seeded meeting, in session. Filtered on the state as well, so a re-run against an
     // already-adjourned database fails HERE — visibly — rather than somewhere further down.
     await page.goto(`/idg/schedule?location=${LOCATION_MAIN_ID}`);

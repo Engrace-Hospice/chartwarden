@@ -30,9 +30,10 @@ import type { CSSProperties, JSX } from "react";
 // Skip (the §4.1 route-3 ceremony). A terminal row (completed / skipped / expired) offers neither,
 // because the server refuses both — offering a control the server will refuse is the F-007 rule.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { NameLabel, matchesAllTokens, patientNameOf } from "../../shell/name-display";
 import { usePatientNames } from "../../shell/patient-names";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { type HopeAction, HopeActionModal } from "./hope-action-modal";
 import { type RfaKind, withRequestTimeout } from "./hope-api";
 import { HopeListReadState } from "./hope-read-state";
@@ -68,8 +69,10 @@ function bucketOf(row: ScheduleRow, nowMs: number): Exclude<Bucket, ""> {
 export function HopeDashboard(): JSX.Element {
   const client = useApiClient();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const focusScheduleId = searchParams.get("focus");
   const [items, setItems] = useState<ScheduleRow[]>([]);
-  const [filter, setFilter] = useState<Bucket>("");
+  const [filter, setFilter] = useSearchParamState("filter");
   const [rfaFilter, setRfaFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -383,7 +386,13 @@ export function HopeDashboard(): JSX.Element {
                             false,
                             true,
                           )}
-                          style={{ cursor: "pointer" }}
+                          style={{
+                            cursor: "pointer",
+                            background:
+                              row.id === focusScheduleId
+                                ? "color-mix(in srgb, var(--color-warning) 14%, transparent)"
+                                : undefined,
+                          }}
                         >
                           <td>
                             <div style={primaryCellStyle}>

@@ -16,6 +16,7 @@ import {
 } from "@chartwarden/saas-tenant-platform";
 import { withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { M34_JOB_SCHEDULES, M34_QUEUES } from "./index";
 
 const SYSTEM_USER_ID = "";
@@ -190,7 +191,8 @@ export function registerM34BundleExpiryWorker(deps: BundleExpiryWorkerDeps): Wor
  */
 export async function scheduleM34BundleExpiryJob(connection: ConnectionOptions): Promise<Queue> {
   const queue = new Queue(M34_QUEUES.bundleExpirySweep, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     { repeat: { pattern: M34_JOB_SCHEDULES.bundleExpirySweep }, removeOnComplete: true },

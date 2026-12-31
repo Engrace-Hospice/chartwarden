@@ -365,6 +365,23 @@ describe.skipIf(!DB_URL)("GAP-007 membership_role.scope — LIVE Postgres", () =
       await app.close();
     });
 
+    it("answers another organisation's membership exactly like a missing one and stores nothing", async () => {
+      const app = makeServer();
+      const missingMembership = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+      const foreign = await post(app, ids.memberBMembership, { roleId: ids.roleOrgWide });
+      const missing = await post(app, missingMembership, { roleId: ids.roleOrgWide });
+      expect(foreign.statusCode).toBe(404);
+      expect(missing.statusCode).toBe(404);
+      expect(foreign.json().error.code).toBe(missing.json().error.code);
+      expect(foreign.json().error.message).toBe(missing.json().error.message);
+      const { rows } = await admin.query(
+        "SELECT 1 FROM membership_role WHERE membership_id = $1 AND role_id = $2",
+        [ids.memberBMembership, ids.roleOrgWide],
+      );
+      expect(rows).toHaveLength(0);
+      await app.close();
+    });
+
     it("accepts a conforming grant and the stored row satisfies the CHECK", async () => {
       const app = makeServer();
       const res = await post(app, ids.memberMembership, {

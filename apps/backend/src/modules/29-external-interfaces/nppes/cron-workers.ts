@@ -29,6 +29,7 @@ import type { DbClient } from "@chartwarden/db";
 import type { NppesSyncKind, NppesSyncRunId, NppesSyncTrigger } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { NppesClient, type NppesClientConfig } from "./nppes-client";
 import { type NppesOutboxPublishPort, buildNppesOutboxSink } from "./outbox-sink";
 import { NPPES_SYNC_SCHEDULE } from "./schedule";
@@ -138,7 +139,8 @@ export function registerNppesSyncWorker(deps: NppesSyncWorkerDeps): Worker[] {
  */
 export async function scheduleNppesSyncJob(connection: ConnectionOptions): Promise<Queue[]> {
   const queue = new Queue<NppesSyncJobData>(NPPES_SYNC_SCHEDULE.queueName, { connection });
-  await queue.add(
+  await upsertRepeatingJob(
+    queue,
     "scheduled",
     {},
     {

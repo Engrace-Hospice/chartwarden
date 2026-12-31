@@ -96,6 +96,7 @@ export {
   createContextSessionResolver,
   createDbMfaEnrollmentReader,
   createDbMfaVerifier,
+  createDbRecentTotpProofReader,
   createDbSessionStepUpWriter,
   createDbStepUpSessionResolver,
 } from "./step-up-adapters-db";
@@ -142,7 +143,11 @@ export function mountSessionStepUpRoutes(
     meSessions: _dbStepUpSessionResolver(db),
     writer: _dbSessionStepUpWriter(db),
     enrollment: _dbMfaEnrollmentReader(db),
-    verifier: _dbMfaVerifier(db),
+    // Metadata only: outcome, fields and the key id moved to (no user id, key material or value), so a 2FA key rotation's
+    // progress is visible in the logs. A step-up TOTP re-seal happens only when TWO_FACTOR_SEAL_SCHEME=ring.
+    verifier: _dbMfaVerifier(db, {
+      onReseal: (event) => app.log.info({ twoFactorReseal: event }, "two-factor secret re-seal"),
+    }),
     challenges: redis
       ? createValkeyStepUpChallengeStore(redis)
       : createInMemoryStepUpChallengeStore(),
@@ -708,7 +713,7 @@ export {
 } from "./erasers/identity-eraser";
 export { type OrgDataWritten, createOrgDataWriteScope } from "./org-data-write-scope";
 
-export { createPortalInviteeUserPort } from "./portal-invitee-user";
+export { claimMailbox, createPortalInviteeUserPort } from "./portal-invitee-user";
 // ADR-0049 Phase 4 — the unauthenticated tenant-discovery routes + their database lookups (migration 1148).
 export { createDbPublicTenantLookups, createUserMayUseTenantHost } from "./public-tenant-db";
 // GAP-115 — the org-admin surface's published types (the cipher port the composition root binds).

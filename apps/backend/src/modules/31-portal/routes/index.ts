@@ -85,6 +85,12 @@ export interface PortalRouteDeps {
   /** The video vendor adapter (Daily.co default per D1); a fail-closed NOOP when absent. */
   readonly telehealth?: TelehealthAdapterPort;
   /**
+   * Re-reads telehealth consent once a join is recorded. When it is no longer live, ends the patient's open
+   * visits and returns true; throws when that cannot be decided or done. Either way no credential goes out.
+   * ABSENT => every join is refused.
+   */
+  readonly closeIfConsentLapsed?: (organizationId: string, patientId: string) => Promise<boolean>;
+  /**
    * Seals the operator's reason for an account suspend/reinstate (#117). ABSENT ⇒ those two routes
    * refuse with 503 rather than dropping the reason or writing it in the clear into a `_cipher` column
    * — the M32 R18 posture, for the same reason.

@@ -45,6 +45,13 @@ interface ReceiptRow {
   readonly outcome: "test_ack" | "malformed" | null;
 }
 
+/**
+ * What a `bound` payload ciphertext is tied to: the row's whole natural key (usage, account, event id), JSON-encoded so no
+ * choice of values can make two keys collide. The processing job and the receipt store both build it here.
+ */
+export const claimMdPayloadBinding = (usage: string, acctNumber: string, eventId: string): string =>
+  JSON.stringify([usage, acctNumber, eventId]);
+
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 
 function rowsOf(delivery: ClaimMdDelivery, rawBody: Buffer): ReceiptRow[] {
@@ -80,7 +87,10 @@ export function buildClaimMdReceiptStore(deps: ClaimMdReceiptDeps): ClaimMdRecei
     const rows = rowsOf(delivery, rawBody);
     const at = now();
     const values = rows.map((r) => {
-      const sealed = deps.cipher.encrypt(r.plaintext);
+      const sealed = deps.cipher.encrypt(
+        r.plaintext,
+        claimMdPayloadBinding(usage, r.acctNumber, r.eventId),
+      );
       return sql`(${usage}, ${r.acctNumber}, ${r.eventId}, ${r.remoteAcctNumber}, ${r.eventType}, ${r.eventTime},
         ${at}, ${at}, ${sha256(r.plaintext)}, ${sealed.ciphertext}, ${sealed.dekRef},
         ${r.outcome === null ? null : at}, ${r.outcome})`;

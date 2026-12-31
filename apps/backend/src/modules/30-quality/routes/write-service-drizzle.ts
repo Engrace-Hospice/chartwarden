@@ -28,6 +28,7 @@ import {
   CahpsRepository,
   type CahpsVendorAdapterId,
   CopComplianceRepository,
+  type IncidentKind,
   IncidentRepository,
   InfectionRepository,
   MeasureRecomputeQueueRepository,
@@ -207,6 +208,22 @@ function withSidecar(row: schema.IncidentReport, patch: IncidentSidecar): schema
   const { [SIDECAR_KEY]: _drop, ...rest } = row.kindData as Record<string, unknown>;
   void _drop;
   return { ...rest, [SIDECAR_KEY]: { ...readSidecar(row), ...patch } } as schema.IncidentKindData;
+}
+
+/**
+ * §4.2 per-kind validation, shared by create AND update (#1311): a present exposure subkind must be an
+ * allowed one. `submit` derives the V-15 mandatory-report gate from the stored subkind by exact string, so a
+ * value that is merely unrecognised (`NEEDLE_STICK`, a number) would switch the gate off. An absent (or
+ * null) subkind is left to the submit-time completeness check. The message never echoes the value (error envelopes carry
+ * codes, not record content).
+ */
+function assertAllowedExposureSubkind(
+  kind: IncidentKind,
+  data: Readonly<Record<string, unknown>>,
+): void {
+  if (kind !== "exposure_event" || data.subkind == null) return;
+  if (typeof data.subkind === "string" && isAllowedSubkind(kind, data.subkind)) return;
+  throw new ChartWardenError("VALIDATION_FAILED", "subkind is not a valid exposure subkind", 422);
 }
 
 // ── small mapping helpers ───────────────────────────────────────────────────────────────────────────
@@ -1582,19 +1599,7 @@ export function buildDrizzleM30WriteService(
       // 404 even if the route predicate was skipped. Checked BEFORE opening the transaction.
       await assertWritePatientInScope(actor, args.patientId, patientScope);
       return inOrgCtx(actor, async (tx) => {
-        // §4.2 per-kind validation: a present-but-disallowed exposure subkind is refused at create.
-        const subkind = typeof args.data.subkind === "string" ? args.data.subkind : undefined;
-        if (
-          args.kind === "exposure_event" &&
-          subkind !== undefined &&
-          !isAllowedSubkind(args.kind, subkind)
-        ) {
-          throw new ChartWardenError(
-            "VALIDATION_FAILED",
-            `'${subkind}' is not a valid exposure subkind`,
-            422,
-          );
-        }
+        assertAllowedExposureSubkind(args.kind, args.data);
         const providerEntityId = await resolveProviderEntityForSubject(
           providerEntity,
           tx,
@@ -1620,6 +1625,7 @@ export function buildDrizzleM30WriteService(
       return inOrgCtx(actor, async (tx) => {
         const repo = new IncidentRepository(tx);
         const row = await loadIncident(tx, actor, incidentId);
+        if (args.data !== undefined) assertAllowedExposureSubkind(row.kind, args.data);
         // `occurred_at` is the partition key — it cannot be moved here; only severity / kind_data edit.
         const kindData =
           args.data !== undefined

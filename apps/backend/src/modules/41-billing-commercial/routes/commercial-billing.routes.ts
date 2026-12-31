@@ -30,11 +30,16 @@ import type { CommercialAuthorizationService } from "../services/authorization-s
 import type { CommercialClaimAssemblyService } from "../services/claim-assembly";
 import type { CommercialClaimLifecycleService } from "../services/claim-lifecycle";
 import { type CommercialClaimReadService, toRunApiView } from "../services/claim-read-service";
+import type { CommercialClaimStatusService } from "../services/claim-status-service";
 import type { CommercialSubmissionService } from "../services/submission-service";
 import {
   AssembleCommercialClaimBodySchema,
   AuthorizationListQuerySchema,
   ClaimListQuerySchema,
+  CommercialClaimStatusCapabilityResponseSchema,
+  CommercialClaimStatusParamsSchema,
+  CommercialClaimStatusRequestBodySchema,
+  CommercialClaimStatusResponseSchema,
   CommercialPaymentReconciliationResponseSchema,
   IdParamsSchema,
   InDoubtSubmissionListQuerySchema,
@@ -56,6 +61,7 @@ export interface CommercialBillingRouteDeps {
   readonly authorizations: CommercialAuthorizationService;
   readonly reads: CommercialClaimReadService;
   readonly submissions: CommercialSubmissionService;
+  readonly claimStatus: CommercialClaimStatusService;
 }
 
 type Target = Record<string, unknown>;
@@ -123,7 +129,7 @@ export function registerCommercialBillingRoutes(
   app: FastifyInstance,
   deps: CommercialBillingRouteDeps,
 ): void {
-  const { assembly, lifecycle, authorizations, reads, submissions } = deps;
+  const { assembly, lifecycle, authorizations, reads, submissions, claimStatus } = deps;
 
   app.post(
     "/api/v1/billing/commercial/claims/assemble",
@@ -221,6 +227,46 @@ export function registerCommercialBillingRoutes(
     async (request) => {
       const { id } = parse(IdParamsSchema, request.params);
       return reads.getClaim(readActor(request), id);
+    },
+  );
+
+  app.get(
+    "/api/v1/billing/commercial/claims/:id/status-capability",
+    {
+      preHandler: [READ, CASELOAD("commercial_billing.read")],
+      schema: {
+        params: CommercialClaimStatusParamsSchema,
+        response: { 200: CommercialClaimStatusCapabilityResponseSchema },
+      },
+      config: { auditRead: { resourceKind: "commercial_claim", resourceIdParam: "id" } },
+    },
+    async (request) => {
+      const { id } = parse(CommercialClaimStatusParamsSchema, request.params);
+      return claimStatus.capability(readActor(request), id);
+    },
+  );
+
+  app.post(
+    "/api/v1/billing/commercial/claims/:id/status-inquiry",
+    {
+      preHandler: [
+        SUBMIT,
+        CASELOAD(COMMERCIAL_BILLING_PERMISSIONS.SUBMIT),
+        SUBMIT_STEP_UP,
+        NO_AI,
+        IDEMPOTENT,
+      ],
+      schema: {
+        params: CommercialClaimStatusParamsSchema,
+        body: CommercialClaimStatusRequestBodySchema,
+        response: { 200: CommercialClaimStatusResponseSchema },
+      },
+      config: { auditRead: { resourceKind: "commercial_claim", resourceIdParam: "id" } },
+    },
+    async (request) => {
+      const { id } = parse(CommercialClaimStatusParamsSchema, request.params);
+      parse(CommercialClaimStatusRequestBodySchema, request.body);
+      return claimStatus.request(writeActor(request), id);
     },
   );
 

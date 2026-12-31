@@ -190,6 +190,14 @@ export const M41_OUTBOX_EVENTS: ModuleEventContribution = [
       ]),
       /** Present only for an operator-driven closure (`abandoned_operator`, `abandoned_foreign_vendor` via the route). */
       operatorUserId: Type.Optional(id),
+      /** A fixed operator reason code; never free text. */
+      operatorReasonCode: Type.Optional(
+        Type.Union([
+          Type.Literal("foreign_stream_not_current_binding"),
+          Type.Literal("malformed_event_reviewed"),
+          Type.Literal("reconciled_outside_chartwarden"),
+        ]),
+      ),
     }),
     declaredConsumers: [],
     isOutboxOnly: true,

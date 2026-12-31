@@ -13,6 +13,7 @@ import type { RbacEngineHandle, SessionContextStore } from "@chartwarden/auth";
 // root does, then hands the registration into the boot gate before validateSeams()).
 import {
   LAB_RECOVERY_KEYS,
+  assertTwoFactorBootEnv,
   createAuditorSessionIssuer,
   createCredentialThrottle,
   createDbActorEnrichmentReader,
@@ -27,6 +28,7 @@ import {
   createPasswordVerifier,
   createTenantOriginMatcher,
   getIdentitySession,
+  passkeyAddedNotice,
   registerAbacRegistry,
   registerDbEffectivePermissionResolver,
   registerIdentityAuth,
@@ -60,10 +62,12 @@ import {
   setOutOfBandFallbackObserver,
   userRoom,
 } from "@chartwarden/messaging";
+import { imageMetadataStripEnabled } from "@chartwarden/shared/image-metadata";
 import {
   type PseudonymKeyProvider,
   createStripePaymentMethodVerifier,
   loadPseudonymKekRing,
+  pseudonymSealSchemeFromEnv,
 } from "@chartwarden/subscription-billing";
 import type { PlatformBypassAuditor } from "@chartwarden/tenancy";
 import {
@@ -131,6 +135,7 @@ import {
   createDrizzleFeatureFlagAdmin,
   createDrizzleFeatureFlagReader,
   createDrizzleFeatureFlagScopeLoader,
+  readPlatformGlobalFlag,
 } from "./bootstrap/feature-flag-store";
 // F-166 (#248) — M13's `m12.medication_order.active` materializer needs the order's location timezone.
 import { buildFoundationSiteReader } from "./bootstrap/foundation-site-reader";
@@ -140,6 +145,7 @@ import {
   sampleGeocodeCoverage,
   warnOnGeocodeCoverageGap,
 } from "./bootstrap/geocode-coverage";
+import { recordInMemoryAssertRelaxation } from "./bootstrap/in-memory-assert-relaxation";
 import {
   DEFAULT_RATE_LIMIT_TIERS,
   FHIR_TOKEN_ENDPOINT_ENABLED_ENV,
@@ -159,11 +165,13 @@ import {
   escalationRouterDenyStub,
   getSeam,
   integrationEnabled,
+  localProvisioningEnabled,
   noteInMemoryBinding,
   parsePlatformConsolePolicy,
   parseTenantBaseDomain,
   platformClaimMdAccountReference,
   platformConsoleRefusalAuditor,
+  rateLimitTiersFromEnv,
   registerEraser,
   registerSeam,
   webAppBaseUrlFromEnv,
@@ -269,6 +277,7 @@ import {
 import { buildSecurityAlertSink } from "./bootstrap/security-alert-sink";
 import { siteDisplayForOrg } from "./bootstrap/site-display-for-org";
 import { buildSoleTenantUserResolver } from "./bootstrap/sole-tenant-user-resolver";
+import { stepUpFreshFor } from "./bootstrap/step-up";
 import {
   createSyntheticBillingPreparationAccessReader,
   createSyntheticBillingTestAccessReader,
@@ -285,6 +294,10 @@ import {
   createAuthAuditSink,
 } from "./modules/02-identity/audit/auth-event-audit";
 import {
+  FACTOR_CHANGE_STEP_UP_KEY,
+  createFactorMutationGuard,
+} from "./modules/02-identity/factor-mutation-guard";
+import {
   createDbActiveMembershipLister,
   createMfaEnrolmentGate,
   createMfaRefusalAuditor,
@@ -292,6 +305,7 @@ import {
 import { recordMfaRelaxation } from "./modules/02-identity/mfa-relaxation";
 import {
   createDbMfaEnrollmentReader,
+  createDbRecentTotpProofReader,
   createDbSessionProofReader,
   createDbSessionStepUpWriter,
 } from "./modules/02-identity/step-up-adapters-db";
@@ -329,8 +343,12 @@ function criticalLabDepsFor(db: DbClient, app: { log: { warn: (o: object, m: str
   );
 }
 
-function m18CoordsCipher(): EvvCoordsCipher {
-  return createEvvCoordsCipher(m18CoordsKeys());
+/**
+ * The seal scheme (`M18_EVV_COORDS_SEAL_SCHEME`, read ONCE at boot by `main`) only matters to the capture, the one caller that seals a
+ * new coordinate; the readers pass nothing, because a read opens both formats whatever the scheme says.
+ */
+function m18CoordsCipher(scheme?: EvvCoordsCipherOptions["scheme"]): EvvCoordsCipher {
+  return createEvvCoordsCipher(m18CoordsKeys(), scheme === undefined ? {} : { scheme });
 }
 /** The same lazily-resolved M34 key ring, for the §4.8 `m18.dek-rotation` re-seal (consumer + daily sweep). */
 function m18CoordsKeys(): EvvCoordsKeyProvider {
@@ -403,6 +421,7 @@ import {
   ACK_PICKER_RATE_LIMIT_KEY_PREFIX,
   buildAckRateLimit,
 } from "./bootstrap/plugins/ack-rate-limit";
+import { limitVerificationSends } from "./bootstrap/plugins/endpoint-verification-rate-limit";
 import { buildGlobalSearchRateLimit } from "./bootstrap/plugins/global-search-rate-limit";
 import {
   ACK_BROADCAST_ROUTE_RATE_LIMIT,
@@ -429,6 +448,7 @@ import {
   createRouteRateLimit,
 } from "./bootstrap/plugins/route-rate-limit";
 import { buildUrgentRateLimit } from "./bootstrap/plugins/urgent-rate-limit";
+import { upsertRepeatingJob } from "./bootstrap/queue-scheduler";
 import {
   type RealtimeHandle,
   createRealtimeEmitter,
@@ -449,6 +469,7 @@ import { FUNERAL_LINK_TTL_SEC } from "./modules/02-identity/identity-ports";
 import {
   M2_OUTBOX_EVENTS,
   buildM2ConsentRevokedConsumer,
+  claimMailbox,
   createAuditorEnrolment,
   createAuditorLinkEmailDelivery,
   createDbCollaboratorLinkStore,
@@ -607,6 +628,7 @@ import {
   buildM6CarePlanAddendumConsumer,
   buildM6CoverageAddendumConsumer,
   buildM6DocumentBackrefConsumer,
+  buildM6F2fNoteAddendumConsumer,
   buildM6LevelOfCareChangeSignedConsumer,
   buildM6MedicareNoticeSource,
   buildM6ProposalAcceptedConsumer,
@@ -700,6 +722,7 @@ import {
   encounterIdsForVisitsForOrg,
   encounterVisitIdsForOrg,
   evaluateMemberClosure,
+  hearthnoteSealSchemeFromEnv,
   mountEncounterRoutes,
   readInHomeRespiteForBillingInTransaction,
   recordClosureRefusal,
@@ -818,6 +841,7 @@ import {
   buildM12RecertificationMedHxConsumer,
   buildM12ReconciliationDiscontinueConsumer,
   buildM12VerbalExpiredConsumer,
+  clinicSecretSealSchemeFromEnv,
   createBreakerEdgeRecorder,
   createDoseSpotClinicService,
   createDrizzleAdmissionIdForElectionPeriodPort,
@@ -838,6 +862,7 @@ import {
   describeM12AdapterPosture,
   describeM12EnvFallbackWarning,
   describeM12PlatformFlagWarnings,
+  doseSpotWebhookSealSchemeFromEnv,
   getDoseSpotNppesDirectory,
   getDoseSpotPhysicianDirectory,
   getDoseSpotPractitionerDirectory,
@@ -935,6 +960,7 @@ import {
   M16_OUTBOX_EVENTS,
   M16_PLATFORM_JOB_ID,
   MAILING_FILE_PURGE_EXECUTE_SUPPORTED,
+  bereavementSealSchemeFromEnv,
   buildDrizzleBereavementAbacResolver,
   buildDrizzleM16DraftService,
   buildDrizzleM16GroupService,
@@ -1004,6 +1030,7 @@ import {
 import { onTimeVisitCountsForOrg } from "./modules/17-scheduling/seams/drizzle-store";
 import {
   type EvvCoordsCipher,
+  type EvvCoordsCipherOptions,
   type EvvCoordsKeyProvider,
   M18_OUTBOX_EVENTS,
   buildEvvAggregatorDeps,
@@ -1017,6 +1044,7 @@ import {
   createDrizzleCoordsResealStore,
   createDrizzleEvvSeamStore,
   createEvvCoordsCipher,
+  evvCoordsSealSchemeFromEnv,
   isEvvDeviceAttestationEnforced,
   lazyEvvCoordsKeys,
   mountEvvRoutes,
@@ -1077,6 +1105,7 @@ import {
   createSafetyPolicyProvider,
   createSosRecipientCounter,
   denyStubSafetyAbacResolver,
+  fieldSafetySealSchemeFromEnv,
   lazyTenantKeys,
   mountM20Routes,
   registerFieldSafetyAbacPredicates,
@@ -1138,6 +1167,7 @@ import {
   buildM22MedicationListConsumer,
   buildPortalDisclosureReader,
   buildPortalUploadIntakePort,
+  candidateValueSealSchemeFromEnv,
   createCandidateValueCipher,
   createCodingTerminology,
   createDocLensIntakeEnqueue,
@@ -1256,6 +1286,7 @@ import {
   type ProviderCcnPort,
   buildClaim837iPartiesPortFactory,
   buildClaim837iProviderReader,
+  buildClaimF2fHold,
   buildClaimMdMedicareRoutingService,
   buildClaimPayerRouteStatus,
   buildClaimStateService,
@@ -1358,6 +1389,11 @@ import {
 import type { ClaimsRouteDeps } from "./modules/23-billing-medicare/routes/claims.routes";
 import type { OnboardingDataChangeGuard } from "./modules/23-billing-medicare/routes/onboarding-data-change";
 import { m23RouteClasses } from "./modules/23-billing-medicare/routes/route-classes";
+import { assertM23SecretBootEnv, lazySecretKeys } from "./modules/23-billing-medicare/secret-ring";
+import {
+  buildM23ApplicationNoticeWriteService,
+  buildM23ApplicationTransferNoticeService,
+} from "./modules/23-billing-medicare/services/application-notice-services";
 import {
   CLAIM_837I_PREVIEW_DISCLOSURE_PURPOSE,
   buildClaim837iPersistencePort,
@@ -1387,7 +1423,10 @@ import {
   type ClearinghouseOutboxPort,
   buildTenantClearinghouseOnboardingPort,
 } from "./modules/23-billing-medicare/tenant-clearinghouse/onboarding-port";
-import { registerM23TenantClearinghouseSeams } from "./modules/23-billing-medicare/tenant-clearinghouse/register";
+import {
+  createM23BillsOutsidePort,
+  registerM23TenantClearinghouseSeams,
+} from "./modules/23-billing-medicare/tenant-clearinghouse/register";
 import { createTenantClearinghouseRuntime } from "./modules/23-billing-medicare/tenant-clearinghouse/resolver";
 import { reportRevokedResponsesPending } from "./modules/23-billing-medicare/tenant-clearinghouse/revoked-responses-alert";
 import { buildOrgRouteKeyReader } from "./modules/23-billing-medicare/tenant-clearinghouse/route-key";
@@ -1413,6 +1452,7 @@ import {
   M24_OUTBOX_EVENTS,
   M24_PLATFORM_JOB_ID,
   M24_SUBMISSION_REQUEST_EVENTS,
+  assertM24CredentialBootEnv,
   buildCredentialCipherPort,
   buildDrizzleActivePeStatesLister,
   buildDrizzleCredentialResolver,
@@ -1434,6 +1474,7 @@ import {
   buildStateChannelHealthProbe,
   createChcPricingPreparationService,
   createDrizzleMedicaidRedactStore,
+  lazyCredentialKeys,
   mountM24Routes,
   registerM24AbacPredicates,
   registerM24CronWorkers,
@@ -1554,6 +1595,7 @@ import {
   createDrizzleCapRedactStore,
   createPsrFileStore,
   mountM26Routes,
+  psrSealSchemeFromEnv,
   registerCapErasers,
   registerM26AbacPredicates,
   registerM26CronWorkers,
@@ -1648,11 +1690,13 @@ import {
   createInboundCipher as createM29InboundCipher,
   createFeedRateLimiter as createM29OutboundRateLimiter,
   denyStubM29AbacResolver,
+  inboundSealSchemeFromEnv,
   lastCompletedNppesSyncAt,
   mountM29Routes,
   ormOutboundEvidenceForOrder,
   ormOutboundFeedsForOrders,
   outboundBaaCleared,
+  outboundSealSchemeFromEnv,
   primaryTaxonomyCode,
   probeTcpPort,
   registerM29AbacPredicates,
@@ -1668,6 +1712,7 @@ import {
   startParseWorker as startM29ParseWorker,
   wireM29Tenancy,
 } from "./modules/29-external-interfaces/index";
+import { cahpsSealSchemeFromEnv } from "./modules/30-quality/cahps/phi-cipher";
 import { buildM30CahpsWiring } from "./modules/30-quality/cahps/wiring";
 import {
   M30_OUTBOX_EVENTS,
@@ -1702,6 +1747,7 @@ import {
 } from "./modules/30-quality/index";
 import {
   M31_OUTBOX_EVENTS,
+  TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
   bindM31EventEmitter,
   buildDailyTelehealthAdapter,
   buildDrizzlePortalStore,
@@ -1718,19 +1764,26 @@ import {
   createPortalRoomCipher,
   denyStubPortalAbacResolver,
   mountM31Routes,
+  portalSealSchemeFromEnv,
   registerM31PublishedSeams,
   registerPortalAbacPredicates,
   registerPortalErasers,
+  seamPortalAbacPorts,
 } from "./modules/31-portal/index";
 // F-222 (#248) — M31's first cron: the daily post-discharge-grace sweep (replaces the unbuilt `m6.admission.discharged` push).
 import {
+  M31_CONSENT_LAPSED_CORRELATION_ID,
   M31_PLATFORM_JOB_ID,
+  createTelehealthConsentProbe,
+  endVisitsForRevokedConsent,
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
+  registerM31VendorSwitchOffWorker,
   scheduleM31LateJoinWatchdogJob,
   scheduleM31PostDischargeGraceJob,
   scheduleM31SignatureReminderJob,
+  scheduleM31VendorSwitchOffJob,
   wireM31Tenancy,
 } from "./modules/31-portal/jobs/index";
 import { buildM31EncounterSignedTelehealthConsumer } from "./modules/31-portal/outbox-consumers/m8-encounter-signed-telehealth";
@@ -1757,6 +1810,7 @@ import {
   M32_OUTBOX_EVENTS,
   M32_PLATFORM_JOB_ID,
   aiBackendConfigFromEnv,
+  aiPayloadSealSchemeFromEnv,
   buildConfiguredModelBackends,
   buildDrizzleAiPlatformAbacResolver,
   buildDrizzleM32ReadService,
@@ -1840,6 +1894,7 @@ import {
   createDrizzleSupportLedgerRecorder,
   createDrizzleTenantAccountFlagsService,
   createDrizzleWizardRunner,
+  createLocalInvitationDelivery,
   createM34ProvisionGateway,
   createOnboardingAdvancer,
   createOnboardingTenantReader,
@@ -1852,6 +1907,7 @@ import {
   getTenantKeyProvider,
   lockTenantOnboardingShared,
   m34ProvisionGatewayConfigFromEnv,
+  m34ProvisionJobCapabilities,
   m34ResolverExtension,
   mountTenantPlatformRoutes,
   patientBelongsToOrganizationOver,
@@ -1869,6 +1925,7 @@ import {
   registerM34TenantExportWorker,
   registerSaasTenantPlatformErasers,
   registerTenantPlatformAbacPredicates,
+  resolveLocalProvisioning,
   scheduleM34BundleExpiryJob,
   scheduleM34HelpRequestSweepJob,
   scheduleM34PlatformSweepJobs,
@@ -2191,6 +2248,8 @@ import {
   buildCommercialClaimAssemblyService,
   buildCommercialClaimLifecycleService,
   buildCommercialClaimReadService,
+  buildCommercialClaimStatusInquiryReader,
+  buildCommercialClaimStatusService,
   buildCommercialContextPort,
   buildCommercialRenderPorts,
   buildCommercialSubmissionService,
@@ -3119,6 +3178,7 @@ export function wireModuleSeams(
             dekForOrgVersion: (orgId, version) =>
               getTenantKeyProvider().dekForOrgVersion(orgId, version),
           },
+          sealScheme: aiPayloadSealSchemeFromEnv(process.env),
           flags: createDrizzleFeatureFlagReader(deps.db),
           backends: m32Backends,
           events: wiredM32Events,
@@ -3254,6 +3314,13 @@ export function wireModuleSeams(
   // to open rather than falling back to anything. M36 cannot import M34 (M34 dependsOn M36); this is the one binding.
   setMessageBodyKeyProvider(() => getTenantKeyProvider());
   assertM36BodyBootEnv(process.env); // a M36_BODY_SEAL_SCHEME typo, or ring without the KEK / platform pool, stops the boot
+  // M2 / ADR-0034 §3 — a TWO_FACTOR_SEAL_SCHEME typo, a malformed or duplicated TWO_FACTOR_ENCRYPTION_KEY(_RETIRED) entry, or
+  // a retired id colliding with the active one stops the boot (a dropped retired key would leave rows sealed under it unreadable).
+  assertTwoFactorBootEnv(process.env);
+  // M24 / ADR-0117 — an M24_CREDENTIAL_SEAL_SCHEME typo, or ring without the platform KEK / pool / legacy key, stops the boot.
+  assertM24CredentialBootEnv(process.env);
+  // M23 / ADR-0117 — an M23_SECRET_SEAL_SCHEME typo, or ring without the platform KEK / pool / legacy key, stops the boot.
+  assertM23SecretBootEnv(process.env);
   // ── TASK-001 ledger (production-readiness audit 2026-08-03, ARCH-003) ───────────────────────────
   // Every registrar above that STILL stands an in-memory store behind a published seam on a
   // db-present boot is recorded here, beside the wiring that chose it. A per-process Map wearing a
@@ -3511,12 +3578,13 @@ export function wireModuleErasers(
       : {},
   );
   registerEmarErasers(eraseDb ? { store: createDrizzleEmarEraseStore(eraseDb) } : {}); // M13 — `emar_record`
-  // M15-T06 — `discipline_plan_record` (per-PATIENT destruction-cert callback; scrubs the version
-  // `state_snapshot` + assessment `data` jsonb FIRST, deletes the discipline subtree, tombstones the plan
-  // roots for FK integrity; the workforce-scoped volunteer gate/ledger/hour rows survive, §8.5). The
-  // Drizzle store binds when a DB client is present; without one the slice's in-memory store stands.
+  // M15-T06 — `discipline_plan_record` (per-PATIENT destruction-cert callback; in one transaction scrubs the
+  // version `state_snapshot` + assessment `data` jsonb, deletes the discipline subtree and tombstones the plan
+  // roots for FK integrity; the workforce-scoped volunteer gate/ledger/hour rows survive, §8.5). Bound over
+  // `eraseDb` (migration 1632 grants the destruction role what it runs); without a DB client the slice's
+  // in-memory store stands.
   registerDisciplinePlanErasers(
-    deps.db ? { store: createDrizzleDisciplinePlanEraseStore(deps.db) } : {},
+    eraseDb ? { store: createDrizzleDisciplinePlanEraseStore(eraseDb) } : {},
   );
   // M16-T06 — `bereavement_record` (per-DECEDENT destruction-cert callback; shreds the contact channel
   // ciphers + the contact-log notes + the risk `risk_factors_jsonb` FIRST, deletes the survivor subtree,
@@ -3670,7 +3738,7 @@ type ProcessRole = "all" | "api" | "worker" | "listener";
  * this module can never trip that guard itself; calling the exported function directly sidesteps
  * that instead of duplicating ~1200 lines of composition-root wiring into a second file.
  */
-function buildFirstAdminAcceptanceService(deps: {
+export function buildFirstAdminAcceptanceService(deps: {
   db: DbClient;
   platformDb: DbClient;
   auditBypass: PlatformBypassAuditor<DbClient>;
@@ -3739,7 +3807,7 @@ function buildFirstAdminAcceptanceService(deps: {
                 .insert(schema.users)
                 .values({
                   email,
-                  emailVerified: true,
+                  emailVerified: false,
                   name: args.displayName ?? invitation.inviteeFullName,
                 })
                 .onConflictDoNothing({ target: schema.users.email });
@@ -3749,6 +3817,8 @@ function buildFirstAdminAcceptanceService(deps: {
                 .where(eq(schema.users.email, email))
                 .limit(1);
               if (!user) throw new Error("first-admin user resolution failed");
+              // The invitation is emailed to this address only, so redeeming it is the owner's proof.
+              await claimMailbox(tx as unknown as DbClient, user.id);
 
               let [membership] = await tx
                 .select()
@@ -4024,6 +4094,20 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // M4-T10 — fail closed if the consolidated audit action catalog has a D9 namespace/uniqueness
   // violation (§4.6.7) before the server serves a single request.
   assertAuditActionCatalog();
+  // ADR-0117 (WP4) — one seal scheme per module that is moving off its own dotted cipher (`legacy` by default; `ring` writes the shared
+  // ring value; reads open both). Read ONCE here: a typo in any of them stops the boot, and every cipher the module builds below
+  // gets the same value.
+  const m16SealScheme = bereavementSealSchemeFromEnv(process.env);
+  // M18_EVV_COORDS_SEAL_SCHEME (migration 1619 widened the one re-seal path to the ring value): the capture's coordinate, one string
+  // written into both `_cipher` columns. A typo stops the boot here.
+  const m18CoordsSealScheme = evvCoordsSealSchemeFromEnv(process.env);
+  const m22CandidateSealScheme = candidateValueSealSchemeFromEnv(process.env);
+  const m29InboundSealScheme = inboundSealSchemeFromEnv(process.env);
+  const m29OutboundSealScheme = outboundSealSchemeFromEnv(process.env);
+  const m30CahpsSealScheme = cahpsSealSchemeFromEnv(process.env);
+  const m31PortalSealScheme = portalSealSchemeFromEnv(process.env);
+  const m8HearthnoteSealScheme = hearthnoteSealSchemeFromEnv(process.env);
+  const m20SafetySealScheme = fieldSafetySealSchemeFromEnv(process.env);
   // CW-RUST-M02 P1 — the Bun→Rust bridge. Everything is OFF unless RUST_ROUTES / RUST_PARITY_SWEEP say otherwise, and a
   // bad bridge config refuses to boot (fail closed) rather than silently forwarding nothing.
   const rustBridgeConfig = parseRustBridgeConfig(process.env);
@@ -4058,10 +4142,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // tenant key ring, read per call so a deactivation or rotation takes effect on the very next call), layered IN FRONT of the env
   // map: a tenant WITH a row is served by the row alone, a tenant with none keeps its env entry (the demo tenant).
   const m12EnvConfig = createEnvTenantConfigResolver();
-  const m12ClinicCipher = buildClinicSecretCipher({
-    dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-    dekForOrgVersion: (orgId, version) => getTenantKeyProvider().dekForOrgVersion(orgId, version),
-  });
+  // DOSESPOT_CLINIC_SECRET_SEAL_SCHEME picks the format NEW clinic credentials are sealed in (legacy by default; a typo stops the boot here); reads open both.
+  const m12ClinicCipher = buildClinicSecretCipher(
+    {
+      dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+      dekForOrgVersion: (orgId, version) => getTenantKeyProvider().dekForOrgVersion(orgId, version),
+    },
+    { scheme: clinicSecretSealSchemeFromEnv(process.env) },
+  );
   const m12TenantConfig = dbHandle
     ? createLayeredTenantConfigResolver({
         source: createDrizzleTenantConfigSource({
@@ -4100,7 +4188,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const pseudonymKeyRing = loadPseudonymKekRing(process.env);
   const pseudonymKeyProvider: PseudonymKeyProvider =
     platformDbHandle && pseudonymKeyRing
-      ? createDrizzlePseudonymKeyProvider(platformDbHandle.db, pseudonymKeyRing)
+      ? // M35_PSEUDONYM_SEAL_SCHEME picks the format NEW key rows are sealed in (legacy by default; a typo stops the boot here); reads open both.
+        createDrizzlePseudonymKeyProvider(
+          platformDbHandle.db,
+          pseudonymKeyRing,
+          undefined,
+          pseudonymSealSchemeFromEnv(process.env),
+        )
       : {
           activeKey() {
             return Promise.reject(
@@ -4253,7 +4347,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // M24 (WX-PR-011) — the Oregon launch-gateway, gated the same way as M23's (unset in dev/test/CI so
   // nothing calls out by accident). The adapter registry always constructs (WA/ID/CA/NV deny-stubs register
   // regardless); only Oregon's wire I/O gets a real gateway when one resolves.
-  // GAP-146 — in production an unset M24_LAUNCH_GATEWAY_ENABLED means enabled (opt-out, like M23's switch).
+  // GAP-146 — M24 is opt-in in every environment: only the literal `true` in M24_LAUNCH_GATEWAY_ENABLED binds the gateway
+  // (unlike M23's opt-out switch); `withM24LaunchGatewayDefault` leaves the environment as given.
   const m24LaunchConfig = m24LaunchGatewayConfigFromEnv(
     withM24LaunchGatewayDefault(process.env) as NodeJS.ProcessEnv,
   );
@@ -4273,23 +4368,38 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m34ProvisionConfig = integrationEnabled(process.env, M34_PROVISION_GATEWAY_ENABLED_ENV)
     ? m34ProvisionGatewayConfigFromEnv(process.env)
     : null;
+  // Tenant host set: the first-admin link is `<tenant origin>/tenant-invite/<token>`; unset keeps M34_INVITATION_ACCEPT_URL.
+  // Shared by the gateway client and the in-process (local) invitation delivery below.
+  const m34AcceptBaseUrlFor =
+    parseTenantBaseDomain() && appOriginFor
+      ? async (orgId: string) => {
+          const origin = await appOriginFor(orgId);
+          return origin ? `${origin}/tenant-invite` : undefined;
+        }
+      : undefined;
   const m34ProvisionGateway = m34ProvisionConfig
-    ? createM34ProvisionGateway(
-        m34ProvisionConfig,
-        undefined,
-        // Tenant host set: the first-admin link is `<tenant origin>/tenant-invite/<token>`; unset keeps M34_INVITATION_ACCEPT_URL.
-        parseTenantBaseDomain() && appOriginFor
-          ? async (orgId) => {
-              const origin = await appOriginFor(orgId);
-              return origin ? `${origin}/tenant-invite` : undefined;
-            }
-          : undefined,
-      )
+    ? createM34ProvisionGateway(m34ProvisionConfig, undefined, m34AcceptBaseUrlFor)
     : null;
   const m34TenantStorageConfig = s3ObjectStoreConfigFromEnv(process.env);
   const m34TenantStorage = m34TenantStorageConfig
     ? createS3TenantStorageProvisioner(m34TenantStorageConfig)
     : null;
+  // Transactional email transport for reset + magic-link links (FB-T14). M36 OWNS outbound email
+  // (manifest VENDOR_ADAPTERS["postmark"] = packages/messaging; DR/INT #14), so auth's `EmailTransport`
+  // seam binds to M36's transport here — the bridge lives in the composition root, so neither M2 imports
+  // a vendor SDK nor takes a `dependsOn` edge on M36. A real Postmark/SES adapter plugs into M36's
+  // `provider` slot when M1 infra wires credentials; until then dev logs the link (console) and
+  // production drops it (no-op — a link in prod logs is a credential in logs).
+  // The Postmark adapter binds ONLY when POSTMARK_SERVER_TOKEN + a verified POSTMARK_FROM_ADDRESS are configured
+  // (credentials come from env alone; see 36-messaging/transactional-email-binding.ts). Otherwise it stays unbound:
+  // production keeps dropping email and the link-delivery routes keep answering 503, with a loud boot line.
+  // Bound here, ahead of the M34 provisioning gate below, because local provisioning needs to know whether the real
+  // provider is bound (a console or no-op transport must never carry a first-admin link).
+  const emailBinding = bindTransactionalEmail({
+    env: process.env,
+    log: (line) => process.stderr.write(`${line}\n`),
+  });
+  const emailTransport = emailBinding.emailTransport;
   // #105 — the same platform KEK the D5 seam resolves DEKs through (bound in wireModuleSeams above),
   // rebuilt here for the WRAP half: `tenant.provision` mints a tenant's first DEK and `tenant.dek_rotate`
   // mints its successors. Wrap and unwrap MUST come from the same adapter — a DEK wrapped by the gateway
@@ -4299,17 +4409,54 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m34KeyMaterial = m34PlatformKekRing
     ? createPlatformKekAdapter(m34PlatformKekRing)
     : m34ProvisionGateway?.keyMaterial;
+  // M34_LOCAL_PROVISIONING_ENABLED (opt-in, default off): `tenant.provision` ONLY, without the external gateway. The
+  // KEK ring wraps the first DEK (m34KeyMaterial), the S3 provisioner ensures the prefixes, and the first-admin
+  // invitation goes out through the bound M36 provider. Shred, storage destruction and DEK rotation are untouched and
+  // stay gateway-gated. It refuses to run beside a configured gateway (throws at boot, every environment).
+  const m34InvitationAcceptUrl = process.env.M34_INVITATION_ACCEPT_URL?.trim() ?? "";
+  const m34LocalProvisioning = resolveLocalProvisioning({
+    enabled: localProvisioningEnabled(process.env),
+    gatewayConfigured: m34ProvisionGateway !== null,
+    prerequisites: {
+      redisConnection: Boolean(queueConnection),
+      platformDatabase: Boolean(platformDbHandle),
+      tenantKekRing: m34PlatformKekRing !== null,
+      objectStorage: m34TenantStorage !== null,
+      emailProviderBound: emailBinding.providerBound,
+      acceptBaseUrl: m34InvitationAcceptUrl !== "",
+    },
+  });
+  if (m34LocalProvisioning.kind === "unbound") {
+    // Names only, never values. `tenant.provision` answers M34InfraPortUnbound until every one is present.
+    process.stderr.write(
+      `[m34:local-provisioning] M34_LOCAL_PROVISIONING_ENABLED is on but tenant.provision stays UNBOUND: missing ${m34LocalProvisioning.missing.join(", ")}\n`,
+    );
+  }
+  // The in-process invitation delivery; built only when the gate is open, so an unbound email provider can never
+  // reach it (and a console or no-op transport can never carry a first-admin link). A throw here (a non-https accept
+  // URL) refuses the boot rather than leave a half-bound capability.
+  const m34LocalInvitationDelivery =
+    m34LocalProvisioning.kind === "bound"
+      ? createLocalInvitationDelivery({
+          transport: emailBinding.linkEmailTransport,
+          acceptBaseUrl: m34InvitationAcceptUrl,
+          ...(m34AcceptBaseUrlFor ? { acceptBaseUrlFor: m34AcceptBaseUrlFor } : {}),
+        })
+      : null;
+  const m34InvitationDelivery = m34ProvisionGateway?.invitation ?? m34LocalInvitationDelivery;
+  const m34ProvisionCapabilities = m34ProvisionJobCapabilities({
+    queueBound: Boolean(queueConnection),
+    platformDbBound: Boolean(platformDbHandle),
+    tenantStorageBound: m34TenantStorage !== null,
+    destructionDbBound: Boolean(destructionDbHandle),
+    gatewayBound: m34ProvisionGateway !== null,
+    localProvisioning: m34LocalProvisioning,
+  });
   const m34ProvisionQueue =
-    queueConnection && platformDbHandle && m34ProvisionGateway && m34TenantStorage
+    queueConnection && m34ProvisionCapabilities.includes("tenant.provision")
       ? buildM34ProvisionQueue(queueConnection)
       : null;
-  if (m34ProvisionQueue) {
-    enableM34JobCapability("tenant.provision");
-  }
-  if (queueConnection && platformDbHandle && m34ProvisionGateway) {
-    enableM34JobCapability("tenant.dek_rotate");
-    if (destructionDbHandle) enableM34JobCapability("tenant.shred");
-  }
+  for (const capability of m34ProvisionCapabilities) enableM34JobCapability(capability);
   // TASK-040B (OPS-004) — a dedicated long-lived Redis connection the `/ready` probe PINGs (never
   // one of the per-queue BullMQ connections constructed below — those come and go with their
   // Worker/Queue lifecycle, and a health check should not race that). `lazyConnect` defers the
@@ -4416,7 +4563,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // boot every consumer resolves its binding PER ORGANIZATION (`clearinghouseBinding.forOrg`); the platform env binding
   // above then serves only the organizations named in CLEARINGHOUSE_ENV_FALLBACK_ORG_IDS (the demo tenant). Without a
   // database (slice boots) the platform binding stays the one binding, as before.
-  const clearinghouseSecretCipher = buildClearinghouseSecretCipherFromEnv(process.env);
+  // M23_SECRET_SEAL_SCHEME (legacy by default; `ring` writes under the tenant key ring, ADR-0117) chooses the format NEW secrets
+  // use; reads understand both. The ring is resolved per use (M34 registers its provider during boot, after this is built).
+  const m23SecretKeys = lazySecretKeys(() => getTenantKeyProvider());
+  const clearinghouseSecretCipher = buildClearinghouseSecretCipherFromEnv(
+    process.env,
+    m23SecretKeys,
+  );
   const clearinghouseFallback = platformFallbackFromEnv(process.env);
   const claimMdNoticeUploadsEnabled = process.env.M23_CLAIMMD_NOTICE_UPLOAD_ENABLED === "true";
   const noticeUploadWarnedOrgs = new Set<string>();
@@ -5046,6 +5199,29 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m32Events = createM32EventEmitter(bindCallerModule(txOutboxPublisher, "m32"));
   let m31Warn: (message: string, context: Record<string, string>) => void = (message, context) =>
     console.warn(message, context);
+  // The platform-global video switch: that row only, never a tenant's. The nil org id is just the RLS
+  // context the read needs. Shared by the per-call gate and the sweep that ends open visits.
+  const telehealthPlatformSwitchEnabled = async (): Promise<boolean> =>
+    dbHandle
+      ? (
+          await readPlatformGlobalFlag(
+            dbHandle.db,
+            "00000000-0000-0000-0000-000000000000",
+            TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+          )
+        ).enabled
+      : false;
+  let telehealthAdapter: ReturnType<typeof buildDailyTelehealthAdapter>;
+  const telehealthConsentActive = createTelehealthConsentProbe(getConsentEvaluator);
+  // One set of close deps for the join re-check and the revocation consumer (the adapter is read at call time).
+  const telehealthConsentCloseDeps = (db: DbClient) => ({
+    db,
+    events: m31Events,
+    vendor: telehealthAdapter,
+    roomCipher: createPortalRoomCipher(getTenantKeyProvider(), { scheme: m31PortalSealScheme }),
+    consentActive: telehealthConsentActive,
+    warn: (message: string, context: Record<string, string>) => m31Warn(message, context),
+  });
   const m31Events = dbHandle
     ? createM31EventEmitter({
         db: dbHandle.db,
@@ -5629,6 +5805,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     : null;
   const m26PsrFiles = m26PsrObjects
     ? createPsrFileStore({
+        // M26_PSR_SEAL_SCHEME picks the format NEW PS&R objects are written in (legacy by default; a typo stops the boot here); reads open both.
+        scheme: psrSealSchemeFromEnv(process.env),
         keys: {
           dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
           dekForOrgVersion: (orgId, version) =>
@@ -5663,7 +5841,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   const m35OutboxPublisher = bindCallerModule(txOutboxPublisher, "m35");
   // GAP-058 — Stripe bindings (all optional, each fail-closed when its env is absent) and the ONE audited
   // platform runner every M35 platform-table touch shares (admin routes, webhook ingest, workers).
-  const m35Stripe = loadM35StripeConfig(process.env);
+  // WEBHOOK_PAYLOAD_ACCEPT_V1=false: a refused `v1.` read is logged by vendor and running count only, never the row. The logger exists
+  // once buildServer has run, so the sink is bound there; a refusal happens in a worker, long after that.
+  let logWebhookV1Refusal: ((refusal: { vendor: string; count: number }) => void) | undefined;
+  const onWebhookV1Refused = (refusal: { vendor: string; count: number }) =>
+    logWebhookV1Refusal?.(refusal);
+  const m35Stripe = loadM35StripeConfig(process.env, onWebhookV1Refused);
   // Slice 5: a tenant that bills outside ChartWarden pays no billing percentage. The M34 wizard's post-commit clearinghouse sync and the
   // hourly statement sweep both set the billing mode to `none` through the pricing contract service, which is built later (when the pricing
   // routes mount; M34 has no edge to M35). A lost binding must be loud, never a silent no-op: `get()` throws and boot asserts it.
@@ -5698,7 +5881,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           fn,
         )
     : undefined;
-  const m23ClaimMdWebhook = claimMdWebhookConfigFromEnv(process.env, m23ClaimMdRunner);
+  const m23ClaimMdWebhook = claimMdWebhookConfigFromEnv(
+    process.env,
+    m23ClaimMdRunner,
+    onWebhookV1Refused,
+  );
   const m37OutboxPublisher = bindCallerModule(txOutboxPublisher, "m37");
   const m39OutboxPublisher = bindCallerModule(txOutboxPublisher, "m39");
   // GAP-101 — M36's first publisher: the out-of-band dispatcher + vendor-webhook reconcile emit
@@ -5773,13 +5960,30 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // ONE trimmed "is the key set" test for M24 and M23, so a whitespace-only value is "unset" for both.
   const billingCredentialKeyConfigured =
     (process.env.M24_CREDENTIAL_ENCRYPTION_KEY?.trim() ?? "") !== "";
+  // M24_CREDENTIAL_SEAL_SCHEME (legacy by default; `ring` writes under the tenant key ring, ADR-0117) chooses the format NEW
+  // writes use; reads understand both. The tenant ring is resolved per use, so building this before M34 registers is safe, and a
+  // ring-scheme write for a tenant without a usable ring fails closed (never falls back to legacy). `report` is metadata only
+  // (outcome, column, reason): a re-seal's progress, never the org, the row, a key or a value.
   const m24CredentialCipher = billingCredentialKeyConfigured
-    ? buildCredentialCipherPort()
+    ? buildCredentialCipherPort({
+        keys: lazyCredentialKeys(() => getTenantKeyProvider()),
+        report: (event) => console.info(JSON.stringify({ m24CredentialReseal: event })),
+      })
     : undefined;
+  // The scheme this process writes in, once at boot: a process whose M24_CREDENTIAL_SEAL_SCHEME was dropped (a compose allow-list)
+  // would write legacy cells for a tenant already on the ring, and nothing else would show the fleet is mixed.
+  if (m24CredentialCipher) {
+    console.info(JSON.stringify({ m24CredentialSealScheme: m24CredentialCipher.scheme }));
+  }
   // M23 — the MAC-portal client-secret cipher (`POST /billing/mac-credentials`). Same custody model and KEK as the M24
   // cipher above (domain-separated per module); built once at boot so a malformed key fails the boot, not the first
   // write. Unset => the write path answers 503 SEAM_UNBOUND (production requires the key via env.ts).
-  const m23MacSecretCipher = buildMacSecretCipherFromEnv(process.env);
+  const m23MacSecretCipher = buildMacSecretCipherFromEnv(process.env, m23SecretKeys);
+  // The scheme this process writes M23 secrets in, once at boot: a process whose M23_SECRET_SEAL_SCHEME was dropped (a compose
+  // allow-list) would write legacy values for a tenant already on the ring, and nothing else would show the fleet is mixed.
+  if (m23MacSecretCipher) {
+    console.info(JSON.stringify({ m23SecretSealScheme: m23MacSecretCipher.scheme }));
+  }
   // M24 (WX-PR-011) — the per-PE trading-partner credential resolver the submit/poll workers decrypt
   // through. Requires BOTH a db handle and the cipher port; absent either, the worker construction below
   // stays gated off (RULE 4 — never fabricate a credential, never submit without one).
@@ -5974,20 +6178,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // AUTH-T02/T03: when a DB client is present, build the Better Auth instance + the authenticate hook
   // (getIdentitySession → SessionContextResolver seam → request.context). The seam is resolved lazily
   // at request time, after bootSeams() has registered it.
-  // Transactional email transport for reset + magic-link links (FB-T14). M36 OWNS outbound email
-  // (manifest VENDOR_ADAPTERS["postmark"] = packages/messaging; DR/INT #14), so auth's `EmailTransport`
-  // seam binds to M36's transport here — the bridge lives in the composition root, so neither M2 imports
-  // a vendor SDK nor takes a `dependsOn` edge on M36. A real Postmark/SES adapter plugs into M36's
-  // `provider` slot when M1 infra wires credentials; until then dev logs the link (console) and
-  // production drops it (no-op — a link in prod logs is a credential in logs).
-  // The Postmark adapter binds ONLY when POSTMARK_SERVER_TOKEN + a verified POSTMARK_FROM_ADDRESS are configured
-  // (credentials come from env alone; see 36-messaging/transactional-email-binding.ts). Otherwise it stays unbound:
-  // production keeps dropping email and the link-delivery routes keep answering 503, with a loud boot line.
-  const emailBinding = bindTransactionalEmail({
-    env: process.env,
-    log: (line) => process.stderr.write(`${line}\n`),
-  });
-  const emailTransport = emailBinding.emailTransport;
+  // (`emailBinding` / `emailTransport` are bound earlier, beside the M34 provisioning wiring that also needs the provider.)
   // M36 §4.4 out-of-band vendor transports (GAP-062) + the §4.2 endpoint-verification sender (GAP-063): env-gated,
   // per channel; an unconfigured channel stays on the fail-closed deny transport and is named at boot (SOS voice
   // is called out on its own). See 36-messaging/delivery/transport-binding.ts.
@@ -6208,14 +6399,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // sign-in call itself is inherently pre-auth and has nowhere else to bucket. Raising the ceiling
   // via env, rather than hand-editing DEFAULT_RATE_LIMIT_TIERS, keeps the shipped default intact for
   // every other boot.
-  const rateLimitTiers = process.env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE
-    ? {
-        unauthenticatedPerMinute: Number(process.env.RATE_LIMIT_UNAUTHENTICATED_PER_MINUTE),
-        authenticatedPerMinute: process.env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE
-          ? Number(process.env.RATE_LIMIT_AUTHENTICATED_PER_MINUTE)
-          : DEFAULT_RATE_LIMIT_TIERS.authenticatedPerMinute,
-      }
-    : undefined;
+  // Both settings are positive whole numbers or the boot refuses (rateLimitTiersFromEnv in bootstrap/env.ts).
+  const rateLimitTiers = rateLimitTiersFromEnv(process.env, DEFAULT_RATE_LIMIT_TIERS);
   // AC-04 — the object-store client the `/ready` probe reaches through. Built off the SAME OBJECT_STORE_*
   // env contract M22 uses; absent when object storage is not configured, in which case the probe
   // omits the check entirely (reporting "ok") rather than failing a deployment that has no MinIO.
@@ -6898,6 +7083,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 access: auditorAccess,
                 onActivated: (organizationId, userId) =>
                   liveRbac.find()?.invalidateActor(organizationId, userId),
+                // Metadata only (outcome, field, key id moved to): a 2FA key rotation's progress, never the user or a value.
+                onReseal: (event) =>
+                  app.log.info({ twoFactorReseal: event }, "two-factor secret re-seal"),
               }),
               ipLimiter: auditorLimiter("auditor-enrol:ip", 60),
               userLimiter: auditorLimiter("auditor-enrol:user", 30),
@@ -7024,7 +7212,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             app,
             dbHandle.db,
             m8OutboxPublisher,
-            createHearthnoteCiphers(getTenantKeyProvider()),
+            createHearthnoteCiphers(getTenantKeyProvider(), { scheme: m8HearthnoteSealScheme }),
             // ADR-0113 D6 - the SAME policy cache the closure gate reads, so a closure-policy PUT invalidates the gate's view.
             {
               ...(closurePolicyCache ? { policyCache: closurePolicyCache } : {}),
@@ -7131,7 +7319,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             db: dbHandle.db,
             outbox: m12OutboxPublisher,
             secrets: createEnvWebhookSecretResolver(),
-            cipher: createWebhookBodyCipher(getTenantKeyProvider()),
+            // DOSESPOT_WEBHOOK_SEAL_SCHEME picks the format NEW receipts are stored in (a typo stops the boot here); reads open both.
+            cipher: createWebhookBodyCipher(getTenantKeyProvider(), {
+              scheme: doseSpotWebhookSealSchemeFromEnv(process.env),
+            }),
           });
           mountEmarRoutes(app, dbHandle.db, m13OutboxPublisher); // M13 — reads + the write lifecycle over Drizzle+RLS, m13.* transactional outbox
           mountIdgRoutes(
@@ -7200,7 +7391,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               return noteClosureGate.assertNotBlocked(actor);
             },
             // GAP-133 — capture seals coords under the tenant DEK; no key bound ⇒ the capture is refused.
-            coordsCipher: m18CoordsCipher(),
+            // M18_EVV_COORDS_SEAL_SCHEME picks the format (legacy by default); the same string goes into both `_cipher` columns.
+            coordsCipher: m18CoordsCipher(m18CoordsSealScheme),
             // A coordinate the location list cannot open reads as null and is logged as an integrity fault.
             onCoordsFault: ({ organizationId, eventId, error }) =>
               app.log.error(
@@ -7218,7 +7410,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             featureFlagReader,
             {
               outbox: m22OutboxPublisher,
-              cipher: createCandidateValueCipher(getTenantKeyProvider()),
+              cipher: createCandidateValueCipher(getTenantKeyProvider(), {
+                scheme: m22CandidateSealScheme,
+              }),
             },
             // F-236 — `POST /intake/uploads/:id/extraction/run` enqueues; the worker process runs it.
             queueConnection ? createDocLensIntakeEnqueue(queueConnection) : undefined,
@@ -7363,8 +7557,16 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 : {}),
               warn: (event, context) => app.log.warn(context, event),
             },
-            // GAP-063 — delivers the sms/email endpoint OTP; unbound => registration answers 503.
-            sendEndpointVerificationCode: outOfBandBinding.sendEndpointVerificationCode,
+            // GAP-063 — delivers the sms/email endpoint OTP; with no binding, registration answers 503. Every send passes the per-target,
+            // per-user and per-organisation limits first.
+            sendEndpointVerificationCode: limitVerificationSends(
+              outOfBandBinding.sendEndpointVerificationCode,
+              rateLimitStore ?? createInMemoryRateLimitStore(),
+              {
+                onStoreError: (err) =>
+                  app.log.warn({ err }, "endpoint verification rate-limit store unavailable"),
+              },
+            ),
             outbox: m36OutboxPublisher,
             // WP 6.3 (ADR-0094) - voice notes are attachments; audio is refused at authorize unless the tenant flag `messaging.voice_notes` is on.
             attachments: {
@@ -7567,7 +7769,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               : {}),
           }); // M36 — channel/thread/alert-inbox/prefs reads (FB-T04; writes → FB-T05) + WP 1.5 attachments
           // GAP-101 — the §4.9 inbound vendor webhooks (Twilio sms/voice status, Postmark event): signature-authenticated
-          // (replay window + HMAC / IP allowlist + bearer), reconciling `notification_delivery`. FAIL-CLOSED: a vendor
+          // (HMAC / IP allowlist + bearer), reconciling `notification_delivery`. FAIL-CLOSED: a vendor
           // secret that is not configured answers 503 and never verifies against a default.
           mountMessagingWebhookRoutes(app, { db: dbHandle.db, outbox: m36OutboxPublisher });
           // M34 (Phase 2D) — mount the platform-ops + tenant-scoped surfaces over the DRIZZLE route services
@@ -7600,11 +7802,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               await onboardingWizard.get().syncClearinghouseSteps(organizationId);
             },
           });
-          // Owner decisions D4 and round 2 Q3: does the org bill outside ChartWarden? Read lazily per call (the reader seam registers
-          // after this is built); the callers turn a throw into a typed 503, never a transmission.
-          const m23BillsOutside = async (organizationId: string): Promise<boolean> =>
-            (await getSeam("TenantClearinghouseReader").choiceForOrg(organizationId)).vendor ===
-            "outside";
+          // Owner decisions D4 and round 2 Q3: NOE / NOTR and transfer filing use the same live, uncached tenant choice as the
+          // clearinghouse resolver. A reader failure bubbles into each service's typed fail-closed 503.
+          const m23BillsOutside = createM23BillsOutsidePort();
           // A tenant may not seal the platform's own vendor account (owner decision 2026-11-08).
           const m23PlatformFingerprints = clearinghouseSecretCipher
             ? platformCredentialFingerprints(clearinghouseSecretCipher, process.env)
@@ -7710,7 +7910,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               const scope = await activeLegalHoldScopeForOrg(dbHandle.db, organizationId);
               return !scope.orgWide && !scope.messagingHeld && scope.patientIds.size === 0;
             },
-            ...(m34ProvisionGateway ? { invitationDelivery: m34ProvisionGateway.invitation } : {}),
+            // The same delivery the provision job uses (gateway, or the in-process M36 delivery when local provisioning is on).
+            ...(m34InvitationDelivery ? { invitationDelivery: m34InvitationDelivery } : {}),
             auditBypass: m34PlatformBypassAuditor,
             outbox: m34OutboxPublisher,
             // F-091 — M1 owns the `feature_flag` schema, so the §4.7 admin seam is built here and
@@ -8195,6 +8396,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               dekForOrgVersion: (orgId, version) =>
                 getTenantKeyProvider().dekForOrgVersion(orgId, version),
             },
+            sealScheme: m30CahpsSealScheme,
             outboxPublisher: m30OutboxPublisher,
             deathsForOrg: (organizationId, period) =>
               cahpsDeathCandidatesForOrg(dbHandle.db, organizationId, period),
@@ -8919,7 +9121,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     },
                   },
                 }),
-                writeService: buildDrizzleM23WriteService(dbHandle.db, {
+                writeService: buildM23ApplicationNoticeWriteService(dbHandle.db, {
                   outbox: m23OutboxPublisher,
                   // The tenant's own MAC credential save voids a pending go-live attestation in the same transaction (step 8's data).
                   onOnboardingDataChanging: guardGoLiveOnBillingWrite,
@@ -8959,6 +9161,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     "eligibility.refresh": m23WorkQueues !== null && m23HetsConfig !== null,
                   }),
                   providerCcn: m23ProviderCcn,
+                  ...(m23AssemblyPorts.m6ClaimRange
+                    ? { f2fHold: buildClaimF2fHold(m23AssemblyPorts.m6ClaimRange) }
+                    : {}),
                   ...(m23MacSecretCipher ? { secretCipher: m23MacSecretCipher } : {}),
                   // §4.5 validation override: one prominent audit_event per override, in the override's own transaction.
                   audit: buildM23OverrideAuditPort(),
@@ -9024,7 +9229,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                     ORG_WIDE_BILLING_SCOPE_ROLES,
                   ),
                 }),
-                transferNoticeService: buildTransferNoticeService(dbHandle.db, {
+                transferNoticeService: buildM23ApplicationTransferNoticeService(dbHandle.db, {
                   outbox: m23OutboxPublisher,
                   // Owner decision (round 2): an outside org's transfer notice is refused at submit (409), not queued.
                   billsOutside: m23BillsOutside,
@@ -9072,6 +9277,23 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m41OutboxPublisher as unknown as CommercialOutboxPort,
               audit: buildM41OverrideAuditPort(),
             };
+            const m41StatusInquiries = buildCommercialClaimStatusInquiryReader(dbHandle.db, {
+              coverage: m41Seams.coverage,
+              patients: lazyPatientReader,
+              providers: buildProviderEligibilityIdentityReader(dbHandle.db),
+              canonicalPayerX12Id: async (organizationId, canonicalPayerId) => {
+                const payer = await getMdmEntityProvider().resolvePayer(
+                  organizationId,
+                  canonicalPayerId,
+                );
+                return payer?.canonical.x12PayerId ?? null;
+              },
+            });
+            const m41StatusContexts = buildCommercialContextPort({
+              env: process.env,
+              providerNpi: m25PayeeNpi,
+              ...clearinghouseUsageFor,
+            });
             // ADR-0110 — the commercial claim + ack-quarantine registrars share M41's route classes.
             withClaimsBillingGate(app, M41_ROUTE_CLASSES, () => {
               registerCommercialBillingRoutes(app, {
@@ -9086,6 +9308,12 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                   clearinghouseBinding,
                   m41DrainReadiness,
                 ),
+                claimStatus: buildCommercialClaimStatusService(dbHandle.db, {
+                  caseload: m41Seams.caseload,
+                  inquiries: m41StatusInquiries,
+                  binding: clearinghouseBinding,
+                  contexts: m41StatusContexts,
+                }),
               });
               // #820: operator actions on held acknowledgments (replay now, close one row, close foreign-stream rows).
               registerCommercialAckQuarantineRoutes(app, {
@@ -9503,11 +9731,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // GAP-129 / ADR-0109 — ONE tenant-DEK envelope (M34 key ring, resolved lazily like every other cipher below) for a
           // contact's email / phone / mailing address / care goals and a counselor's notes: the write service seals with
           // it and the read service opens the care goals with it.
-          const m16Cipher = createBereavementCipher({
-            dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-            dekForOrgVersion: (orgId, version) =>
-              getTenantKeyProvider().dekForOrgVersion(orgId, version),
-          });
+          const m16Cipher = createBereavementCipher(
+            {
+              dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+              dekForOrgVersion: (orgId, version) =>
+                getTenantKeyProvider().dekForOrgVersion(orgId, version),
+            },
+            { scheme: m16SealScheme },
+          );
           const m16ReadService = buildDrizzleM16ReadService(dbHandle.db, { cipher: m16Cipher });
           const m16DisciplineResolver = buildDrizzleBereavementAbacResolver(dbHandle.db, {
             roleGrants: createDbEffectivePermissionStore(dbHandle.db),
@@ -9685,8 +9916,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           // paragraph above describes the pre-GAP-060 behaviour): the DEK envelope sits over
           // `getTenantKeyProvider()` (the M8/M29/M31/M39 precedent, resolved lazily) and the §4.5 count is
           // M20's own §4.3 supervisor registry (a floor — `null`, never 0, when nobody is confirmed).
-          const m20Ciphers = createSafetyCiphers(lazyTenantKeys(getTenantKeyProvider), (err) =>
-            app.log.error({ err }, "M20 tenant key provider fault (not a keyless tenant)"),
+          const m20Ciphers = createSafetyCiphers(
+            lazyTenantKeys(getTenantKeyProvider),
+            (err) => app.log.error({ err }, "M20 tenant key provider fault (not a keyless tenant)"),
+            { scheme: m20SafetySealScheme },
           );
           const m20ReadService = buildDrizzleM20ReadService(dbHandle.db, {
             decipher: m20Ciphers.decipher,
@@ -9714,9 +9947,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           // M31 (Patient/Family Portal & Telehealth) — mount the forty-seven §4.1 routes over the Drizzle
           // store (the three owned tables) + the injected video adapter. GAP-051: the Daily.co adapter
-          // is bound from TELEHEALTH_DAILY_* config (see telehealth/vendor-adapter.ts); with any of the three secrets
-          // missing it stays UNBOUND (a fail-closed NOOP: join/record 503, webhooks 401) rather than reaching a
-          // vendor with a half-configured key. Every lay READ route composes the upstream portal-summary seams and fails
+          // is bound from TELEHEALTH_DAILY_* config and only when the vendor use is authorized (see
+          // telehealth/vendor-adapter.ts); otherwise it stays UNBOUND (a fail-closed NOOP: join/record 503, webhooks
+          // 401). Each call that opens media re-checks. Every lay READ route composes the upstream portal-summary seams and fails
           // CLOSED; the owned-table reads/writes (accounts, grants, telehealth lifecycle) are live over RLS.
           // The reason cipher seals the operator's suspend/reinstate reason (#117); it composes over the
           // SAME M34 key ring M39's consent notes use, which is live on a DB boot (`registerLiveM34Seams`);
@@ -9734,7 +9967,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           };
           const portalProvisioning = createPortalProvisioning({
             db: dbHandle.db,
-            cipher: createPortalPhiCipher(portalTenantKeys),
+            cipher: createPortalPhiCipher(portalTenantKeys, { scheme: m31PortalSealScheme }),
             users: createPortalInviteeUserPort(dbHandle.db),
             consent: createPortalConsentPort(),
             site: {
@@ -9747,6 +9980,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               ...(portalOriginFor ? { baseUrlFor: portalOriginFor } : {}),
             }),
             uploadIntake: buildPortalUploadIntakePort(dbHandle.db, app.log),
+            // Staged caregiver images lose their GPS and descriptive metadata (IMAGE_METADATA_STRIP_ENABLED, on by default).
+            stripImageMetadata: imageMetadataStripEnabled(process.env),
             // GAP-158 - accepting an invitation issued for a roster caregiver claims that caregiver for the login.
             caregiverLink: { linkInTx: linkCaregiverToUserInTx },
             // GAP-159 - invited / activated / granted ride the issue + accept transactions.
@@ -9769,6 +10004,10 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               return patient ? `${patient.firstName} ${patient.lastName}`.trim() : null;
             },
             nowIso: () => new Date().toISOString(),
+          });
+          telehealthAdapter = buildDailyTelehealthAdapter(process.env, {
+            platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+            log: (fields, message) => app.log.warn(fields, message),
           });
           mountM31Routes(app, {
             signing: {
@@ -9818,7 +10057,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
                 ),
               },
             },
-            telehealth: buildDailyTelehealthAdapter(process.env),
+            telehealth: telehealthAdapter,
+            closeIfConsentLapsed: async (organizationId, patientId) =>
+              (await endVisitsForRevokedConsent(
+                telehealthConsentCloseDeps(dbHandle.db),
+                organizationId,
+                patientId,
+                M31_CONSENT_LAPSED_CORRELATION_ID,
+              )) !== null,
             provisioning: portalProvisioning,
             bereavementOptOut: {
               async optOut({ organizationId, userId, portalAccountId }) {
@@ -9946,7 +10192,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             // and the failed-bind throttle. Without these two routes would answer 503, never fake a sign-in.
             signIn: createPortalSignInStore(dbHandle.db, createOrgScopedAuditExecutor(dbHandle.db)),
             signInThrottle: portalSignInThrottle,
-            reasonCipher: createPortalReasonCipher(getTenantKeyProvider()),
+            reasonCipher: createPortalReasonCipher(getTenantKeyProvider(), {
+              scheme: m31PortalSealScheme,
+            }),
             // F-220 (#248) — the lazy telehealth room mint: M17's org-explicit published visit read + the
             // per-tenant DEK envelope for the two vendor-room columns. The vendor adapter stays UNBOUND above,
             // so a lazy mint fails closed (503) until a per-tenant vendor key vault exists.
@@ -9954,7 +10202,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               visitForOrg: (organizationId, visitId) =>
                 getSeam("VisitReader").visitForEncounter(organizationId, visitId),
             },
-            roomCipher: createPortalRoomCipher(getTenantKeyProvider()),
+            roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+              scheme: m31PortalSealScheme,
+            }),
             // GAP-006 — the portal §164.526 submit lands as a real M5 `patient_amendment_request` row.
             amendmentIntake: createDbPortalAmendmentIntake(dbHandle.db),
             // GAP-092 — the caregiver-attested dose lands as a real M13 `administration_record`.
@@ -10126,7 +10376,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               outbox: m29OutboxPublisher,
               patients: () => getPatientReader(),
               // GAP-086 — an `mllp_client_cert` credential is validated + SEALED under the tenant DEK so the listener can bind it.
-              credentialCipher: () => createM29InboundCipher(getTenantKeyProvider()),
+              credentialCipher: () =>
+                createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
             }),
             ...(m29NppesSync ? { nppesSyncTrigger: m29NppesSync.trigger } : {}),
           });
@@ -10166,6 +10417,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         destructionDb: destructionDbHandle?.db,
       }),
   });
+  logWebhookV1Refusal = ({ vendor, count }) =>
+    app.log.warn({ vendor, count }, "webhook.v1_payload_refused");
   // CW-AC-45 - a boot that runs with the second-factor matrix relaxed says so loudly and leaves one critical audit row;
   // production refuses to serve a relaxation it could not record (the reason itself is required by collectEnvProblems).
   // Only the roles that serve sessions say it: a worker has no session to relax, so it neither warns nor writes a row.
@@ -10775,9 +11028,32 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
   // mount ran inside buildServer above): refuse to boot in production, and loudly list in dev, every
   // in-memory binding still standing behind a production contract on a DATABASE_URL boot. The ledger
   // notes live beside the bindings that chose them (wireModuleSeams / wireModuleErasers / the mount
-  // notes in registerModuleRoutes). CHARTWARDEN_INMEM_ASSERT=warn is the audit's one-iteration rollback.
-  assertNoInMemoryBindingsOnDbBoot({ dbPresent: dbHandle !== undefined });
+  // notes in registerModuleRoutes). CHARTWARDEN_INMEM_ASSERT=warn is the audit's one-iteration rollback; in
+  // production it needs CHARTWARDEN_INMEM_ASSERT_REASON and leaves one critical audit row per boot (refusing to boot
+  // when that row cannot be written), like the other boot-time relaxations.
+  const toleratedInMemoryBindings = assertNoInMemoryBindingsOnDbBoot({
+    dbPresent: dbHandle !== undefined,
+  });
+  if (dbHandle) {
+    const platformDb = dbHandle.db;
+    await recordInMemoryAssertRelaxation({
+      tolerated: toleratedInMemoryBindings,
+      env: process.env,
+      processRole: requestedRole,
+      audit: (event) => auditPlatformEvent(platformDb, event),
+      log: app.log,
+    });
+  }
   if (dbHandle && auth) {
+    const factorEnrolment = createDbMfaEnrollmentReader(dbHandle.db);
+    const factorMutationGuard = createFactorMutationGuard({
+      hasAnyFactor: async (userId) =>
+        (await factorEnrolment.hasFactor({ userId, factor: "totp" })) ||
+        (await factorEnrolment.hasFactor({ userId, factor: "webauthn" })),
+      stepUpFresh: ({ organizationId, sessionId }) =>
+        stepUpFreshFor({ organizationId, sessionId, operationKey: FACTOR_CHANGE_STEP_UP_KEY }),
+      preOrgPasskeyStepUpFresh: createDbRecentTotpProofReader(dbHandle.db),
+    });
     // AC-05 — SECURITY_HARDENING §5.3.1's per-username + per-IP FAILED-attempt budgets. The global
     // SD-055 tier does cover /api/auth/* (it exempts no path, unlike the CSRF plugin), but it counts
     // ALL requests by IP at 30/min and so does nothing about a slow distributed run against one
@@ -10805,21 +11081,32 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               app.log.error({ err }, "recording the proved second factor failed"),
           }
         : {}),
-      // GAP-005 — M2 §7.4: `two-factor/disable` is refused while the MFA matrix would no longer be met.
-      ...(mfaGate
-        ? {
-            guard: async ({ relativePath, actor }) => {
-              if (relativePath !== "/two-factor/disable" || !actor) return;
-              const verdict = await mfaGate.forUserWithoutTotp(actor.userId);
-              if (!verdict.satisfied)
-                throw new ChartWardenError(
-                  "MFA_REQUIRED_FOR_ROLE",
-                  "your role requires a second factor; it cannot be disabled",
-                  403,
-                );
-            },
-          }
-        : {}),
+      // M2 §7.4 — changing a sign-in factor (passkey add/remove, two-factor enable/disable/regenerate) needs the very
+      // first enrolment or a fresh step-up, whatever the MFA enforcement setting; then (GAP-005) `two-factor/disable`
+      // is also refused while the MFA matrix would no longer be met.
+      guard: async (input) => {
+        await factorMutationGuard(input);
+        const { relativePath, actor } = input;
+        if (relativePath !== "/two-factor/disable" || !actor || !mfaGate) return;
+        const verdict = await mfaGate.forUserWithoutTotp(actor.userId);
+        if (!verdict.satisfied)
+          throw new ChartWardenError(
+            "MFA_REQUIRED_FOR_ROLE",
+            "your role requires a second factor; it cannot be disabled",
+            403,
+          );
+      },
+      // SECURITY_HARDENING §5.1.5 — the account holder is told when a passkey is added. Best-effort: a transport
+      // failure or a slow transport is logged and never fails or holds the registration. Only the error's name is
+      // logged: a transport error can carry the recipient address.
+      onPasskeyRegistered: async ({ email }) => {
+        if (email) await emailTransport.send(passkeyAddedNotice(email));
+      },
+      onNoticeError: (err) =>
+        app.log.error(
+          { errorName: err instanceof Error ? err.name : "unknown" },
+          "sending the passkey-added notice to the account holder failed",
+        ),
       credentialThrottle: createCredentialThrottle(
         rateLimitRedisClient
           ? createRedisFailedLoginStore(rateLimitRedisClient)
@@ -11084,6 +11371,75 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           },
         }
       : undefined;
+    // GAP-163 — the three platform sweeps (BAA expiry, support-session close, onboarding advance). They need only the
+    // platform credential, the tenant pool and Redis, never the provision gateway, so the gateway block and the local
+    // provisioning block (M34_LOCAL_PROVISIONING_ENABLED) both register them through here: a tenant provisioned locally
+    // still gets its BAA-expiry radar, support-session ceiling and onboarding progression. Platform sweeps run on the
+    // audited platform credential; onboarding is org-scoped on the tenant pool.
+    const registerM34PlatformSweeps = async (
+      platformDb: NonNullable<typeof platformDbHandle>,
+    ): Promise<void> => {
+      const getM34AlertEmitter = () => getSeam("AlertEmitter") as AlertEmitter;
+      const m34SweepDeps = {
+        connection: queueConnection,
+        db: dbHandle.db,
+        platformDb: platformDb.db,
+        auditBypass: m34PlatformBypassAuditor,
+        outbox: m34OutboxPublisher,
+        facts: buildM34OnboardingFacts(dbHandle.db),
+        // The daily sweep also opens an organization whose tenant went live but whose activation never landed (the second,
+        // separate step of a go-live approval). The M2 writer refuses while the tenant is onboarding, which it is not here.
+        activateOrganization: (() => {
+          const activate = createOrganizationActivator(
+            dbHandle.db,
+            createOnboardingTenantReader(dbHandle.db),
+            m2OutboxPublisher,
+            (organizationId) => {
+              tenantHostResolver?.invalidateOrganization(organizationId);
+              organizationStage?.invalidate(organizationId);
+            },
+          );
+          return async (input: {
+            organizationId: string;
+            operatorUserId: string;
+            operatorMembershipId: string;
+            reason: string;
+          }) => {
+            await activate(input.organizationId, {
+              reason: input.reason,
+              actorUserId: input.operatorUserId,
+              actorMembershipId: input.operatorMembershipId,
+            });
+          };
+        })(),
+        alerts: {
+          emit: (
+            orgId: string,
+            input: Parameters<NonNullable<ReturnType<typeof getM34AlertEmitter>>["emit"]>[1],
+          ) => getM34AlertEmitter().emit(orgId, input),
+        },
+        warn: (message: string, context: Record<string, unknown>) => app.log.warn(context, message),
+        info: (message: string, context: Record<string, string>) => app.log.info(context, message),
+      };
+      const m34SweepWorkers = [
+        registerM34BaaExpiryWorker(m34SweepDeps),
+        registerM34SupportSessionCloseWorker(m34SweepDeps),
+        registerM34OnboardingAdvanceWorker(m34SweepDeps),
+      ];
+      m34Workers.push(...m34SweepWorkers);
+      const m34SweepSchedules = await scheduleM34PlatformSweepJobs(queueConnection);
+      const m34SweepSchedulesInfo = describeM34SweepSchedules();
+      app.log.info(
+        { sweeps: m34SweepSchedulesInfo.map(({ sweep, cron }) => ({ sweep, cron })) },
+        `M34 platform sweeps scheduled: ${m34SweepSchedulesInfo.map((s) => s.sweep).join(", ")}`,
+      );
+      app.addHook("onClose", () =>
+        Promise.all([
+          ...m34SweepWorkers.map((w) => w.close()),
+          ...m34SweepSchedules.map((q) => q.close()),
+        ]),
+      );
+    };
     if (m34ProvisionGateway && m34TenantStorage && platformDbHandle) {
       const workerDeps = buildM34WorkerDeps({
         connection: queueConnection,
@@ -11102,7 +11458,11 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         keyLifecycle: {
           auditBypass: m34PlatformBypassAuditor,
           keyMaterial: m34KeyMaterial ?? m34ProvisionGateway.keyMaterial,
-          storage: m34ProvisionGateway.destructionStorage,
+          storage: {
+            ...m34ProvisionGateway.destructionStorage,
+            // List-after-delete with the app credential (it holds s3:ListBucketVersions on tenant-*).
+            verifyTenantScopeEmpty: (input) => m34TenantStorage.countTenantScopeEntries(input),
+          },
           // WP 2.13: a published dek_rotation_completed drops this process's cached message-body DEKs for the org.
           outbox: {
             ...m34OutboxPublisher,
@@ -11221,71 +11581,42 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             "tenant-export bundle objects will not be reaped after their 7-day TTL until it is configured",
         );
       }
-      // GAP-163 - the three remaining M34 consumers. Platform sweeps run on the audited platform credential
-      // (required by this block); onboarding is org-scoped on the tenant pool.
-      const getM34AlertEmitter = () => getSeam("AlertEmitter") as AlertEmitter;
-      const m34SweepDeps = {
-        connection: queueConnection,
-        db: dbHandle.db,
-        platformDb: platformDbHandle.db,
-        auditBypass: m34PlatformBypassAuditor,
-        outbox: m34OutboxPublisher,
-        facts: buildM34OnboardingFacts(dbHandle.db),
-        // The daily sweep also opens an organization whose tenant went live but whose activation never landed (the second,
-        // separate step of a go-live approval). The M2 writer refuses while the tenant is onboarding, which it is not here.
-        activateOrganization: (() => {
-          const activate = createOrganizationActivator(
-            dbHandle.db,
-            createOnboardingTenantReader(dbHandle.db),
-            m2OutboxPublisher,
-            (organizationId) => {
-              tenantHostResolver?.invalidateOrganization(organizationId);
-              organizationStage?.invalidate(organizationId);
-            },
-          );
-          return async (input: {
-            organizationId: string;
-            operatorUserId: string;
-            operatorMembershipId: string;
-            reason: string;
-          }) => {
-            await activate(input.organizationId, {
-              reason: input.reason,
-              actorUserId: input.operatorUserId,
-              actorMembershipId: input.operatorMembershipId,
-            });
-          };
-        })(),
-        alerts: {
-          emit: (
-            orgId: string,
-            input: Parameters<NonNullable<ReturnType<typeof getM34AlertEmitter>>["emit"]>[1],
-          ) => getM34AlertEmitter().emit(orgId, input),
-        },
-        warn: (message: string, context: Record<string, unknown>) => app.log.warn(context, message),
-        info: (message: string, context: Record<string, string>) => app.log.info(context, message),
-      };
-      const m34SweepWorkers = [
-        registerM34BaaExpiryWorker(m34SweepDeps),
-        registerM34SupportSessionCloseWorker(m34SweepDeps),
-        registerM34OnboardingAdvanceWorker(m34SweepDeps),
-      ];
-      m34Workers.push(...m34SweepWorkers);
-      const m34SweepSchedules = await scheduleM34PlatformSweepJobs(queueConnection);
-      const m34SweepSchedulesInfo = describeM34SweepSchedules();
-      app.log.info(
-        { sweeps: m34SweepSchedulesInfo.map(({ sweep, cron }) => ({ sweep, cron })) },
-        `M34 platform sweeps scheduled: ${m34SweepSchedulesInfo.map((s) => s.sweep).join(", ")}`,
-      );
-      app.addHook("onClose", () =>
-        Promise.all([
-          ...m34SweepWorkers.map((w) => w.close()),
-          ...m34SweepSchedules.map((q) => q.close()),
-        ]),
-      );
+      // GAP-163 - the three remaining M34 consumers (BAA expiry, support-session close, onboarding advance).
+      await registerM34PlatformSweeps(platformDbHandle);
       attachDlqAlertsToAll(m34Workers, "m34");
       app.log.info(
         `M34 key lifecycle workers constructed: provision, dek_rotate${destructionDbHandle ? ", shred" : ""}${m34DsarExportDeps ? ", dsar_export" : ""}${m34TenantExportDeps ? ", tenant_export" : ""}`,
+      );
+    } else if (
+      m34LocalInvitationDelivery &&
+      m34KeyMaterial &&
+      m34TenantStorage &&
+      platformDbHandle
+    ) {
+      // Local provisioning (M34_LOCAL_PROVISIONING_ENABLED): ONLY the provision worker. The DEK-rotate, shred and the
+      // other workers stay behind the gateway block above, exactly as before. The key material is the platform KEK ring
+      // (the same adapter the D5 seam unwraps through), so what this wraps is what the platform opens.
+      const localProvisionWorker = registerM34ProvisionWorker(
+        buildM34WorkerDeps({
+          connection: queueConnection,
+          db: dbHandle.db,
+          platformDb: platformDbHandle.db,
+          provision: {
+            auditBypass: m34PlatformBypassAuditor,
+            keyMaterial: m34KeyMaterial,
+            storage: m34TenantStorage,
+            invitation: m34LocalInvitationDelivery,
+            outbox: m34OutboxPublisher,
+          },
+        }),
+      );
+      m34Workers.push(localProvisionWorker);
+      app.addHook("onClose", () => localProvisionWorker.close());
+      // The tenant this path creates still needs its lifecycle sweeps; the export workers stay with the gateway block.
+      await registerM34PlatformSweeps(platformDbHandle);
+      attachDlqAlertsToAll(m34Workers, "m34");
+      app.log.info(
+        "M34 local provisioning workers constructed: provision and the platform sweeps (dek_rotate, shred and the DSAR / tenant-export workers need the provision gateway)",
       );
     } else {
       app.log.warn(
@@ -11357,6 +11688,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             }),
         },
         ...(m35Stripe.cipher ? { cipher: m35Stripe.cipher } : {}),
+        ...(m35Stripe.payloadRetentionDays !== undefined
+          ? { payloadRetentionDays: m35Stripe.payloadRetentionDays }
+          : {}),
         ...(m35Stripe.client
           ? {
               refunds: {
@@ -11733,7 +12067,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       const partitionRotateQueue = new Queue(PARTITION_ROTATION_QUEUE, {
         connection: queueConnection,
       });
-      await partitionRotateQueue.add(
+      await upsertRepeatingJob(
+        partitionRotateQueue,
         "scheduled",
         {},
         { repeat: { pattern: PARTITION_ROTATION_CRON }, removeOnComplete: true },
@@ -11789,7 +12124,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     try {
       const auditArchiveQueue = new Queue(AUDIT_ARCHIVE_QUEUE, { connection: queueConnection });
-      await auditArchiveQueue.add(
+      await upsertRepeatingJob(
+        auditArchiveQueue,
         "scheduled",
         {},
         {
@@ -11882,6 +12218,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         dekForOrgVersion: (orgId, version) =>
           getTenantKeyProvider().dekForOrgVersion(orgId, version),
       },
+      sealScheme: m30CahpsSealScheme,
       outboxPublisher: m30OutboxPublisher,
       deathsForOrg: (organizationId, period) =>
         cahpsDeathCandidatesForOrg(dbHandle.db, organizationId, period),
@@ -12305,6 +12642,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       claimMdAckDispatcherActive: claimMdAckExecutionMode !== "off",
       claimMdPlatformResponseReconciliationReady,
       outbox: m23OutboxPublisher,
+      ...(m23ClaimSeamPorts.assemblyPorts.m6ClaimRange
+        ? { f2fHold: buildClaimF2fHold(m23ClaimSeamPorts.assemblyPorts.m6ClaimRange) }
+        : {}),
       // F-161 (#248) — the §4.9 window-watch/portal-health alert routing, over the live M36 AlertEmitter
       // seam (the M27 `WX-PR-013` pattern).
       alerts: m23AlertPort,
@@ -12836,6 +13176,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
         db: dbHandle.db,
         outbox: m29OutboxPublisher,
         keys: getTenantKeyProvider(),
+        sealScheme: m29OutboundSealScheme,
         rateLimiter: m29OutboundRateLimiter,
         activeOrgs: m29ActiveOrgs,
       });
@@ -12927,6 +13268,40 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       app.addHook("onClose", async () => {
         await m31LateJoinWatchdogWorker.close();
       });
+      // While the platform video switch is off, end open video visits and recordings at the vendor.
+      const m31VendorSwitchOffWorker = registerM31VendorSwitchOffWorker({
+        connection: queueConnection,
+        db: dbHandle.db,
+        events: m31Events,
+        // Every status: a suspended or closed agency's room has to be closed too.
+        activeOrgs: buildActiveOrgEnumerator({
+          platformDb: platformDbHandle?.db,
+          auditBypass: m34PlatformBypassAuditor,
+          jobId: M31_PLATFORM_JOB_ID,
+          reason: "M31 video switch-off sweep fan-out (organization enumeration)",
+          statuses: ["created", "active", "suspended", "closed"],
+        }),
+        platformSwitchEnabled: telehealthPlatformSwitchEnabled,
+        consentActive: telehealthConsentActive,
+        vendor: telehealthAdapter,
+        roomCipher: createPortalRoomCipher(getTenantKeyProvider(), {
+          scheme: m31PortalSealScheme,
+        }),
+        warn: (message, context) => app.log.warn(context, message),
+      });
+      // A pass that fails outright leaves visits open: it has to page, not just retry.
+      attachDlqAlertsToAll([m31VendorSwitchOffWorker], "m31");
+      app.addHook("onClose", async () => {
+        await m31VendorSwitchOffWorker.close();
+      });
+      try {
+        const m31VendorSwitchOffQueue = await scheduleM31VendorSwitchOffJob(queueConnection);
+        app.addHook("onClose", async () => {
+          await m31VendorSwitchOffQueue.close();
+        });
+      } catch (err) {
+        app.log.error(err, "M31 video switch-off cron schedule registration failed");
+      }
       // ADR-0107 D7 - the daily reminder for signature requests still waiting; stamps the cadence and emits the event a push consumer follows.
       const m31SignatureReminderWorker = registerM31SignatureReminderWorker({
         connection: queueConnection,
@@ -13150,6 +13525,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     const m41AckWorker = registerM41AckWorker(queueConnection, {
       db: dbHandle.db,
       binding: clearinghouseBinding,
+      // Claim-status egress remains an explicit, permission-gated operator action; background ack sweeps never send 276s.
       alerts: m41AlertPort,
       contexts: buildCommercialContextPort({
         env: process.env,
@@ -13890,11 +14266,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
       alerts: createM16AlertPort(() => getSeam("AlertEmitter") as AlertEmitter),
       // ADR-0109 D10 — the mailing generate worker opens each addressee's mailing address with the tenant-DEK envelope, in-process, and
       // hands it to the registry's DocumentRenderer in memory; the sweep re-sends a lost render hand-off through the same enqueue port.
-      cipher: createBereavementCipher({
-        dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-        dekForOrgVersion: (orgId, version) =>
-          getTenantKeyProvider().dekForOrgVersion(orgId, version),
-      }),
+      cipher: createBereavementCipher(
+        {
+          dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+          dekForOrgVersion: (orgId, version) =>
+            getTenantKeyProvider().dekForOrgVersion(orgId, version),
+        },
+        { scheme: m16SealScheme },
+      ),
       mailingEnqueue: m16MailingEnqueue.port,
       // CW-BR-10 — the retention purge of the rendered mailing batch files (a name-and-address list each). It reads M4's active legal-hold scope through this
       // port (unbound, the purge refuses to run) and is a DRY RUN. EXECUTION IS DISABLED IN CODE (MAILING_FILE_PURGE_EXECUTE_SUPPORTED = false): setting
@@ -14368,6 +14747,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               { ...context, reason: err instanceof Error ? err.message : "unknown" },
               "M36 attachment reap deferred (row and object kept)",
             ),
+          // ids only: a legal hold exempts the file from the metadata strip (it is scanned and delivered as uploaded)
+          onStripSkippedForHold: (context) =>
+            app.log.info(context, "M36 attachment metadata strip skipped (legal hold)"),
         }),
         activeOrgs: m36AttachmentScanOrgs,
         // Message only (not the error object): DB/driver errors can carry statement parameters.
@@ -15654,7 +16036,9 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           });
           return url;
         },
-        cipher: createCandidateValueCipher(getTenantKeyProvider()),
+        cipher: createCandidateValueCipher(getTenantKeyProvider(), {
+          scheme: m22CandidateSealScheme,
+        }),
         classifier: () => getSeam("DocLensClassifier") as DocLensClassifierPort,
         extractor: () => getSeam("DocLensExtractor") as DocLensExtractorPort,
         // F-237 — stage 5 and the model pass of SUD detection go through the same governed M32 seams
@@ -15691,7 +16075,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     const m29ParseWorker = startM29ParseWorker({
       db: parseDb,
-      cipher: createM29InboundCipher(getTenantKeyProvider()),
+      cipher: createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
       patientReader: () => getPatientReader(),
       orderReader: () => m29InboundPorts.orderReader,
       terminology: () => m29InboundPorts.terminology,
@@ -15748,7 +16132,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
     });
     const listener = await startM29ListenerProcess({
       db: listenerDb,
-      cipher: createM29InboundCipher(getTenantKeyProvider()),
+      cipher: createM29InboundCipher(getTenantKeyProvider(), { scheme: m29InboundSealScheme }),
       activeOrgs: listenerOrgs,
       baaGate: () => getSeam("BaaStatusProvider") as ExternalInterfaceBaaGate,
       alerts: () => getSeam("AlertEmitter") as ListenerAlertPort,
@@ -15988,6 +16372,13 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           buildM31ConsentRevokedGrantCascadeConsumer({
             db: dbHandle.db,
             events: m31Events,
+            // A revoked telehealth consent ends the patient's open video visits.
+            endTelehealthVisits: (organizationId, patientId) =>
+              endVisitsForRevokedConsent(
+                telehealthConsentCloseDeps(dbHandle.db),
+                organizationId,
+                patientId,
+              ),
             // GAP-171 — M31 ACKs its leg of the §2.2.3 revocation cascade so it can reach `completed`.
             ackCascade: ({ organizationId, consentRecordId }) =>
               recordCascadeAckForOrg(dbHandle.db, {
@@ -16460,8 +16851,8 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             coordsCipher: m18CoordsCipher(), // GAP-133 — opens the §D10 coordinate envelope
           }),
           // §4.8 `m18.dek-rotation` — on `m34.tenant.dek_rotation_completed`, re-seal that tenant's EVV
-          // coordinates under the new DEK version through migration 0494's definer (the daily M18 cron sweep
-          // is the backstop).
+          // coordinates under the new DEK version through `evv_reseal_coords` (migration 0494, widened to the ring value by 1619;
+          // the daily M18 cron sweep is the backstop). It reads both formats and keeps each row's own.
           buildM18DekRotationConsumer({
             store: createDrizzleCoordsResealStore(dbHandle.db),
             keys: m18CoordsKeys(),
@@ -16865,11 +17256,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
               if (templateKey !== BEREAVEMENT_PHYSICIAN_CONDOLENCE_TEMPLATE_KEY) return content;
               const note = await physicianLetterNoteForOrg(
                 dbHandle.db,
-                createBereavementCipher({
-                  dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
-                  dekForOrgVersion: (orgId, version) =>
-                    getTenantKeyProvider().dekForOrgVersion(orgId, version),
-                }),
+                createBereavementCipher(
+                  {
+                    dekForOrg: (orgId) => getTenantKeyProvider().dekForOrg(orgId),
+                    dekForOrgVersion: (orgId, version) =>
+                      getTenantKeyProvider().dekForOrgVersion(orgId, version),
+                  },
+                  { scheme: m16SealScheme },
+                ),
                 organizationId,
                 aggregateId,
               );
@@ -16990,6 +17384,14 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
           buildM6RecertificationSignedConsumer({
             db: dbHandle.db,
             outbox: m6OutboxPublisher,
+          }),
+          buildM6F2fNoteAddendumConsumer({
+            db: dbHandle.db,
+            outbox: m6OutboxPublisher,
+            signedNotes: {
+              signedNoteFor: (orgId, encounterId) =>
+                signedEncounterNoteForOrg(dbHandle.db, orgId, encounterId),
+            },
           }),
           buildM11DocumentBackrefConsumer({ db: dbHandle.db }),
           buildM12DocumentBackrefConsumer({ db: dbHandle.db }),
@@ -17656,6 +18058,7 @@ export async function bootChartWarden(requestedRole: ProcessRole = "all"): Promi
             db: dbHandle.db,
             outbox: m29OutboxPublisher,
             keys: getTenantKeyProvider(),
+            sealScheme: m29OutboundSealScheme,
             rateLimiter: m29OutboundRateLimiter,
           }),
         ],

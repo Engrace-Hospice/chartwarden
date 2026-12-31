@@ -36,7 +36,12 @@ export interface WebPushOptions {
   readonly vapidPrivateKey: string;
   /** `mailto:` or `https:` contact for the push service operator (RFC 8292 `sub`). */
   readonly subject: string;
-  readonly fetch?: VendorFetch;
+  /**
+   * REQUIRED, never defaulted to the global `fetch`: the endpoint is a URL a signed-in user registered, so the sender that
+   * reaches it must hold to a destination policy (public host only, dialled to the checked address, no redirect). The M36
+   * binding passes `createPinnedHttpsFetch` from `@chartwarden/shared/net/pinned-fetch`; a test passes a fake.
+   */
+  readonly fetch: VendorFetch;
   readonly timeoutMs?: number;
   readonly now?: () => Date;
 }
@@ -186,7 +191,7 @@ export function createWebPushTransport(opts: WebPushOptions): OutOfBandTransport
           Urgency: "high",
         },
         body: encryptWebPushPayload(payload, subscription),
-        fetch: opts.fetch ?? ((url, init) => fetch(url, init)),
+        fetch: opts.fetch,
         ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
       });
       return {

@@ -1,8 +1,8 @@
 {
   "generatedFrom": "audit/ui-parity/ui-parity.json + e2e/specs source text",
-  "totalStaticWebScreens": 224,
-  "e2eReachedCount": 210,
-  "axeReachedCount": 210,
+  "totalStaticWebScreens": 227,
+  "e2eReachedCount": 212,
+  "axeReachedCount": 211,
   "zeroE2eCoverage": [
     {
       "id": "saas.help",
@@ -77,9 +77,9 @@
       "axeReached": false
     },
     {
-      "id": "identity.passkey-enrolment",
+      "id": "identity.authenticator-enrolment",
       "module": "02-identity",
-      "path": "/login/passkey",
+      "path": "/login/security",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -112,6 +112,14 @@
       "id": "identity.reset-password",
       "module": "02-identity",
       "path": "/reset-password",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
+      "id": "identity.authenticator-settings",
+      "module": "02-identity",
+      "path": "/security/authenticator",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -195,6 +203,14 @@
       "module": "02-identity",
       "path": "/login/passkey",
       "permission": "(none)",
+      "e2eReached": true,
+      "axeReached": false
+    },
+    {
+      "id": "identity.authenticator-enrolment",
+      "module": "02-identity",
+      "path": "/login/security",
+      "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
     },
@@ -226,6 +242,14 @@
       "id": "identity.reset-password",
       "module": "02-identity",
       "path": "/reset-password",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
+    },
+    {
+      "id": "identity.authenticator-settings",
+      "module": "02-identity",
+      "path": "/security/authenticator",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -1109,6 +1133,14 @@
       "axeReached": true
     },
     {
+      "id": "commercial.acknowledgments",
+      "module": "41-billing-commercial",
+      "path": "/commercial/billing/acknowledgments",
+      "permission": "commercial_billing.read",
+      "e2eReached": true,
+      "axeReached": true
+    },
+    {
       "id": "commercial.authorizations",
       "module": "41-billing-commercial",
       "path": "/commercial/billing/authorizations",
@@ -1456,6 +1488,14 @@
       "id": "identity.passkey-enrolment",
       "module": "02-identity",
       "path": "/login/passkey",
+      "permission": "(none)",
+      "e2eReached": true,
+      "axeReached": false
+    },
+    {
+      "id": "identity.authenticator-enrolment",
+      "module": "02-identity",
+      "path": "/login/security",
       "permission": "(none)",
       "e2eReached": false,
       "axeReached": false
@@ -2187,6 +2227,14 @@
       "permission": "patient.read",
       "e2eReached": true,
       "axeReached": true
+    },
+    {
+      "id": "identity.authenticator-settings",
+      "module": "02-identity",
+      "path": "/security/authenticator",
+      "permission": "(none)",
+      "e2eReached": false,
+      "axeReached": false
     },
     {
       "id": "identity.security-passkeys",

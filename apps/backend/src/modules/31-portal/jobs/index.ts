@@ -4,9 +4,11 @@ export {
   registerM31LateJoinWatchdogWorker,
   registerM31PostDischargeGraceWorker,
   registerM31SignatureReminderWorker,
+  registerM31VendorSwitchOffWorker,
   scheduleM31LateJoinWatchdogJob,
   scheduleM31PostDischargeGraceJob,
   scheduleM31SignatureReminderJob,
+  scheduleM31VendorSwitchOffJob,
 } from "./cron-workers";
 export {
   M31_LATE_JOIN_WINDOW_MS,
@@ -39,4 +41,10 @@ export {
   type SignatureReminderSweepDeps,
   runSignatureReminderSweepOnce,
 } from "./signature-reminder-sweep";
+export {
+  type ConsentRevokedVisitCloseDeps,
+  M31_CONSENT_LAPSED_CORRELATION_ID,
+  createTelehealthConsentProbe,
+  endVisitsForRevokedConsent,
+} from "./telehealth-switch-off-sweep";
 export { M31_PLATFORM_JOB_ID, wireM31Tenancy } from "./wiring";

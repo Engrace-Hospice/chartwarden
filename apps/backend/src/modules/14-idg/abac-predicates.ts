@@ -64,6 +64,12 @@ export const M14_ABAC_PREDICATES = [
   "per_patient_review_floor_clear",
 ] as const;
 
+/**
+ * The target key naming the ONE patient a break-glass-opened meeting read is about (CW-AC-03). Put on the target only by
+ * `glassMeetingScope`; a route's own params cannot carry it, so no other guard can be opened through it.
+ */
+export const GLASS_PATIENT_TARGET_KEY = "glassPatientId";
+
 const targetStr = (target: AbacTarget, field: string): string | null => {
   const value = target[field];
   return typeof value === "string" && value.length > 0 ? value : null;
@@ -90,6 +96,12 @@ export interface ReviewFloorBreachFact {
 export interface IdgAbacResolver {
   /** Meeting scope facts (org + location) for the meeting, or null when absent / cross-tenant. */
   loadMeetingScope(orgId: string, meetingId: string): Promise<MeetingScopeFacts | null>;
+  /**
+   * Whether the patient is on the meeting (an agenda item or a packet), false when the meeting is absent or
+   * cross-tenant. Only a break-glass-opened read asks (CW-AC-03): a glass names one patient, so a meeting is covered by
+   * it only for a patient it actually includes.
+   */
+  meetingNamesPatient(orgId: string, meetingId: string, patientId: string): Promise<boolean>;
   /** The disciplines PRESENT at the meeting right now (drives the quorum evaluation), or null when absent. */
   loadPresentDisciplines(orgId: string, meetingId: string): Promise<readonly string[] | null>;
   /** The per-patient review-floor breaches a proposed CANCEL/RESCHEDULE would leave uncovered (empty = clear). */
@@ -184,8 +196,18 @@ export function registerIdgAbacPredicates(deps: IdgAbacDeps): void {
   for (const [name, predicate] of Object.entries(predicates)) {
     registerPredicateIdempotent(name, predicate);
   }
-  // CW-AC-03: a meeting spans patients and is scoped by LOCATION, so no one patient's glass covers it. An authoritative
-  // `null` keeps a meeting-scoped guard shut under a glass even when the route's params also name a patient (the
-  // by-patient packet read): without it the glass would pass the location guard on that `patientId` alone.
-  registerBreakGlassSubject("idg_meeting_scope", () => null);
+  // CW-AC-03: a meeting spans patients and is scoped by LOCATION, so a glass over ONE patient covers it only for that
+  // patient and only on a route that opted in (`glassMeetingScope`, which alone puts GLASS_PATIENT_TARGET_KEY on the
+  // target, from the query or the path, never from the body). The meeting must actually include that patient; every
+  // other target (a write, minutes, the roster, a patient the meeting does not name) resolves to an authoritative
+  // `null`, which keeps the guard shut even when the route's params also name a patient (the by-patient packet read):
+  // without it the glass would pass the location guard on that `patientId` alone.
+  registerBreakGlassSubject("idg_meeting_scope", async (context, target) => {
+    const meetingId = meetingIdOf(target);
+    const patientId = targetStr(target, GLASS_PATIENT_TARGET_KEY);
+    if (!meetingId || !patientId) return null;
+    return (await deps.resolver.meetingNamesPatient(context.organizationId, meetingId, patientId))
+      ? patientId
+      : null;
+  });
 }

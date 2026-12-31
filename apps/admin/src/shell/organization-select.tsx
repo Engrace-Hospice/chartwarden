@@ -16,6 +16,7 @@ import type { JSX } from "react";
 // step-up cards (brand lockup above the card); each organization is a `wx-drawer-card` row (the list table's min-width does not fit the card).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { NETWORK_FAILURE_MESSAGE, selectionFailure } from "./auth-messages";
 import { BrandLockup } from "./brand-lockup";
 
 type MembershipStatus = "pending" | "active" | "suspended" | "revoked";
@@ -30,47 +31,75 @@ interface MembershipView {
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "error"; message: string }
+  | {
+      kind: "error";
+      message: string;
+      reference?: string;
+      action?: { href: string; label: string };
+    }
   | { kind: "ready"; memberships: MembershipView[] };
 
 export function OrganizationSelect(): JSX.Element {
   const client = useApiClient();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [selecting, setSelecting] = useState<string | null>(null);
+  // "Try again" re-runs the load below; a page reload from the picker (pre-org session) is not an option.
+  const [attempt, setAttempt] = useState(0);
 
+  function retry(): void {
+    setSelecting(null);
+    setState({ kind: "loading" });
+    setAttempt((n) => n + 1);
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load on "Try again".
   useEffect(() => {
     let active = true;
     (async () => {
-      const { data, error } = await client.GET("/api/v1/auth/memberships");
-      if (!active) return;
-      if (error) {
-        setState({
-          kind: "error",
-          message: "Could not load your organizations. Please sign in again.",
-        });
-        return;
+      try {
+        // `response.ok`, not just `error`: openapi-fetch leaves `error` undefined for a refusal with an empty body.
+        const { data, error, response } = await client.GET("/api/v1/auth/memberships");
+        if (!active) return;
+        if (error || !response.ok) {
+          setState({
+            kind: "error",
+            message: "Could not load your organizations. Please sign in again.",
+          });
+          return;
+        }
+        const memberships = ((data?.memberships ?? []) as MembershipView[]).filter(
+          (m) => m.status === "active",
+        );
+        setState({ kind: "ready", memberships });
+      } catch {
+        // A rejected request (network down, aborted) must not leave the spinner up forever.
+        if (active) setState({ kind: "error", message: NETWORK_FAILURE_MESSAGE });
       }
-      const memberships = ((data?.memberships ?? []) as MembershipView[]).filter(
-        (m) => m.status === "active",
-      );
-      setState({ kind: "ready", memberships });
     })();
     return () => {
       active = false;
     };
-  }, [client]);
+  }, [client, attempt]);
 
   async function select(organizationId: string): Promise<void> {
     setSelecting(organizationId);
-    const { error } = await client.POST("/api/v1/auth/select-organization", {
-      body: { organizationId },
-    });
-    if (error) {
-      setSelecting(null);
-      setState({
-        kind: "error",
-        message: "That organization could not be selected. Contact your administrator.",
+    let refusal: unknown = null;
+    try {
+      const { error, response } = await client.POST("/api/v1/auth/select-organization", {
+        body: { organizationId },
       });
+      // An empty-bodied refusal (a proxy's 401/502) has no `error`; it is still a refusal, never a binding.
+      // (openapi-fetch gives `""` for an empty text body, so test truthiness, not nullishness.)
+      refusal = error || !response.ok ? error || {} : null;
+    } catch {
+      // A thrown request (network down, aborted) is a refusal too; without this the row stays busy forever.
+      setSelecting(null);
+      setState({ kind: "error", message: NETWORK_FAILURE_MESSAGE });
+      return;
+    }
+    if (refusal) {
+      setSelecting(null);
+      setState({ kind: "error", ...selectionFailure(refusal) });
       return;
     }
     // The session's active org is now bound server-side. Re-bootstrap the app with a full load (not
@@ -94,7 +123,16 @@ export function OrganizationSelect(): JSX.Element {
         {state.kind === "error" ? (
           <InlineAlert tone="error">
             <strong>Unavailable</strong> {state.message}
+            {state.reference ? <> Reference: {state.reference}.</> : null}
           </InlineAlert>
+        ) : null}
+        {state.kind === "error" && state.action ? (
+          <Link to={state.action.href}>{state.action.label}</Link>
+        ) : null}
+        {state.kind === "error" && !state.action ? (
+          <Button tone="secondary" onClick={retry}>
+            Try again
+          </Button>
         ) : null}
         {state.kind === "ready" && state.memberships.length === 0 ? (
           <EmptyState

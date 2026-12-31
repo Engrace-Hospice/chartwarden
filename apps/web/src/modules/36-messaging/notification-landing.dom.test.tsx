@@ -153,7 +153,8 @@ describe("signed in", () => {
 
       const headline = await screen.findByText(LANDING_GONE_HEADLINE);
 
-      expect(document.activeElement).toBe(headline);
+      // Focus is moved by a passive effect that can run after findBy resolves, so wait for it.
+      await waitFor(() => expect(document.activeElement).toBe(headline));
       expect(screen.getByRole("link", { name: LANDING_GONE_ACTION }).getAttribute("href")).toBe(
         "/messaging",
       );
@@ -176,7 +177,7 @@ describe("signed in", () => {
 
     const headline = await screen.findByText(LANDING_FAILED_HEADLINE);
 
-    expect(document.activeElement).toBe(headline);
+    await waitFor(() => expect(document.activeElement).toBe(headline));
     expect(screen.queryByText(LANDING_GONE_HEADLINE)).toBeNull();
     expect(container.textContent).not.toContain(DELIVERY);
     expect(resolveCalls(calls)).toHaveLength(1);

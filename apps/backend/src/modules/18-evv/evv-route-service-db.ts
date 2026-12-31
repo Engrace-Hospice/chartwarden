@@ -57,7 +57,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "@chartwarden/types";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { getSeam } from "../../bootstrap/index";
 import {
   DEFAULT_EVV_WINDOW_AFTER_MS,
@@ -98,10 +98,17 @@ import type { EvvSideEffect } from "./domain/effects";
 import { correctEvent } from "./domain/event-lifecycle";
 import type { Coordinate } from "./domain/geofence";
 import { transitionMissingResolution } from "./domain/missing-resolution";
+import {
+  EVV_EVENT_LIST_LIMIT,
+  type EvvReadScope,
+  eventInScope,
+  visitInScope,
+} from "./routes/read-scope";
 import type {
   ArrivalView,
   CheckResultView,
   DeviceView,
+  EvvEventFilter,
   EvvRoutePort,
   GeofencePolicyView,
   LocationView,
@@ -671,27 +678,48 @@ export function createDbEvvBackend(
     // ── event reads (§4.1 routes 4–5) ──────────────────────────────────────────────────────────────────
     async listEvents(
       orgId: string,
-      f: { visit?: string; clinician?: string; patient?: string; kind?: EvvEventKind },
+      f: EvvEventFilter,
+      scope: EvvReadScope,
     ): Promise<EvvEventDto[]> {
+      // An unknown GPS-quality value matches nothing (and must not reach the enum cast, which would 500).
+      if (
+        f.gpsQuality &&
+        !(EVENT.gpsQuality.enumValues as readonly string[]).includes(f.gpsQuality)
+      )
+        return [];
       return withOrgContext(db, { organizationId: orgId, userId: "" }, async (tx) => {
         const clauses = [
+          // The caller's scope: their caseload's patients, or the events they posted themselves.
+          scope.patientIds === null
+            ? undefined
+            : or(
+                scope.patientIds.length > 0
+                  ? inArray(EVENT.patientId, [...scope.patientIds])
+                  : undefined,
+                eq(EVENT.postingMembershipId, scope.membershipId),
+              ),
           f.visit ? eq(EVENT.visitId, f.visit) : undefined,
           f.clinician ? eq(EVENT.postingMembershipId, f.clinician) : undefined,
           f.patient ? eq(EVENT.patientId, f.patient) : undefined,
           f.kind ? eq(EVENT.kind, f.kind) : undefined,
+          f.gpsQuality ? sql`${EVENT.gpsQuality}::text = ${f.gpsQuality}` : undefined,
+          f.from ? gte(EVENT.eventAt, new Date(f.from)) : undefined,
+          f.to ? lte(EVENT.eventAt, new Date(f.to)) : undefined,
         ].filter((c): c is NonNullable<typeof c> => c !== undefined);
         const rows = await tx
           .select()
           .from(EVENT)
           .where(clauses.length ? and(...clauses) : undefined)
-          .orderBy(desc(EVENT.eventAt));
+          .orderBy(desc(EVENT.eventAt), desc(EVENT.id))
+          .limit(EVV_EVENT_LIST_LIMIT);
         return rows.map(toEventDto);
       });
     },
-    async getEvent(orgId: string, eventId: string): Promise<EvvEventDto> {
+    async getEvent(orgId: string, eventId: string, scope: EvvReadScope): Promise<EvvEventDto> {
       return withOrgContext(db, { organizationId: orgId, userId: "" }, async (tx) => {
         const [e] = await tx.select().from(EVENT).where(eq(EVENT.id, eventId)).limit(1);
-        if (!e) throw new NotFoundError("evv_event", eventId);
+        // An event outside the caller's scope is ABSENT, indistinguishable from one that does not exist.
+        if (!e || !eventInScope(e, scope)) throw new NotFoundError("evv_event", eventId);
         return toEventDto(e);
       });
     },
@@ -1020,14 +1048,23 @@ export function createDbEvvBackend(
     },
 
     // ── per-visit bracket (§4.1 route 7; M8's EvvBracketResolver reads this) ─────────────────────────────
-    async bracketForVisit(orgId: string, visitId: string): Promise<EvvBracketDto> {
+    async bracketForVisit(
+      orgId: string,
+      visitId: string,
+      scope: EvvReadScope,
+    ): Promise<EvvBracketDto> {
       return withOrgContext(db, { organizationId: orgId, userId: "" }, async (tx) => {
         const [visitRow] = await tx
-          .select({ id: VISIT.id })
+          .select({
+            id: VISIT.id,
+            patientId: VISIT.patientId,
+            assignedMembershipId: VISIT.assignedMembershipId,
+          })
           .from(VISIT)
           .where(eq(VISIT.id, visitId))
           .limit(1);
-        if (!visitRow) throw new NotFoundError("visit", visitId);
+        // A visit outside the caller's scope is ABSENT, indistinguishable from one that does not exist.
+        if (!visitRow || !visitInScope(visitRow, scope)) throw new NotFoundError("visit", visitId);
         // Only the LIVE leg of each chain — `seams/drizzle-store.ts` has always read it this way and
         // this copy did not. It was inert while nothing superseded anything; the moment corrections work
         // it would hand M8's `EvvBracketResolver` the event that was corrected AWAY.

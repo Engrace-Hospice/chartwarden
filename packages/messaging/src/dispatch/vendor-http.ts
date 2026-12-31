@@ -27,15 +27,48 @@ function retryAfterMs(header: string | null): number | undefined {
   return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
 }
 
-async function readJson(res: Response): Promise<Record<string, unknown> | undefined> {
+/** A vendor's answer is a status plus, at most, a small error document; anything bigger is not read. */
+const MAX_VENDOR_BODY_BYTES = 64 * 1024;
+
+/** The body as JSON, read within `signal`'s deadline and {@link MAX_VENDOR_BODY_BYTES}; `undefined` when it is empty,
+ *  not JSON, too large or still unfinished at the deadline (the status already decides the outcome). */
+async function readJson(
+  res: Response,
+  signal: AbortSignal,
+): Promise<Record<string, unknown> | undefined> {
+  const reader = res.body?.getReader();
+  if (!reader) return undefined;
+  const cancel = (): void => void reader.cancel().catch(() => undefined);
+  signal.addEventListener("abort", cancel, { once: true });
   try {
-    const parsed: unknown = await res.json();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_VENDOR_BODY_BYTES) {
+        cancel();
+        return undefined;
+      }
+      chunks.push(value);
+    }
+    if (signal.aborted) return undefined;
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     return typeof parsed === "object" && parsed !== null
       ? (parsed as Record<string, unknown>)
       : undefined;
   } catch {
     return undefined;
+  } finally {
+    signal.removeEventListener("abort", cancel);
   }
+}
+
+/** A destination the sender's policy refused (see `@chartwarden/shared/net/pinned-fetch`): terminal, never retried. */
+function isRefusedDestination(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code.startsWith("destination_");
 }
 
 function vendorCode(json: Record<string, unknown> | undefined): string {
@@ -64,24 +97,31 @@ export async function postToVendor(input: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? VENDOR_DEFAULT_TIMEOUT_MS);
   let res: Response;
+  let json: Record<string, unknown> | undefined;
   try {
     res = await input.fetch(input.url, {
       method: "POST",
       headers: input.headers,
       body: input.body as unknown as RequestInit["body"],
       signal: controller.signal,
+      // A vendor API never answers a POST with a redirect, so a redirect is an error: a request that carries credentials or a
+      // payload is sent only to the configured address.
+      redirect: "error",
       // #1238: Bun 1.3.5's `fetch` (production's runtime) re-sends a POST ITSELF when a REUSED keep-alive connection is closed by the
       // peer before any answer, so a text, call, email or push could arrive twice from one attempt, beneath the sweep's retry rules
       // (this layer never retries). A fresh connection per request has no stale one to re-send on.
       keepalive: false,
     });
+    // The deadline covers the body too: a slow body ends at the same deadline as the headers.
+    json = await readJson(res, controller.signal);
   } catch (err) {
+    if (isRefusedDestination(err))
+      throw new TransportError(`${input.vendor}_destination_refused`, false);
     const aborted = err instanceof Error && err.name === "AbortError";
     throw new TransportError(`${input.vendor}_${aborted ? "timeout" : "unreachable"}`, true);
   } finally {
     clearTimeout(timer);
   }
-  const json = await readJson(res);
   if (res.status >= 200 && res.status < 300)
     return { status: res.status, headers: res.headers, json };
   if (res.status === 429) {

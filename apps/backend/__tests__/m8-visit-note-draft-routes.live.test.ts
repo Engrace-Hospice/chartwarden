@@ -84,6 +84,7 @@ import {
   createDbEncounterAbacResolver,
   createDbEncounterRouteService,
   createHearthnoteCiphers,
+  hearthnoteSealSchemeFromEnv,
   registerEncounterRoutes,
 } from "../src/modules/08-encounters/index";
 import { runCosignatureSlaCron } from "../src/modules/08-encounters/jobs/cron-workers";
@@ -1437,22 +1438,26 @@ describe.skipIf(!DB_URL)(
       const LIVE_NOW = new Date("2026-01-16T17:00:00.000Z");
       /** The REAL AES-256-GCM envelopes over a fixed test DEK (not a reversible stand-in): the sealed rows are opened with them. */
       const TEST_DEK = { version: "test-v1", key: Buffer.alloc(32, 9) };
-      const CIPHERS = createHearthnoteCiphers({
-        dekForOrg: async () => TEST_DEK,
-        dekForOrgVersion: async (_org: string, version: string) => ({
-          version,
-          key: TEST_DEK.key,
-        }),
-      });
+      const CIPHERS = createHearthnoteCiphers(
+        {
+          dekForOrg: async () => TEST_DEK,
+          dekForOrgVersion: async (_org: string, version: string) => ({
+            version,
+            key: TEST_DEK.key,
+          }),
+        },
+        // `M8_HEARTHNOTE_SEAL_SCHEME=ring` runs every route below against the shared seal format; unset, the legacy default.
+        { scheme: hearthnoteSealSchemeFromEnv(process.env) },
+      );
       /** The same ciphers with a narrative seal that can be made to fail: the sign must then leave nothing behind. */
       let sealFails = false;
       const FLAKY_CIPHERS: HearthnoteCiphers = {
         freeText: CIPHERS.freeText,
         narrative: {
           open: CIPHERS.narrative.open,
-          seal: async (org, text) => {
+          seal: async (org, text, column) => {
             if (sealFails) throw new Error("the key ring is unreachable");
-            return CIPHERS.narrative.seal(org, text);
+            return CIPHERS.narrative.seal(org, text, column);
           },
         },
       };
@@ -1625,7 +1630,17 @@ describe.skipIf(!DB_URL)(
         rows<{ id: string }>("SELECT id::text FROM encounter_signature WHERE encounter_id = $1", [
           f.encounterId,
         ]);
-      const open = (orgId: string, cipher: string) => CIPHERS.narrative.open(orgId, cipher);
+      const FINAL = "hearthnote_assembled_output.final_cipher" as const;
+      const LAYER1 = "hearthnote_assembled_output.layer1_cipher" as const;
+      /** Opens under the signed-section column unless the call names the pinned column the cipher was read from. */
+      const open = (
+        orgId: string,
+        cipher: string,
+        column:
+          | "hearthnote_assembled_output.final_cipher"
+          | "hearthnote_assembled_output.layer1_cipher"
+          | "hearthnote_signed_section.text_cipher" = "hearthnote_signed_section.text_cipher",
+      ) => CIPHERS.narrative.open(orgId, cipher, column);
       const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
       /** What Layer 1 alone makes of the clinician's selections: a tenant with the draft off, or nothing drafted, signs exactly this. */
       const layer1Text = () =>
@@ -1829,7 +1844,7 @@ describe.skipIf(!DB_URL)(
           await resolveAll(orgs.A, f);
           expect((await finalize(orgs.A, f)).status).toBe("finalized");
           const [out] = await outputsOf(f);
-          const pinned = await open(ORG_A, one(out ? [out] : []).final_cipher);
+          const pinned = await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL);
           expect(pinned).toContain(describeRecordedAdl({ items: { bathing: "total_dependence" } }));
           expect(pinned).toContain(describeRecordedWounds([wound]));
           expect(pinned).toContain("weight 61.5 kg");
@@ -1840,7 +1855,7 @@ describe.skipIf(!DB_URL)(
           await resolveAll(orgs.A, f);
           expect((await finalize(orgs.A, f)).status).toBe("finalized");
           const [out] = await outputsOf(f);
-          const pinned = await open(ORG_A, one(out ? [out] : []).final_cipher);
+          const pinned = await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL);
           expect(pinned).toContain("Pain controlled at an acceptable level");
           expect(pinned).toContain("Repositioning schedule review");
           expect(pinned).toContain("Morphine sulfate was started on 2026-01-12");
@@ -1861,8 +1876,12 @@ describe.skipIf(!DB_URL)(
           expect(rowsOfNote.length).toBeGreaterThan(0);
           const texts = await Promise.all(rowsOfNote.map((r) => open(ORG_A, r.text_cipher)));
           // The invariant: the rows, unsealed and joined by the blank line that separates sections, ARE the legal text.
-          expect(texts.join("\n\n")).toBe(await open(ORG_A, one(out ? [out] : []).final_cipher));
-          expect(await open(ORG_A, one(out ? [out] : []).layer1_cipher)).toBe(texts.join("\n\n"));
+          expect(texts.join("\n\n")).toBe(
+            await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL),
+          );
+          expect(await open(ORG_A, one(out ? [out] : []).layer1_cipher, LAYER1)).toBe(
+            texts.join("\n\n"),
+          );
           expect(rowsOfNote.map((r) => r.position)).toEqual(rowsOfNote.map((_, i) => i));
           // Every row belongs to this tenant and this encounter's pinned output, hashes the text it seals and holds ids and kinds only.
           for (const [i, row] of rowsOfNote.entries()) {
@@ -1921,7 +1940,7 @@ describe.skipIf(!DB_URL)(
           await finalize(orgs.A, f);
           await svc.sign(ORG_A, f.encounterId, actorOf(orgs.A, "A"), SIGN_ARGS);
           const [out] = await outputsOf(f);
-          const final = await open(ORG_A, one(out ? [out] : []).final_cipher);
+          const final = await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL);
           expect(final).toContain("Pain controlled at an acceptable level"); // `plan` was confirmed
           expect(final).not.toContain("Repositioning schedule review");
           expect(final).not.toContain("Morphine sulfate");
@@ -1966,7 +1985,7 @@ describe.skipIf(!DB_URL)(
             (await svc.sign(ORG_A, f.encounterId, actorOf(orgs.A, "A"), SIGN_ARGS)).status,
           ).toBe("signed");
           const [out] = await outputsOf(f);
-          const final = await open(ORG_A, one(out ? [out] : []).final_cipher);
+          const final = await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL);
           expect(final).toContain("Lorazepam");
           const texts = await Promise.all(
             (await signedRowsOf(f)).map((r) => open(ORG_A, r.text_cipher)),
@@ -1977,7 +1996,7 @@ describe.skipIf(!DB_URL)(
         it("a note finalized before the tenant switched the draft on cannot sign until its sections are resolved, then signs with the draft's text", async () => {
           const f = await prepared(orgs.C); // org C has the switch off: finalize is today's finalize
           await finalize(orgs.C, f);
-          const pinnedAtFinalize = await open(ORG_C, one(await outputsOf(f)).final_cipher);
+          const pinnedAtFinalize = await open(ORG_C, one(await outputsOf(f)).final_cipher, FINAL);
           expect(pinnedAtFinalize).toBe(layer1TextWithRecordedVitals());
           await inOrg(orgs.C, (tx) =>
             putDraftPolicy(tx, {
@@ -2003,7 +2022,7 @@ describe.skipIf(!DB_URL)(
           expect(
             (await svc.sign(ORG_C, f.encounterId, actorOf(orgs.C, "C"), SIGN_ARGS)).status,
           ).toBe("signed");
-          const signedText = await open(ORG_C, one(await outputsOf(f)).final_cipher);
+          const signedText = await open(ORG_C, one(await outputsOf(f)).final_cipher, FINAL);
           expect(signedText).not.toBe(pinnedAtFinalize);
           expect(signedText).toContain("Pain controlled at an acceptable level");
           const texts = await Promise.all(
@@ -2103,7 +2122,7 @@ describe.skipIf(!DB_URL)(
             (await svc.sign(ORG_A, f.encounterId, actorOf(orgs.A, "A"), SIGN_ARGS)).status,
           ).toBe("signed");
           const [out] = await outputsOf(f);
-          expect(await open(ORG_A, one(out ? [out] : []).final_cipher)).toBe(
+          expect(await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL)).toBe(
             layer1TextWithRecordedVitals(),
           );
           const texts = await Promise.all(
@@ -2166,7 +2185,7 @@ describe.skipIf(!DB_URL)(
 
           const layer1 = assembleSelections("telephonic", "rn", SERVICE_DATE, selections.sections);
           const [out] = await outputsOf(f);
-          expect(await open(ORG_A, one(out ? [out] : []).final_cipher)).toBe(layer1);
+          expect(await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL)).toBe(layer1);
           expect(await signedRowsOf(f)).toEqual([]);
           expect(await confirmationsOf(f.encounterId)).toEqual([]);
           for (const name of [
@@ -2233,7 +2252,7 @@ describe.skipIf(!DB_URL)(
           const res = await getEncounterAs(f, orgs.A.author, "rn,part2");
           expect(res.statusCode).toBe(200);
           const shown = shownOf(res);
-          expect(shown).toBe(await open(ORG_A, one(await outputsOf(f)).final_cipher));
+          expect(shown).toBe(await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL));
           expect(shown).toContain(PART2_TEXT);
           expect(shown).not.toContain(PART2_WITHHELD_MARKER);
           const sealed = await signedRowsOf(f);
@@ -2291,7 +2310,7 @@ describe.skipIf(!DB_URL)(
           await resolveAll(orgs.A, f);
           await finalize(orgs.A, f);
           await svc.sign(ORG_A, f.encounterId, actorOf(orgs.A, "A"), SIGN_ARGS);
-          const finalText = await open(ORG_A, one(await outputsOf(f)).final_cipher);
+          const finalText = await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL);
           const asked = part2Asked();
           const res = await getEncounterAs(f, orgs.A.otherRn, "rn");
           expect(shownOf(res)).toBe(finalText);
@@ -2406,7 +2425,7 @@ describe.skipIf(!DB_URL)(
             (await svc.sign(ORG_C, f.encounterId, actorOf(orgs.C, "C"), SIGN_ARGS)).status,
           ).toBe("signed");
           expect(await signedRowsOf(f)).toEqual([]);
-          const finalText = await open(ORG_C, one(await outputsOf(f)).final_cipher);
+          const finalText = await open(ORG_C, one(await outputsOf(f)).final_cipher, FINAL);
           const view = await svc.getEncounter(ORG_C, f.encounterId, {
             roles: ["rn"],
             membershipId: orgs.C.author.membershipId,
@@ -2454,7 +2473,7 @@ describe.skipIf(!DB_URL)(
           expect(
             (await svc.sign(ORG_A, f.encounterId, actorOf(orgs.A, "A"), SIGN_ARGS)).status,
           ).toBe("signed");
-          const signedText = await open(ORG_A, one(await outputsOf(f)).final_cipher);
+          const signedText = await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL);
           expect(signedText).toMatch(
             /Plan and Next Visit\n[^\n]*Pain controlled at an acceptable level/,
           );
@@ -2517,7 +2536,7 @@ describe.skipIf(!DB_URL)(
             (await svc.sign(ORG_B, f.encounterId, actorOf(orgs.B, "B"), SIGN_ARGS)).status,
           ).toBe("signed");
           const [out] = await outputsOf(f);
-          expect(await open(ORG_B, one(out ? [out] : []).final_cipher)).toBe(
+          expect(await open(ORG_B, one(out ? [out] : []).final_cipher, FINAL)).toBe(
             layer1TextWithRecordedVitals(),
           );
           expect(await signedRowsOf(f)).toEqual([]);
@@ -2666,7 +2685,7 @@ describe.skipIf(!DB_URL)(
           const f = await prepared();
           await resolveAll(orgs.A, f);
           await finalize(orgs.A, f);
-          expect(await open(ORG_A, one(await outputsOf(f)).final_cipher)).toContain(
+          expect(await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL)).toContain(
             DESELECTED_TEXT,
           );
 
@@ -2677,7 +2696,7 @@ describe.skipIf(!DB_URL)(
           expect(deselect.ok).toBe(true);
           expect(second).toMatchObject({ ok: true, value: { status: "signed" } });
           const [out] = await outputsOf(f);
-          expect(await open(ORG_A, one(out ? [out] : []).final_cipher)).not.toContain(
+          expect(await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL)).not.toContain(
             DESELECTED_TEXT,
           );
           const sealed = await signedRowsOf(f);
@@ -2696,7 +2715,7 @@ describe.skipIf(!DB_URL)(
           expect(deselect.ok).toBe(true);
           expect(second).toMatchObject({ ok: true, value: { status: "finalized" } });
           const [out] = await outputsOf(f);
-          expect(await open(ORG_A, one(out ? [out] : []).final_cipher)).not.toContain(
+          expect(await open(ORG_A, one(out ? [out] : []).final_cipher, FINAL)).not.toContain(
             DESELECTED_TEXT,
           );
         });
@@ -3955,7 +3974,9 @@ describe.skipIf(!DB_URL)(
                   [created.id],
                 ),
               );
-              expect((await open(ORG_A, pin.layer1_cipher)).trim().length).toBeGreaterThan(0);
+              expect((await open(ORG_A, pin.layer1_cipher, LAYER1)).trim().length).toBeGreaterThan(
+                0,
+              );
             } finally {
               await holder.query("ROLLBACK").catch(() => undefined);
               await holder.end();
@@ -4021,7 +4042,7 @@ describe.skipIf(!DB_URL)(
         describe("the current view, the history and the structured view", () => {
           it("shows the latest signed text per section in its place, and the full history of the amended section with author, date and addendum", async () => {
             const f = await signedNote();
-            const originalText = await open(ORG_A, one(await outputsOf(f)).final_cipher);
+            const originalText = await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL);
             const ids: string[] = [];
             for (const goal of [GOAL_V2, GOAL_V3]) {
               currentSeams = goalSeams(goal);
@@ -4148,7 +4169,7 @@ describe.skipIf(!DB_URL)(
             const f = await signedNote();
             const view = await viewOf(f, orgs.A.author, ["rn"]);
             expect(view.finalDocumentation).toBe(
-              await open(ORG_A, one(await outputsOf(f)).final_cipher),
+              await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL),
             );
             expect(view.noteHistory).toBeNull();
             expect(view.finalDocumentationView?.sections.map((s) => s.sectionId)).toEqual(
@@ -4189,7 +4210,9 @@ describe.skipIf(!DB_URL)(
               { organizationId: ORG_A, userId: orgs.A.author.userId } as never,
               () => store.renderPayload(f.encounterId),
             );
-            expect(payload?.final).toBe(await open(ORG_A, one(await outputsOf(f)).final_cipher));
+            expect(payload?.final).toBe(
+              await open(ORG_A, one(await outputsOf(f)).final_cipher, FINAL),
+            );
             const own = layer1Text();
             const byId = new Map(payload?.addenda.map((x) => [x.addendumId, x.text]));
             expect(byId.get(free)).toBe(own);

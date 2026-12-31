@@ -99,6 +99,17 @@ describe("assertNoInMemoryBindingsOnDbBoot", () => {
     expect(warned).toContain("M99 registerPlantedErasers");
   });
 
+  // The caller audits a production relaxation (in-memory-assert-relaxation.ts), so it needs to know how many bindings were tolerated.
+  it("returns how many bindings it let the boot continue past", () => {
+    const quiet = { warn: () => undefined };
+    const env = { CHARTWARDEN_INMEM_ASSERT: "warn" };
+    expect(assertNoInMemoryBindingsOnDbBoot({ dbPresent: true, env, ...quiet })).toBe(0);
+    planted();
+    noteInMemoryBinding({ kind: "seam", label: "M98 registerPlantedSeams", task: "TASK-002" });
+    expect(assertNoInMemoryBindingsOnDbBoot({ dbPresent: true, env, ...quiet })).toBe(2);
+    expect(assertNoInMemoryBindingsOnDbBoot({ dbPresent: false, env, ...quiet })).toBe(0);
+  });
+
   it("passes silently when the ledger is empty on a db boot — the Phase-1 target state", () => {
     let warned = "";
     assertNoInMemoryBindingsOnDbBoot({

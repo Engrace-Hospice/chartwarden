@@ -133,6 +133,12 @@ export interface MembershipRoleStore {
    */
   countActiveHolders(roleId: string): Promise<number> | number;
   /**
+   * Whether `membershipId` is a membership of `organizationId`. A role is only ever granted on a membership of the
+   * caller's own organisation: an id that belongs to another organisation and an id that does not exist both answer
+   * false, so the two cannot be told apart.
+   */
+  membershipInOrg(organizationId: string, membershipId: string): Promise<boolean> | boolean;
+  /**
    * GAP-007 - the membership's DEFAULT reach (provider entity / locations), the bound a grant's `scope` must stay
    * within and a narrowed role must rest on. Optional: the in-memory slice double reports none (no bound).
    */
@@ -564,10 +570,19 @@ export function createInMemoryRoleStore(): {
 }
 
 /** In-memory membership-role store exposing grants for assertions. */
-export function createInMemoryMembershipRoleStore(): {
+export function createInMemoryMembershipRoleStore(options?: {
+  /**
+   * Which memberships exist in which organisation. Omitted: every membership id counts as a member of the asking
+   * organisation (the slice doubles that do not model tenancy); given: only the listed pairs do.
+   */
+  memberships?: Iterable<{ organizationId: string; membershipId: string }>;
+}): {
   store: MembershipRoleStore;
   grantsFor(membershipId: string): MembershipRoleView[];
 } {
+  const registry = options?.memberships
+    ? new Set([...options.memberships].map((m) => `${m.organizationId}:${m.membershipId}`))
+    : null;
   const grants = new Map<string, MembershipRoleView>(); // keyed by grantId
   const compositeKey = (membershipId: string, roleId: string) => `${membershipId}:${roleId}`;
   const byComposite = new Map<string, string>(); // (membership:role) → grantId
@@ -600,6 +615,8 @@ export function createInMemoryMembershipRoleStore(): {
         (g) =>
           g.roleId === roleId && (g.expiresAt === null || Date.parse(g.expiresAt) > Date.now()),
       ).length,
+    membershipInOrg: (organizationId, membershipId) =>
+      registry === null || registry.has(`${organizationId}:${membershipId}`),
   };
   return {
     store,

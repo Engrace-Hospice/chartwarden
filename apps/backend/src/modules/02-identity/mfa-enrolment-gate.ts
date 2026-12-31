@@ -15,6 +15,7 @@
 import {
   AUTH_AUDIT_EVENTS,
   type AuthAuditSink,
+  type MfaRequirement,
   type MfaVerdict,
   evaluateMfa,
 } from "@chartwarden/auth";
@@ -22,10 +23,10 @@ import type { DbClient } from "@chartwarden/db";
 import { withUserContext } from "@chartwarden/tenancy";
 import { ChartWardenError } from "@chartwarden/types";
 import { sql } from "drizzle-orm";
+import type { MfaDenialReason } from "./identity-ports";
 import type { MfaEnrollmentReader } from "./step-up-ports";
 
 /** Why a verdict is unsatisfied: no usable factor enrolled, or enrolled but not proven by THIS session. */
-export type MfaDenialReason = "not_enrolled" | "not_verified";
 export type GateVerdict = MfaVerdict & { readonly reason?: MfaDenialReason };
 
 const SATISFIED: GateVerdict = { requirement: "none", satisfied: true };
@@ -71,8 +72,14 @@ export interface MfaEnrolmentGate {
 }
 
 /** 403 raised when the matrix is unmet. The requirement is in the message so the UI can route to the right enrolment. */
-export const mfaEnrolmentRequired = (requirement: string, reason?: string): ChartWardenError =>
-  new ChartWardenError("MFA_ENROLMENT_REQUIRED", mfaDenialMessage(requirement, reason), 403);
+export const mfaEnrolmentRequired = (
+  requirement: MfaRequirement,
+  reason?: MfaDenialReason,
+): ChartWardenError =>
+  new ChartWardenError("MFA_ENROLMENT_REQUIRED", mfaDenialMessage(requirement, reason), 403, [
+    { field: "requirement", code: "MFA_REQUIREMENT", message: requirement },
+    ...(reason ? [{ field: "reason", code: "MFA_DENIAL_REASON", message: reason }] : []),
+  ]);
 
 /** The user-facing sentence for a denial; shared with the authenticate-stage hold. */
 export function mfaDenialMessage(requirement: string, reason?: string): string {

@@ -4,6 +4,7 @@
 // the §4.7 sanitization wrapper is the only path to out-of-band channels (§7.2). The table
 // itself carries no patient column, so the three-column PE/location rule does not apply. RLS
 // + the M4 write-audit trigger land in M36-T03.
+import { sql } from "drizzle-orm";
 import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { alertOutcome, alertSeverity } from "../../enums";
 import { organizations } from "../organizations";
@@ -27,6 +28,11 @@ export const alerts = pgTable(
   (t) => ({
     byOrgCreated: index("alert_org_created_idx").on(t.organizationId, t.createdAt),
     byEventType: index("alert_event_type_idx").on(t.eventType),
+    byRnCoverageEpisode: index("alert_rn_coverage_episode_idx")
+      .on(t.organizationId, sql`${t.payload}->>'episodeId'`, t.createdAt, t.id)
+      .where(
+        sql`${t.eventType} = 'm37.shift.rn_uncovered' AND ${t.payload}->>'episodeId' IS NOT NULL`,
+      ),
     uniqueCorrelation: uniqueIndex("alert_org_correlation_unique").on(
       t.organizationId,
       t.correlationId,

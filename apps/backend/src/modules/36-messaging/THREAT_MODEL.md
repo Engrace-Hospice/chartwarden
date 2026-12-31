@@ -13,7 +13,7 @@ already lives in code or in a sibling task.
 
 | # | Class | Threat | Control (where it lives) |
 |---|---|---|---|
-| S-1 | Spoofing | Forged Twilio/Postmark webhook | §4.9 replay window + signature/IP-allowlist — `packages/messaging/src/webhooks` (`assertReplayWindow`, `verifyTwilioSignature`, `verifyPostmarkWebhook`); enforced in `routes/webhook-routes.ts` before any handler logic |
+| S-1 | Spoofing | Forged Twilio/Postmark webhook | §4.9 signature / IP-allowlist + bearer token — `packages/messaging/src/webhooks` (`verifyTwilioSignature`, `verifyPostmarkWebhook`); enforced in `routes/webhook-routes.ts` before any handler logic; no unsigned header is trusted, and the delivery reconcile only moves a row forward, so a repeated callback changes nothing |
 | S-2 | Spoofing | Cross-tenant DM | `channel` RLS on `app.org_id` (migration 0017) + within-tenant DM validation in the route service |
 | T-1 | Tampering | `body_cipher` replacement | `body_sha256` + `messaging.hash_verify` nightly job (`jobs/integrity-jobs.ts` `runHashVerifyForOrg`, scheduled by `jobs/integrity-workers.ts`); M4 write-audit trigger on `message` |
 | T-2 | Tampering | `channel_member` tampering | M4 write-audit trigger (compliance-class) on `channel_member`; `canViewChannel` (active-membership check) at read time |
@@ -22,7 +22,7 @@ already lives in code or in a sibling task.
 | I-1 | Info disclosure | PHI in out-of-band payload | `sanitizeForOutOfBand` is the only path out-of-band (`notification/`); §7.2 golden test; dependency-cruiser blocks direct vendor calls |
 | I-2 | Info disclosure | Presence enumeration | `presence_self_or_coworker` RLS; Socket.IO rooms computed from `channel_member` at connect (`realtime/computeRoomSet`) |
 | D-1 | DoS | Alert-suppression flood | API-gateway rate limit; separate BullMQ queues w/ fixed concurrency; `system_locked` SOS at `priority: 10` (`jobs` queue params) |
-| D-2 | DoS | Webhook replay flood | Replay window + idempotency on `vendor_message_id`; webhook handler enqueues and returns 200 (`jobs`/webhook routes) |
+| D-2 | DoS | Webhook replay flood | Forward-only, row-locked reconcile (a replay changes nothing and writes nothing) + idempotency on `vendor_message_id`; webhook handler enqueues and returns 200 (`jobs`/webhook routes) |
 | E-1 | EoP | Break out of `care_team` ABAC | The shared effective-access policy used by `listChannels` and `canViewChannel` (`messaging-route-service-db.ts`): active organization membership, an active `channel_member` row, plus — for a `care_team` channel and an `auto` member — a live `CareTeamProvider.careTeamMembers` roster check (GAP-104; `manual` admin-override members are authorized by the override itself). Channel detail/history/send routes compose `canViewChannel`; RLS remains the tenant backstop. There is NO direct M5 schema import and no M3 `evaluate('caseload_membership')` call. |
 | E-2 | EoP | Disable a `system_locked` rule | `alert_rule_update` RLS `WITH CHECK (system_locked = false)` (migration 0017); §7.4 invariant test |
 
@@ -336,9 +336,9 @@ email) are additive and degrade to `partial` outcomes without blocking the dispa
 
 | Vendor | Use | BAA | Adapter (confined per manifest) | Inbound webhook security |
 |---|---|---|---|---|
-| Twilio SMS | out-of-band SMS alerts; STOP/START/HELP opt-out (M36-F07) | yes | `packages/messaging` | HMAC-SHA1 `X-Twilio-Signature` + 5-min replay window |
+| Twilio SMS | out-of-band SMS alerts; STOP/START/HELP opt-out (M36-F07) | yes | `packages/messaging` | HMAC-SHA1 `X-Twilio-Signature`; replay safety is the forward-only reconcile |
 | Twilio Voice | SOS-only Tier-1 escalation | yes | `packages/messaging` | (outbound) idempotent on `notification_delivery.id` |
-| Postmark | out-of-band email alerts | yes | `packages/messaging` | DNS IP-allowlist **and** bearer token (both required) + replay window |
+| Postmark | out-of-band email alerts | yes | `packages/messaging` | DNS IP-allowlist **and** bearer token (both required); replay safety is the forward-only reconcile |
 | web-push (VAPID) | PWA push | n/a | `packages/messaging` | (outbound) prune endpoint on 404/410 |
 
 The vendor SDKs are codePath-confined to `packages/messaging` (manifest `VENDOR_ADAPTERS`); a

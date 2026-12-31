@@ -13,6 +13,7 @@ import type { CSSProperties, JSX } from "react";
 // taken from `?membership=`. Reads GET /api/v1/week-view via the typed client. Leaves only (@chartwarden/ui).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParamState } from "../../shell/use-search-param-state";
 import { NewVisitButton, NewVisitModal } from "./scheduling-workflow";
 import { type VisitRow, VisitRows } from "./visit-table";
 
@@ -22,6 +23,7 @@ export function SchedulingWeek(): JSX.Element {
   const [params] = useSearchParams();
   const membership = params.get("membership") ?? undefined;
   const weekStart = params.get("weekStart") ?? new Date().toISOString().slice(0, 10);
+  const [attention] = useSearchParamState("attention");
   const [visits, setVisits] = useState<VisitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,17 +32,44 @@ export function SchedulingWeek(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const { data, error: err } = await client.GET("/api/v1/week-view", {
-      params: { query: { weekStart, ...(membership ? { membership } : {}) } },
-    });
+    const rangeEnd = new Date();
+    let rows: VisitRow[];
+    let err: unknown;
+    if (attention === "missed") {
+      const result = await client.GET("/api/v1/visits", {
+        params: {
+          query: {
+            from: new Date(rangeEnd.getTime() - 7 * 86_400_000).toISOString(),
+            to: rangeEnd.toISOString(),
+          },
+        },
+      });
+      err = result.error;
+      rows = (result.data ?? []) as VisitRow[];
+    } else {
+      const result = await client.GET("/api/v1/week-view", {
+        params: { query: { weekStart, ...(membership ? { membership } : {}) } },
+      });
+      err = result.error;
+      rows = (result.data?.visits ?? []) as VisitRow[];
+    }
     if (err) {
       setError("Could not load the week view.");
       setLoading(false);
       return;
     }
-    setVisits((data?.visits ?? []) as VisitRow[]);
+    setVisits(
+      attention === "missed"
+        ? rows.filter(
+            (visit) =>
+              visit.status === "no_show" ||
+              ((visit.status === "proposed" || visit.status === "published") &&
+                Date.parse(visit.scheduledEndedAt) < rangeEnd.getTime()),
+          )
+        : rows,
+    );
     setLoading(false);
-  }, [client, weekStart, membership]);
+  }, [attention, client, weekStart, membership]);
 
   useEffect(() => {
     void load();
@@ -57,10 +86,11 @@ export function SchedulingWeek(): JSX.Element {
     <>
       <WorkQueueLayout
         header={
-          <PageHeader title="Week View">
+          <PageHeader title={attention === "missed" ? "Missed Visits" : "Week View"}>
             <div style={{ color: "var(--color-on-surface-variant)", fontSize: "0.875rem" }}>
-              Scheduled visits from {weekStart}
-              {membership ? `, scoped to clinician ${membership.slice(0, 8)}` : ""}.
+              {attention === "missed"
+                ? "Visits missed in the last 7 days, oldest first."
+                : `Scheduled visits from ${weekStart}${membership ? `, scoped to clinician ${membership.slice(0, 8)}` : ""}.`}
             </div>
           </PageHeader>
         }

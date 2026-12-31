@@ -82,8 +82,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `credentialKey` (packages/auth) writes the first 32 hex characters of a SHA-256. */
 const CREDENTIAL_HASH = /^[0-9a-f]{32}$/i;
 
-/** The shape `ipPrefixOf` (packages/auth) writes: a /24 for IPv4, a /48 for IPv6. */
-const NETWORK_PREFIX = /^[0-9a-f:.]{3,39}\/(24|48)$/i;
+/** The shape `ipPrefixOf` (packages/auth) writes: a /24 for IPv4, a /48 for IPv6 (`::/48` when the first three groups are zero). */
+const NETWORK_PREFIX = /^[0-9a-f:.]{2,39}\/(24|48)$/i;
 
 function subjectOf(event: ReviewEvent, kind: SubjectKind): string | null {
   switch (kind) {

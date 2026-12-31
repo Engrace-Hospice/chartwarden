@@ -12,6 +12,7 @@ import {
   auditJobDescriptors,
 } from "@chartwarden/audit";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 
 /** Deps for wiring the audit workers: the Redis/Valkey connection + the bound infra adapters. */
 export interface AuditWorkerDeps {
@@ -45,12 +46,14 @@ export function registerAuditWorkers(deps: AuditWorkerDeps): Worker[] {
 export async function scheduleAuditJobs(connection: ConnectionOptions): Promise<Queue[]> {
   const retentionScan = new Queue(AUDIT_QUEUES.retentionScan, { connection });
   const integritySample = new Queue(AUDIT_QUEUES.integritySample, { connection });
-  await retentionScan.add(
+  await upsertRepeatingJob(
+    retentionScan,
     "scheduled",
     {},
     { repeat: { pattern: AUDIT_JOB_SCHEDULES.retentionScan }, removeOnComplete: true },
   );
-  await integritySample.add(
+  await upsertRepeatingJob(
+    integritySample,
     "scheduled",
     {},
     { repeat: { pattern: AUDIT_JOB_SCHEDULES.integritySample }, removeOnComplete: true },

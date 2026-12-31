@@ -219,7 +219,7 @@ export function PatientEncounters(): JSX.Element {
     return [...visible].sort((a, b) => Date.parse(b.serviceDate) - Date.parse(a.serviceDate));
   }, [items, status]);
 
-  const selected = items.find((e) => e.id === selectedId) ?? null;
+  const selected = rows.find((e) => e.id === selectedId) ?? null;
 
   // The shared chart banner, so every tab shows the same identity header.
   const identity = useChartIdentity(patientId);
@@ -228,46 +228,47 @@ export function PatientEncounters(): JSX.Element {
 
   return (
     <PatientWorkspaceLayout banner={banner} rail={rail}>
-      <div style={{ display: "flex", height: "100%", minHeight: 0 }}>
+      <div className="wx-patient-encounters">
         <ChartModuleRail patientId={patientId ?? ""} current="encounters" />
 
-        <div style={{ flex: 1, overflow: "auto", padding: "1.5rem", minWidth: 0 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "1rem",
-              marginBottom: "1rem",
-            }}
-          >
-            <h1
-              style={{
-                margin: 0,
-                fontFamily: t.fontDisplay,
-                fontWeight: 500,
-                fontSize: "1.375rem",
-                color: t.onSurface,
-              }}
-            >
-              Encounters / Visits
-            </h1>
+        <div className={`wx-encounters-layout${selected ? " has-selection" : ""}`}>
+          <section className="wx-encounters-content" aria-label="Encounters and visits">
+            <header className="wx-encounters-heading">
+              <div>
+                <h1
+                  style={{
+                    margin: 0,
+                    fontFamily: t.fontDisplay,
+                    fontWeight: 500,
+                    fontSize: "1.375rem",
+                    color: t.onSurface,
+                  }}
+                >
+                  Encounters / Visits
+                </h1>
+                <p className="wx-encounters-intro">
+                  Review visits and open an encounter to see its details.
+                </p>
+              </div>
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                flexWrap: "wrap",
-              }}
-            >
+              {session?.permissions?.includes("encounter.author") ? (
+                <Button size="sm" onClick={() => setPrnOpen(true)}>
+                  New Encounter
+                </Button>
+              ) : null}
+            </header>
+
+            <div className="wx-encounters-toolbar">
               <label className="wx-filter-field">
                 <span>Status</span>
                 <select
                   className="wx-select"
                   aria-label="Encounter status"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                  onChange={(e) => {
+                    setStatus(e.target.value);
+                    setSelectedId(null);
+                  }}
                 >
                   <option value="">All</option>
                   <option value="draft">Draft</option>
@@ -280,112 +281,124 @@ export function PatientEncounters(): JSX.Element {
               </label>
 
               {status ? (
-                <Button size="sm" tone="tertiary" onClick={() => setStatus("")}>
-                  Clear
-                </Button>
-              ) : null}
-
-              {session?.permissions?.includes("encounter.author") ? (
-                <Button size="sm" onClick={() => setPrnOpen(true)}>
-                  New Encounter
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          {error ? (
-            <EmptyState title="Unavailable" description={error} />
-          ) : loading && items.length === 0 ? (
-            <LoadingSpinner />
-          ) : rows.length === 0 ? (
-            <EmptyState
-              title="No encounters"
-              description="No encounters match the current filter."
-            />
-          ) : (
-            <div style={{ width: "100%", overflowX: "auto" }}>
-              <DataTable
-                ariaLabel="Patient encounters"
-                caption="Encounters recorded for the selected patient"
-                rows={rows}
-                columns={ENCOUNTER_COLUMNS}
-                getRowId={(encounter) => encounter.id}
-                selectedRowId={selectedId}
-                onRowSelect={(encounter) => setSelectedId(encounter.id)}
-              />
-            </div>
-          )}
-        </div>
-
-        <RightDetailPanel
-          title={selected ? stateLabel(selected.encounterType) : "Encounter detail"}
-        >
-          {selected ? (
-            <>
-              <dl style={detailGrid}>
-                <dt style={dt}>Status</dt>
-
-                <dd style={dd}>
-                  <StatusPill
-                    label={stateLabel(selected.status)}
-                    tone={ENCOUNTER_TONE[selected.status] ?? "neutral"}
-                  />
-                </dd>
-
-                <dt style={dt}>Discipline</dt>
-
-                <dd style={dd}>{stateLabel(selected.discipline)}</dd>
-
-                <dt style={dt}>Service date</dt>
-
-                <dd style={dd} className="tabular-nums">
-                  {selected.serviceDate.slice(0, 10)}
-                </dd>
-
-                <dt style={dt}>Face-to-face</dt>
-
-                <dd style={dd}>{selected.isF2f ? "Yes" : "No"}</dd>
-
-                {selected.signedAt ? (
-                  <>
-                    <dt style={dt}>Signed</dt>
-
-                    <dd style={dd} className="tabular-nums">
-                      {selected.signedAt.slice(0, 16).replace("T", " ")}
-                    </dd>
-                  </>
-                ) : null}
-              </dl>
-
-              <Button
-                type="button"
-                onClick={() => navigate(`/patients/${patientId}/encounters/${selected.id}`)}
-                style={{ marginTop: "1rem", width: "100%" }}
-              >
-                Open encounter
-              </Button>
-              {/* #91 — a draft has somewhere to be finished: the HearthNote composer (template menu +
-                  per-section free text). Offered only on `draft`, because the composer's writes are
-                  refused on any other status by `checkMutableForEdit`. */}
-              {selected.status === "draft" && session?.permissions?.includes("encounter.author") ? (
                 <Button
-                  type="button"
-                  tone="secondary"
-                  onClick={() =>
-                    navigate(`/patients/${patientId}/encounters/${selected.id}/compose`)
-                  }
-                  style={{ marginTop: "0.5rem", width: "100%" }}
+                  size="sm"
+                  tone="tertiary"
+                  onClick={() => {
+                    setStatus("");
+                    setSelectedId(null);
+                  }}
                 >
-                  Compose note
+                  Clear filter
                 </Button>
               ) : null}
-            </>
-          ) : (
-            <p style={meta}>
-              Select an encounter to see its discipline, service date, and lifecycle status here.
-            </p>
-          )}
-        </RightDetailPanel>
+
+              <span className="wx-encounters-count">
+                {rows.length} {rows.length === 1 ? "encounter" : "encounters"}
+              </span>
+            </div>
+
+            <section className="wx-encounters-results" aria-label="Encounter list">
+              {error ? (
+                <EmptyState title="Encounters unavailable" description={error} />
+              ) : loading && items.length === 0 ? (
+                <div className="wx-encounters-loading">
+                  <LoadingSpinner />
+                </div>
+              ) : rows.length === 0 ? (
+                <EmptyState
+                  title={status ? "No matching encounters" : "No encounters yet"}
+                  description={
+                    status
+                      ? "Try another status filter to find an encounter."
+                      : "Encounters for this patient will appear here. Use New Encounter to create the first one."
+                  }
+                />
+              ) : (
+                <div className="wx-encounters-table">
+                  <DataTable
+                    ariaLabel="Patient encounters"
+                    caption="Encounters recorded for the selected patient"
+                    rows={rows}
+                    columns={ENCOUNTER_COLUMNS}
+                    getRowId={(encounter) => encounter.id}
+                    selectedRowId={selectedId}
+                    onRowSelect={(encounter) => setSelectedId(encounter.id)}
+                  />
+                </div>
+              )}
+            </section>
+          </section>
+
+          {selected ? (
+            <div className="wx-encounters-detail-overlay">
+              <button
+                type="button"
+                className="wx-encounters-detail-backdrop"
+                onClick={() => setSelectedId(null)}
+                aria-label="Close encounter details"
+                tabIndex={-1}
+              />
+              <RightDetailPanel
+                title={`${stateLabel(selected.encounterType)} · ${stateLabel(selected.discipline)}`}
+                onClose={() => setSelectedId(null)}
+              >
+                <div className="wx-encounters-detail-body">
+                  <div className="wx-encounters-detail-status">
+                    <span className="wx-encounters-detail-label">Lifecycle status</span>
+                    <StatusPill
+                      label={stateLabel(selected.status)}
+                      tone={ENCOUNTER_TONE[selected.status] ?? "neutral"}
+                    />
+                  </div>
+
+                  <dl style={detailGrid}>
+                    <dt style={dt}>Service date</dt>
+                    <dd style={dd} className="tabular-nums">
+                      {selected.serviceDate.slice(0, 10)}
+                    </dd>
+
+                    <dt style={dt}>Face-to-face</dt>
+                    <dd style={dd}>{selected.isF2f ? "Yes" : "No"}</dd>
+
+                    {selected.signedAt ? (
+                      <>
+                        <dt style={dt}>Signed</dt>
+                        <dd style={dd} className="tabular-nums">
+                          {selected.signedAt.slice(0, 16).replace("T", " ")}
+                        </dd>
+                      </>
+                    ) : null}
+                  </dl>
+
+                  <Button
+                    type="button"
+                    onClick={() => navigate(`/patients/${patientId}/encounters/${selected.id}`)}
+                    style={{ marginTop: "1rem", width: "100%" }}
+                  >
+                    Open encounter
+                  </Button>
+                  {/* #91 — a draft has somewhere to be finished: the HearthNote composer (template menu +
+                      per-section free text). Offered only on `draft`, because the composer's writes are
+                      refused on any other status by `checkMutableForEdit`. */}
+                  {selected.status === "draft" &&
+                  session?.permissions?.includes("encounter.author") ? (
+                    <Button
+                      type="button"
+                      tone="secondary"
+                      onClick={() =>
+                        navigate(`/patients/${patientId}/encounters/${selected.id}/compose`)
+                      }
+                      style={{ marginTop: "0.5rem", width: "100%" }}
+                    >
+                      Compose note
+                    </Button>
+                  ) : null}
+                </div>
+              </RightDetailPanel>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <PrnEncounterModal
@@ -750,14 +763,6 @@ const detailGrid: CSSProperties = {
 const dt: CSSProperties = { fontWeight: 600, color: t.onSurfaceVariant };
 
 const dd: CSSProperties = { margin: 0, color: t.onSurface };
-
-const meta: CSSProperties = {
-  fontSize: "0.78rem",
-
-  color: t.onSurfaceVariant,
-
-  margin: "0.25rem 0 0",
-};
 
 const modalField: CSSProperties = {
   display: "flex",

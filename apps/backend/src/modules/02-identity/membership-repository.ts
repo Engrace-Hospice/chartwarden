@@ -10,6 +10,7 @@
 // the injected `AdminMembershipReader` (the M3-owned `createDbAdminMembershipReader`).
 import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
+import { escapeLike } from "@chartwarden/shared/like";
 import { withOrgContext, withOrgContextFromRequest, withUserContext } from "@chartwarden/tenancy";
 import { type AdminMembershipReader, ChartWardenError } from "@chartwarden/types";
 import { and, eq, sql } from "drizzle-orm";
@@ -122,13 +123,15 @@ export function createDbMembershipRepository(
       const needle = q?.trim();
       // `q` matches the wrapped user's identity: name/email (joined), or the user_id (uuid → text,
       // since Postgres has no uuid ILIKE). FB-T11 staff facet, now extended to name/email (FB-T12).
+      // `%` and `_` in `q` match themselves (escapeLike), not any text.
+      const pattern = needle ? `%${escapeLike(needle)}%` : undefined;
       const where = needle
         ? and(
             eq(schema.memberships.organizationId, orgId),
-            sql`(${schema.memberships.userId}::text ILIKE ${`%${needle}%`}
-              OR ${schema.users.name} ILIKE ${`%${needle}%`}
-              OR ${schema.users.email} ILIKE ${`%${needle}%`}
-              OR ${schema.users.username} ILIKE ${`%${needle}%`})`,
+            sql`(${schema.memberships.userId}::text ILIKE ${pattern}
+              OR ${schema.users.name} ILIKE ${pattern}
+              OR ${schema.users.email} ILIKE ${pattern}
+              OR ${schema.users.username} ILIKE ${pattern})`,
           )
         : eq(schema.memberships.organizationId, orgId);
       const rows = (await tx

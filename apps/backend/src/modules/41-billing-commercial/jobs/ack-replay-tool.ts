@@ -153,7 +153,6 @@ function applyDepsFor(deps: AckReplayDeps, vendor: ReplayVendor): AckApplyDeps {
       vendor,
       transport: {
         fetchAcknowledgments: refuseClearinghouse,
-        fetchClaimStatus: refuseClearinghouse,
       },
     },
     contexts: { contextFor: refuseClearinghouse },

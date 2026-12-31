@@ -6,7 +6,7 @@
 //
 // Lantern (DESIGN.md): tokens only (theme-reactive), No-Line edges (§10), type voices (§3) — see
 // regions.tsx for the rationale; these layouts inherit the same discipline.
-import type { JSX, ReactNode } from "react";
+import { type JSX, type ReactNode, useEffect, useRef, useState } from "react";
 import { cardSurface, ghostBorder, t } from "../theme/tokens";
 
 const fillColumn = { display: "flex", flexDirection: "column" as const, minHeight: 0, flex: 1 };
@@ -311,14 +311,86 @@ export function PatientWorkspaceLayout({
   rail,
   children,
 }: PatientWorkspaceLayoutProps): JSX.Element {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [bannerVisible, setBannerVisible] = useState(true);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+
+    const scrollPositions = new WeakMap<HTMLElement, number>();
+    let activeScroller: HTMLElement | null = null;
+    let directionDistance = 0;
+
+    const rememberScrollPositions = (node: Node): void => {
+      if (node instanceof HTMLElement) scrollPositions.set(node, node.scrollTop);
+      if (node instanceof Element) {
+        node.querySelectorAll<HTMLElement>("*").forEach((element) => {
+          scrollPositions.set(element, element.scrollTop);
+        });
+      }
+    };
+    rememberScrollPositions(body);
+
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach(rememberScrollPositions);
+      }
+    });
+    observer.observe(body, { childList: true, subtree: true });
+
+    const updateBannerVisibility = (event: Event): void => {
+      const scroller = event.target;
+      if (!(scroller instanceof HTMLElement)) return;
+
+      const scrollTop = scroller.scrollTop;
+      const previousScrollTop = scrollPositions.get(scroller);
+      scrollPositions.set(scroller, scrollTop);
+      if (previousScrollTop === undefined) return;
+
+      if (activeScroller !== scroller) {
+        activeScroller = scroller;
+        directionDistance = 0;
+      }
+
+      const delta = scrollTop - previousScrollTop;
+      if (Math.abs(delta) < 1) return;
+
+      if (scrollTop <= 8) {
+        directionDistance = 0;
+        setBannerVisible(true);
+        return;
+      }
+
+      directionDistance =
+        Math.sign(delta) === Math.sign(directionDistance) ? directionDistance + delta : delta;
+
+      if (directionDistance >= 12 && scrollTop >= 32) setBannerVisible(false);
+      else if (directionDistance <= -8) setBannerVisible(true);
+    };
+
+    body.addEventListener("scroll", updateBannerVisibility, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      body.removeEventListener("scroll", updateBannerVisibility, { capture: true });
+    };
+  }, []);
+
   // 2026-09-25 redesign: an optional right context rail (Alerts & Safety, Care Team, Quick Links …)
   // runs the full height beside the banner + workspace column, as in the mockups.
   return (
     <div className="wx-patient-workspace" style={{ ...fillColumn, flexDirection: "row" }}>
       <div className="wx-patient-workspace-main" style={{ ...fillColumn, flex: 1, minWidth: 0 }}>
-        {banner}
+        <div
+          className={`wx-patient-banner-collapse${bannerVisible ? "" : " is-hidden"}`}
+          aria-hidden={!bannerVisible}
+          {...(!bannerVisible ? { inert: "" } : {})}
+        >
+          <div className="wx-patient-banner-collapse-inner">{banner}</div>
+        </div>
         {contextHeader}
         <div
+          ref={bodyRef}
           className="wx-patient-workspace-body"
           style={{ flex: 1, overflow: "auto", minHeight: 0 }}
         >

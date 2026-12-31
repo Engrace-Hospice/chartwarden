@@ -9,6 +9,8 @@
 //      server-computed digest equals it. The digest and size persisted are ALWAYS the server-computed ones.
 //   2. malware posture: when `scanRequired` is set a scanner MUST be bound, otherwise the upload is refused
 //      503 (never stored unscanned). An infected verdict is a 422 and nothing is stored.
+//      An image is then stripped of its location and descriptive metadata (IMAGE_METADATA_STRIP_ENABLED, on by default); an image that
+//      cannot be stripped is a 422 and nothing is stored. The size and SHA-256 recorded are those of the stored (stripped) bytes.
 //   3. store the object under the tenant bucket (`putObject`, which also enforces the SHA-256 at the store),
 //      then insert document + version (+ tags) in ONE org-scoped transaction under the actor's audit
 //      identity. If the transaction fails the object is destroyed best-effort (nothing references it).
@@ -16,6 +18,7 @@
 // facts handed in by the route; nothing here reads them from the body.
 import { createHash, randomUUID } from "node:crypto";
 import { type DbClient, schema } from "@chartwarden/db";
+import { stripImageMetadata } from "@chartwarden/shared/image-metadata";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { DocumentAggregateType, OrgId } from "@chartwarden/types";
 import { ChartWardenError, DegradedError, NotFoundError } from "@chartwarden/types";
@@ -88,6 +91,11 @@ export interface ServerUploadDeps {
    * names its objectKey, and no sweep exists yet (reconcile by objectKey).
    */
   readonly heldTimeoutMs?: number;
+  /**
+   * Strip location and descriptive metadata from an image before it is stored (default ON; `imageMetadataStripEnabled(process.env)`
+   * at the composition root; production refuses the setting off at boot).
+   */
+  readonly stripImageMetadata?: boolean;
   readonly now?: () => Date;
   readonly randomId?: () => string;
 }
@@ -267,6 +275,37 @@ export function createServerUploadService(deps: ServerUploadDeps): ServerUploadS
         422,
       );
     }
+  }
+
+  /**
+   * What is STORED: an image minus its location and descriptive metadata (IMAGE_METADATA_STRIP_ENABLED, on unless exactly `false`; the
+   * production boot refuses `false`). Runs after the checksum check and the scan, both over the original bytes. An image that cannot be
+   * stripped is refused (422), never stored as sent. The size and SHA-256 recorded for the version are those of the stored bytes.
+   */
+  function prepareForStorage(
+    content: UploadedContent,
+    verified: VerifiedContent,
+  ): { readonly content: UploadedContent; readonly verified: VerifiedContent } {
+    if (deps.stripImageMetadata === false || !verified.mimeType.startsWith("image/")) {
+      return { content, verified };
+    }
+    const result = stripImageMetadata(content.bytes, verified.mimeType);
+    if (result.kind === "unparseable") {
+      throw new ChartWardenError(
+        "UPLOAD_IMAGE_UNPARSEABLE",
+        "the image could not be processed safely; save it again as a standard JPEG, PNG or TIFF and retry",
+        422,
+      );
+    }
+    if (result.kind === "unchanged") return { content, verified };
+    return {
+      content: { ...content, bytes: result.bytes },
+      verified: {
+        mimeType: verified.mimeType,
+        byteSize: result.bytes.byteLength,
+        sha256Hex: createHash("sha256").update(result.bytes).digest("hex"),
+      },
+    };
   }
 
   async function assertReferralAccess(
@@ -492,13 +531,14 @@ export function createServerUploadService(deps: ServerUploadDeps): ServerUploadS
             cleanupMs: options.heldTimeoutMs,
           };
     await assertScanned(args.content, verified, held?.deadline);
+    const stored = prepareForStorage(args.content, verified);
     const objectKey = objectKeyFor(args.aggregateType);
     let bodyDone = false;
     const committed = await storeThenCommit(
       organizationId,
       objectKey,
-      args.content,
-      verified,
+      stored.content,
+      stored.verified,
       () =>
         scope(async (tx) => {
           const [doc] = await tx
@@ -526,7 +566,7 @@ export function createServerUploadService(deps: ServerUploadDeps): ServerUploadS
             1,
             null,
             objectKey,
-            verified,
+            stored.verified,
           );
           await tx
             .update(D)
@@ -547,7 +587,7 @@ export function createServerUploadService(deps: ServerUploadDeps): ServerUploadS
         }),
       { ...(held ? { held } : {}), commitMayHaveLanded: () => bodyDone },
     );
-    return { ...committed, ...verified, objectKey };
+    return { ...committed, ...stored.verified, objectKey };
   }
 
   return {
@@ -587,13 +627,14 @@ export function createServerUploadService(deps: ServerUploadDeps): ServerUploadS
         lockWritableDocument(tx, organizationId, documentId, args.expectedPatientId),
       );
       await assertScanned(args.content, verified);
+      const stored = prepareForStorage(args.content, verified);
       const objectKey = objectKeyFor(target.aggregateType);
       let bodyDone = false;
       return storeThenCommit(
         organizationId,
         objectKey,
-        args.content,
-        verified,
+        stored.content,
+        stored.verified,
         () =>
           inOrg(organizationId, actor.userId, async (tx) => {
             const doc = await lockWritableDocument(
@@ -616,7 +657,7 @@ export function createServerUploadService(deps: ServerUploadDeps): ServerUploadS
               versionNumber,
               doc.activeVersionId,
               objectKey,
-              verified,
+              stored.verified,
             );
             await tx
               .update(D)

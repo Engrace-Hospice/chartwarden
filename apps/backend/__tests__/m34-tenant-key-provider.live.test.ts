@@ -27,11 +27,12 @@
  *   CHARTWARDEN_TEST_DATABASE_URL=postgres://… bun run test:m34:tenant-key-provider:live
  */
 import { Buffer } from "node:buffer";
-import { createDecipheriv } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient } from "@chartwarden/db";
 import { __resetModule34SeamsForTest } from "@chartwarden/saas-tenant-platform";
+import { openRingValue, splitRingValue } from "@chartwarden/shared";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -64,23 +65,33 @@ const KEY_1 = Buffer.alloc(32, 0x11).toString("base64");
 const KEY_2 = Buffer.alloc(32, 0x22).toString("base64");
 
 /**
- * Open an M39 `consent_record.internal_notes` envelope (`v1.<dekVersion>.<nonce>.<tag>.<ct>`, AES-256-GCM
- * with the module/table/column/tenant AAD). M39's production cipher only SEALS — the field is write-only
- * today — so the read half lives here; it is a transcription of `consent-crypto.ts`'s own format, and its
- * job is to prove the DEK the seam handed back is the same key that sealed the row.
+ * Open an M39 `consent_record.internal_notes_cipher` value (`<dekVersion>:<base64 of the shared 0x80 envelope>`,
+ * bound to the organization, the row id, the column and the DEK version). M39's production cipher only SEALS —
+ * the field is write-only today — so the read half lives here, through the shared ring-value helper; its job
+ * is to prove the DEK the seam handed back is the same key that sealed the row.
  */
-function openConsentEnvelope(envelope: string, organizationId: string, dek: Buffer): string {
-  const [scheme, , nonce, tag, ciphertext] = envelope.split(".");
-  if (scheme !== "v1" || !nonce || !tag || ciphertext === undefined) {
-    throw new Error("malformed consent envelope");
-  }
-  const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(nonce, "base64url"));
-  decipher.setAAD(Buffer.from(`m39:consent_record:internal_notes:${organizationId}`, "utf8"));
-  decipher.setAuthTag(Buffer.from(tag, "base64url"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(ciphertext, "base64url")),
-    decipher.final(),
-  ]).toString("utf8");
+function openConsentEnvelope(
+  stored: string,
+  organizationId: string,
+  rowId: string,
+  dek: Buffer,
+): string {
+  const ring = splitRingValue(stored);
+  if (!ring) throw new Error("not a ring value");
+  return openRingValue(
+    ring,
+    dek,
+    {
+      purpose: "m39.consent-record",
+      column: "internal_notes_cipher",
+      organizationId,
+      rowId,
+    },
+    {
+      keyUnavailable: () => new Error("DEK unavailable"),
+      unreadable: () => new Error("consent envelope unreadable"),
+    },
+  );
 }
 
 const kekAdapter = (active: string, retired = "") => {
@@ -255,11 +266,17 @@ describe.skipIf(!DB_URL)("#105 — M34 tenant key provider, LIVE Postgres", () =
       expect(dek.key.equals(Buffer.alloc(32))).toBe(false); // not a zero key
 
       // A REAL consumer, through the real seam: this call threw for every org before #105.
+      const rowId = randomUUID();
       const sealed = await createConsentInternalNotesCipher(getTenantKeyProvider()).encrypt(
         ORG_A,
+        rowId,
         "Patient resting comfortably.",
       );
-      expect(openConsentEnvelope(sealed, ORG_A, dek.key)).toBe("Patient resting comfortably.");
+      expect(openConsentEnvelope(sealed, ORG_A, rowId, dek.key)).toBe(
+        "Patient resting comfortably.",
+      );
+      // Bound to its row: the same bytes under another row id do not open.
+      expect(() => openConsentEnvelope(sealed, ORG_A, randomUUID(), dek.key)).toThrow();
     });
 
     it("refuses a wrapped DEK lifted from ANOTHER tenant's key ring (the AAD binds the org)", async () => {
@@ -326,12 +343,16 @@ describe.skipIf(!DB_URL)("#105 — M34 tenant key provider, LIVE Postgres", () =
 
       // Something sealed BEFORE the shred — the point is that this becomes unreadable, not that a
       // subsequent resolve throws (a resolve that throws proves nothing about the data at rest).
+      const rowId = randomUUID();
       const sealed = await createConsentInternalNotesCipher(getTenantKeyProvider()).encrypt(
         ORG_A,
+        rowId,
         "Family present at bedside.",
       );
       const preShredDek = (await getTenantKeyProvider().dekForOrg(ORG_A)).key;
-      expect(openConsentEnvelope(sealed, ORG_A, preShredDek)).toBe("Family present at bedside.");
+      expect(openConsentEnvelope(sealed, ORG_A, rowId, preShredDek)).toBe(
+        "Family present at bedside.",
+      );
 
       const certId = (
         await admin.query(
@@ -365,12 +386,16 @@ describe.skipIf(!DB_URL)("#105 — M34 tenant key provider, LIVE Postgres", () =
         TenantKeyDestroyed,
       );
       await expect(
-        createConsentInternalNotesCipher(getTenantKeyProvider()).encrypt(ORG_A, "anything"),
+        createConsentInternalNotesCipher(getTenantKeyProvider()).encrypt(
+          ORG_A,
+          randomUUID(),
+          "anything",
+        ),
       ).rejects.toBeInstanceOf(TenantKeyDestroyed);
       // And the ciphertext at rest: only a key nobody can obtain again opens it. `preShredDek` is a
       // copy this TEST happens to still hold in memory, which is exactly why the assertion below uses a
       // FRESH random key — the platform's own path to that key material is what the shred removed.
-      expect(() => openConsentEnvelope(sealed, ORG_A, Buffer.alloc(32, 0x99))).toThrow();
+      expect(() => openConsentEnvelope(sealed, ORG_A, rowId, Buffer.alloc(32, 0x99))).toThrow();
     });
   });
 });

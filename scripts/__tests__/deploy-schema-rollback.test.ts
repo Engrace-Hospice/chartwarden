@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -59,7 +59,9 @@ case "$*" in
   *"exec -T postgres psql"*_chartwarden_migration*)
     if [ -f "$STUB_STATE/migrated" ]; then printf '%s\\n' "$STUB_LEDGER_AFTER"; else printf '%s\\n' "$STUB_LEDGER_BEFORE"; fi ;;
   *"migrate bun run scripts/db/migrate.ts"*)
-    touch "$STUB_STATE/migrated"; exit "\${STUB_MIGRATE_EXIT:-0}" ;;
+    touch "$STUB_STATE/migrated"
+    if [ -n "\${STUB_MIGRATE_SLEEP:-}" ]; then touch "$STUB_STATE/migrate-hanging"; sleep "$STUB_MIGRATE_SLEEP"; fi
+    exit "\${STUB_MIGRATE_EXIT:-0}" ;;
   *"migrate bun run scripts/check-migration-compat.ts --classify"*)
     shift; while [ "$1" != "--classify" ]; do shift; done; shift
     exec "$STUB_BUN" "$STUB_CLASSIFIER" --classify "$@" ;;
@@ -68,9 +70,16 @@ case "$*" in
     if [ -n "\${STUB_SLEEP:-}" ]; then touch "$STUB_STATE/hanging"; sleep "$STUB_SLEEP"; fi
     exit "\${STUB_PROVISION_EXIT:-0}" ;;
   *"--force-recreate api worker web docling-worker"*) exit "\${STUB_UP_EXIT:-0}" ;;
+  *"--force-recreate api worker web")
+    if [ -n "\${STUB_ROLLBACK_SLEEP:-}" ] && [ ! -f "$STUB_STATE/rolled" ]; then
+      touch "$STUB_STATE/rolled" "$STUB_STATE/rollback-hanging"; sleep "$STUB_ROLLBACK_SLEEP"
+    fi
+    exit 0 ;;
+  *"up -d --no-deps --wait valkey"*) exit "\${STUB_VALKEY_UP_EXIT:-0}" ;;
   *"volume ls"*) [ -z "\${STUB_MINIO_VOLUME:-}" ] || echo "$STUB_MINIO_VOLUME" ;;
   *"up -d --no-deps"*"fluent-bit"*) exit "\${STUB_FLUENT_UP_EXIT:-0}" ;;
   *"ps -q fluent-bit"*) [ -n "\${STUB_FLUENT_NO_CONTAINER:-}" ] || echo cid-fluent ;;
+  *"ps -q --filter label=com.docker.compose.service=hl7-listener"*) [ -z "\${STUB_HL7_RUNNING:-}" ] || echo cid-hl7 ;;
   *"inspect"*)
     printf 'PATH=/usr/bin\\nAUDIT_SINK_HOST=api\\nAUDIT_SINK_PATH=%s\\n' "\${STUB_FLUENT_PATH:-/api/v1/webhooks/object-store/access-log}" ;;
 esac
@@ -119,6 +128,19 @@ exec /bin/cp "$@"
 );
 chmodSync(join(failCpBin, "cp"), 0o755);
 
+// A `cp` that cannot write one destination (STUB_CP_FAIL_DEST, a disk that filled up) and is the real cp for the rest.
+const failCpToBin = join(scratch, "fail-cp-to-bin");
+mkdirSync(failCpToBin);
+writeFileSync(
+  join(failCpToBin, "cp"),
+  `#!/bin/sh
+for last; do :; done
+[ "$last" != "$STUB_CP_FAIL_DEST" ] || { echo "cp: cannot create regular file '$last': No space left on device" >&2; exit 1; }
+exec /bin/cp "$@"
+`,
+);
+chmodSync(join(failCpToBin, "cp"), 0o755);
+
 const OLD_API = "ghcr.io/o/chartwarden:sha-old";
 const NEW_API = "ghcr.io/o/chartwarden:sha-new";
 const BASE_LEDGER = ["0001_init.sql", "1287_m41_commercial_destruction_grants.sql"];
@@ -129,6 +151,10 @@ interface Scenario {
   readonly migrateExit?: number;
   readonly provisionExit?: number;
   readonly upExit?: number;
+  /** `up -d --wait valkey` (the queue store, brought up just before the api/worker swap) exits with this status. */
+  readonly valkeyUpExit?: number;
+  /** An `hl7-listener` container is running on the host (it is outside the api/worker swap). */
+  readonly hl7ListenerRunning?: boolean;
   readonly smokeExit?: number;
   readonly ledgerFail?: "before" | "after";
   readonly envExit?: number;
@@ -136,6 +162,10 @@ interface Scenario {
   readonly freshDb?: boolean;
   /** `provision` blocks for this many seconds (so a signal can be delivered mid-deploy). */
   readonly hangProvisionSeconds?: number;
+  /** The FIRST recreate of the previous release (the rollback `up`) blocks for this many seconds. */
+  readonly hangRollbackSeconds?: number;
+  /** The migrate run applies its migrations, then blocks for this many seconds before it reports. */
+  readonly hangMigrateSeconds?: number;
   /** smoke.sh makes the deploy dir read-only, so the EXIT-trap cleanup fails. */
   readonly lockDir?: boolean;
   /** The host still has the retired MinIO volume and no cutover marker (deploy.sh must not care any more). */
@@ -162,6 +192,8 @@ interface Scenario {
   readonly secretsDirMode?: number;
   /** The `cp` of the old backup secret dies half way through, leaving a partial destination behind. */
   readonly failSecretCopy?: boolean;
+  /** Every `cp` whose destination is this file fails (a full disk), as `cp` into it is the only way a restore or a hold writes. */
+  readonly failCpTo?: string;
   /** `.env.production` ends without a newline (deploy.sh must not glue an appended line onto the last one). */
   readonly noTrailingNewline?: boolean;
   /**
@@ -267,7 +299,8 @@ function prepare(s: Scenario): Prepared {
     log,
     envBefore,
     env: {
-      PATH: `${s.failSecretCopy ? `${failCpBin}:` : ""}${binDir}:/usr/bin:/bin`,
+      PATH: `${s.failSecretCopy ? `${failCpBin}:` : ""}${s.failCpTo ? `${failCpToBin}:` : ""}${binDir}:/usr/bin:/bin`,
+      STUB_CP_FAIL_DEST: s.failCpTo ?? "",
       CHARTWARDEN_DEPLOY_ALLOW_UNVERIFIED: "1",
       CHARTWARDEN_FITNESS_ROOT: fixtureRoot,
       STUB_LOG: log,
@@ -281,10 +314,14 @@ function prepare(s: Scenario): Prepared {
       STUB_MIGRATE_EXIT: String(s.migrateExit ?? 0),
       STUB_PROVISION_EXIT: String(s.provisionExit ?? 0),
       STUB_UP_EXIT: String(s.upExit ?? 0),
+      STUB_VALKEY_UP_EXIT: String(s.valkeyUpExit ?? 0),
+      STUB_HL7_RUNNING: s.hl7ListenerRunning ? "1" : "",
       STUB_LEDGER_FAIL: s.ledgerFail ?? "",
       STUB_CURL_EXIT: String(s.alert?.curlExit ?? 0),
       STUB_MINIO_VOLUME: s.legacyMinio ? "wardenx_minio-data" : "",
       STUB_SLEEP: s.hangProvisionSeconds ? String(s.hangProvisionSeconds) : "",
+      STUB_ROLLBACK_SLEEP: s.hangRollbackSeconds ? String(s.hangRollbackSeconds) : "",
+      STUB_MIGRATE_SLEEP: s.hangMigrateSeconds ? String(s.hangMigrateSeconds) : "",
       STUB_FLUENT_PATH: s.fluentPath ?? "/api/v1/webhooks/object-store/access-log",
       STUB_FLUENT_UP_EXIT: String(s.fluentUpExit ?? 0),
       STUB_FLUENT_NO_CONTAINER: s.fluentNoContainer ? "1" : "",
@@ -357,6 +394,41 @@ async function deployThenSignal(s: Scenario, signal: NodeJS.Signals): Promise<Ou
   const code = await exited;
   return collect(p, code, out);
 }
+
+/**
+ * Starts a deploy, waits until the stub has created `marker` (the deploy is blocked inside a docker call), runs `act` on
+ * the child (signal it, or close its pipes as a dropped ssh session does) and waits for it to exit.
+ */
+async function deployAndInterfere(
+  s: Scenario,
+  marker: "hanging" | "rollback-hanging" | "migrate-hanging",
+  act: (child: ChildProcess) => void,
+): Promise<Outcome> {
+  const hang = {
+    hanging: { hangProvisionSeconds: 2 },
+    "rollback-hanging": { hangRollbackSeconds: 2 },
+    "migrate-hanging": { hangMigrateSeconds: 2 },
+  }[marker];
+  const p = prepare({ ...s, ...hang });
+  const child = spawn("sh", DEPLOY_ARGS, { cwd: p.dir, env: p.env });
+  let out = "";
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+  }
+  const exited = new Promise<number>((res) => child.on("close", (c) => res(c ?? -1)));
+  for (let i = 0; i < 100 && !existsSync(join(p.state, marker)); i += 1) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  act(child);
+  return collect(p, await exited, out);
+}
+
+const closePipes = (child: ChildProcess): void => {
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+};
 
 /** Recreations of the PREVIOUS release (the rollback `up` names api worker web and not docling-worker). */
 const oldRestarts = (o: Outcome): number => o.calls.filter((c) => c.endsWith(ROLLBACK_UP)).length;
@@ -433,6 +505,29 @@ describe.skipIf(BUN === "")("deploy.sh rollback decision under injected failures
     const o = deploy({ applied: ["1290_m1_add_note.sql", "1294_m1_add_index.sql"], smokeExit: 1 });
     expectRolledBack(o, true);
     expect(o.out).toContain("rollback is expand-safe");
+  });
+
+  it("a restore that cannot write .env.production says so and does not report a clean rollback", () => {
+    const o = deploy({ smokeExit: 1, failCpTo: ".env.production" });
+    expect(o.code, o.out).not.toBe(0);
+    expect(o.out).toContain("could not restore .env.production");
+    expect(o.out).not.toContain("rollback is clean");
+    expect(o.env).toContain(NEW_API);
+    expect(oldRestarts(o)).toBe(0);
+  });
+
+  it("a hold that cannot save the previous release file says so instead of naming it", () => {
+    const o = deploy({
+      applied: ["1290_m1_add_note.sql", "1291_m1_drop_legacy.sql"],
+      smokeExit: 1,
+      failCpTo: ".env.production.previous-release",
+    });
+    expect(o.code, o.out).toBe(75);
+    expect(o.out).toContain("NOT saved");
+    expect(o.out).not.toContain("saved as");
+    expect(o.previousReleaseSaved).toBe(false);
+    expect(o.out).toContain(OLD_API); // the previous image references are printed for the operator
+    expect(o.env).toContain(NEW_API);
   });
 
   it("failure after a contract migration -> no previous-release restart, held for an operator", () => {
@@ -1099,6 +1194,41 @@ describe.skipIf(BUN === "")("deploy.sh audit sink (fluent-bit)", () => {
   });
 });
 
+// The queue store requires a password and sits on its own network; `up --no-deps` never starts it, so deploy.sh applies a
+// changed definition itself, immediately before the api/worker swap that carries the matching REDIS_URL.
+describe.skipIf(BUN === "")("deploy.sh queue store (valkey)", () => {
+  const VALKEY_UP = "up -d --no-deps --wait valkey";
+  const SWAP = "--force-recreate api worker web docling-worker";
+  const index = (o: Outcome, needle: string): number =>
+    o.calls.findIndex((c) => c.includes(needle));
+
+  it("brings valkey up after the migrations and before the api/worker swap", () => {
+    const o = deploy({});
+    expect(o.code, o.out).toBe(0);
+    expect(o.calls.filter((c) => c.includes(VALKEY_UP))).toHaveLength(1);
+    expect(index(o, VALKEY_UP)).toBeGreaterThan(index(o, "scripts/db/migrate.ts"));
+    expect(index(o, VALKEY_UP)).toBeLessThan(index(o, SWAP));
+  });
+
+  it("warns, without failing, when an hl7-listener is running and so was not recreated with the new password", () => {
+    const running = deploy({ hl7ListenerRunning: true });
+    expect(running.code, running.out).toBe(0);
+    expect(running.out).toContain("hl7-listener is running and was not recreated");
+
+    const absent = deploy({});
+    expect(absent.code, absent.out).toBe(0);
+    expect(absent.out).not.toContain("hl7-listener is running");
+  });
+
+  it("a valkey that does not become healthy restores the previous release and never swaps api/worker", () => {
+    const o = deploy({ valkeyUpExit: 1 });
+    expect(o.code, o.out).toBe(1);
+    expect(o.out).toContain("valkey did not become healthy");
+    expect(o.calls.some((c) => c.includes(SWAP))).toBe(false);
+    expect(oldRestarts(o), "the previous release is restored").toBe(1);
+  });
+});
+
 // #866 — optional deploy failure alert. Fires on any non-zero exit, names exit 75, carries no PHI, never decides the
 // deploy's outcome, and never leaks the (secret) URL.
 describe.skipIf(BUN === "")("deploy.sh failure alert (#866)", () => {
@@ -1245,5 +1375,115 @@ describe.skipIf(BUN === "")("deploy.sh failure alert (#866)", () => {
       expect(o.curlArgs).toBe("");
       expect(o.out).toContain("deploy alert skipped");
     }
+  });
+});
+
+// Once `.env.production` names the new release, a deploy that stops for ANY reason ends restored or held: a signal, or an
+// ssh session that went away (the next write to a closed pipe). The same decision the explicit failure handlers take.
+describe.skipIf(BUN === "")("deploy.sh stopped after the new release was switched in", () => {
+  const alert = { via: "env", url: WEBHOOK } as const;
+
+  it.each([
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+    ["SIGINT", 130],
+    ["SIGPIPE", 141],
+  ] as const)(
+    "%s with no migration applied: the previous release is back (exit %i)",
+    async (signal, code) => {
+      const o = await deployThenSignal({}, signal);
+      expect(o.code, o.out).toBe(code);
+      expect(o.env).toContain(`CHARTWARDEN_IMAGE=${OLD_API}`);
+      expect(oldRestarts(o), o.out).toBe(1);
+      expect(o.previousReleaseSaved).toBe(false);
+    },
+  );
+
+  it("SIGTERM after expand-only migrations: the previous release is back and stays valid on the new schema", async () => {
+    const o = await deployThenSignal({ applied: ["1290_m1_add_note.sql"] }, "SIGTERM");
+    expect(o.code, o.out).toBe(143);
+    expect(o.env).toContain(`CHARTWARDEN_IMAGE=${OLD_API}`);
+    expect(oldRestarts(o), o.out).toBe(1);
+    expect(o.out).toContain("rollback is expand-safe");
+  });
+
+  it("SIGTERM after a contract migration: held for an operator, nothing restarted (exit 75)", async () => {
+    const o = await deployThenSignal({ applied: ["1291_m1_drop_legacy.sql"] }, "SIGTERM");
+    expectHeld(o);
+  });
+
+  // Until the ledger has been read again after migrating, what the migrate run committed is unknown. A stop inside that
+  // window must not be settled as "no migration applied": the previous release could be restarted on a schema it was
+  // never checked against.
+  it("a stop while the migrate run is still going is held for an operator, never restored as clean", async () => {
+    const o = await deployAndInterfere(
+      { applied: ["1291_m1_drop_legacy.sql"] },
+      "migrate-hanging",
+      (c) => c.kill("SIGTERM"),
+    );
+    expectHeld(o);
+    expect(o.out).not.toContain("rollback is clean");
+  });
+
+  it("a closed ssh session while the migrate run is still going is held as well", async () => {
+    const o = await deployAndInterfere(
+      { applied: ["1291_m1_drop_legacy.sql"] },
+      "migrate-hanging",
+      closePipes,
+    );
+    // The pipes are closed, so the banner is not captured; the exit code and the files are what an operator finds.
+    expect(o.code).toBe(75);
+    expect(oldRestarts(o)).toBe(0);
+    expect(o.env).toContain(`CHARTWARDEN_IMAGE=${NEW_API}`);
+    expect(o.previousReleaseSaved).toBe(true);
+  });
+
+  it("a stop inside the failure handler's own restore is finished, not left half done", async () => {
+    const o = await deployAndInterfere({ smokeExit: 1 }, "rollback-hanging", (c) =>
+      c.kill("SIGTERM"),
+    );
+    expect(o.code, o.out).toBe(143);
+    expect(o.env).toContain(`CHARTWARDEN_IMAGE=${OLD_API}`);
+    expect(oldRestarts(o), o.out).toBeGreaterThanOrEqual(1);
+    expect(o.previousReleaseSaved).toBe(false);
+  });
+
+  it("a closed ssh session during a failure restore still ends with the previous release back", async () => {
+    const o = await deployAndInterfere({ smokeExit: 1 }, "hanging", closePipes);
+    expect(o.env).toContain(`CHARTWARDEN_IMAGE=${OLD_API}`);
+    expect(oldRestarts(o)).toBeGreaterThanOrEqual(1);
+    expect(o.previousReleaseSaved).toBe(false);
+  });
+
+  it("a closed ssh session during a failure after a contract migration still ends held (exit 75)", async () => {
+    const o = await deployAndInterfere(
+      { applied: ["1291_m1_drop_legacy.sql"], smokeExit: 1 },
+      "hanging",
+      closePipes,
+    );
+    expect(o.code).toBe(75);
+    expect(oldRestarts(o)).toBe(0);
+    expect(o.env).toContain(`CHARTWARDEN_IMAGE=${NEW_API}`);
+    expect(o.previousReleaseSaved).toBe(true);
+  });
+
+  it("the alert says the previous release was restored on exit, and a hold is flagged for an operator", async () => {
+    const restored = await deployThenSignal({ alert }, "SIGTERM");
+    expect(restored.alertBody).toMatchObject({
+      step: "provision",
+      exit_code: 143,
+      operator_decision_required: false,
+    });
+    expect(String(restored.alertBody?.text)).toContain("restored on exit");
+    const held = await deployThenSignal({ alert, applied: ["1291_m1_drop_legacy.sql"] }, "SIGTERM");
+    expect(held.alertBody).toMatchObject({ exit_code: 75, operator_decision_required: true });
+    expect(held.curlArgs.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("a deploy that completes is not touched by the exit handler", () => {
+    const o = deploy({ alert });
+    expect(o.code, o.out).toBe(0);
+    expect(oldRestarts(o)).toBe(0);
+    expect(o.env).toContain(`CHARTWARDEN_IMAGE=${NEW_API}`);
   });
 });

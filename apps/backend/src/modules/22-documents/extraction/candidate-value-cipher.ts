@@ -9,8 +9,47 @@
 //
 // The writeback commit decrypts on the SERVER from the stored row; a value is never taken from a client at
 // commit time.
+//
+// TWO STORED FORMATS, told apart by the stored text (a reader never tries one and falls back to the other):
+//   v1.<b64url dekVersion>.<nonce>.<tag>.<ct>   (base64url) the envelope above. What every row written before the `ring` scheme is, and
+//                                               what the `legacy` scheme still writes, so the previous release can read it.
+//   <dekVersion>:<base64>                       the shared "ring value" (ADR-0117, packages/shared ring-value-seal.ts, row-less variant): the
+//                                               shared seal envelope under a per-column subkey of the tenant DEK (HKDF-SHA256), bound to the
+//                                               organisation, the column `value_cipher`, the purpose and the DEK version. NOT bound to a
+//                                               candidate row: the cipher is called with no row id, so a value can be moved to another row of
+//                                               the same organisation and still open: the same limit as the `v1` AAD above. A `v1` envelope
+//                                               never contains `:`.
+// WHICH ONE IS WRITTEN is `M22_CANDIDATE_VALUE_SEAL_SCHEME` (`legacy`, the default, or `ring`), applied to `encrypt` only; a release that
+// predates the ring format cannot read a ring value, so `ring` is switched on only after every process that reads these rows runs this
+// release. READS open both, whatever the setting says. No backfill: a `v1.` row stays `v1.`. The `v1` code below is the hand-rolled cipher
+// left in this file (arch:cipher-primitive baseline).
 import { Buffer } from "node:buffer";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  type RingSealScheme,
+  type RingValueErrors,
+  type RowlessRingValueSpec,
+  checkedRingSealScheme,
+  openRowlessRingValue,
+  ringSealSchemeFromEnv,
+  sealRowlessRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
+
+/** The variable that chooses the format NEW sealed values use. Reads open both whatever it says. */
+export const CANDIDATE_VALUE_SEAL_SCHEME_ENV = "M22_CANDIDATE_VALUE_SEAL_SCHEME";
+
+/** `M22_CANDIDATE_VALUE_SEAL_SCHEME`: `legacy` (the default) or `ring`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function candidateValueSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): RingSealScheme {
+  return ringSealSchemeFromEnv(CANDIDATE_VALUE_SEAL_SCHEME_ENV, env);
+}
+
+export interface CandidateValueCipherOptions {
+  /** The format NEW values are written in. Default `legacy`. */
+  readonly scheme?: RingSealScheme;
+}
 
 /** The slice of M34's `TenantKeyProvider` this cipher needs (structural — M22 has no M34 edge). */
 export interface CandidateValueKeyProvider {
@@ -29,11 +68,32 @@ export interface CandidateValueCipher {
 const aad = (organizationId: string): Buffer =>
   Buffer.from(`m22:extraction_candidate:value_cipher:${organizationId}`, "utf8");
 
-export function createCandidateValueCipher(keys: CandidateValueKeyProvider): CandidateValueCipher {
+const RING_UNREADABLE = "extraction_candidate value envelope failed to open";
+
+const ringErrors: RingValueErrors = {
+  keyUnavailable: () => new Error("tenant DEK must be 32 bytes"),
+  unreadable: () => new Error(RING_UNREADABLE),
+};
+
+const ringSpec = (organizationId: string): RowlessRingValueSpec => ({
+  purpose: "m22.extraction-candidate",
+  column: "value_cipher",
+  organizationId,
+});
+
+export function createCandidateValueCipher(
+  keys: CandidateValueKeyProvider,
+  options: CandidateValueCipherOptions = {},
+): CandidateValueCipher {
+  const scheme = checkedRingSealScheme(CANDIDATE_VALUE_SEAL_SCHEME_ENV, options.scheme);
   return {
     async encrypt(organizationId, plaintext) {
-      const { version, key } = await keys.dekForOrg(organizationId);
+      const dek = await keys.dekForOrg(organizationId);
+      const { version, key } = dek;
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
+      if (scheme === "ring") {
+        return sealRowlessRingValue(plaintext, dek, ringSpec(organizationId), ringErrors);
+      }
       const nonce = randomBytes(12);
       const c = createCipheriv("aes-256-gcm", key, nonce);
       c.setAAD(aad(organizationId));
@@ -47,6 +107,11 @@ export function createCandidateValueCipher(keys: CandidateValueKeyProvider): Can
       ].join(".");
     },
     async decrypt(organizationId, envelope) {
+      const ring = splitRingValue(envelope); // a `v1.` envelope never contains `:`, so a `<legal version>:` prefix says "ring"
+      if (ring) {
+        const { key } = await keys.dekForOrgVersion(organizationId, ring.keyId);
+        return openRowlessRingValue(ring, key, ringSpec(organizationId), ringErrors);
+      }
       const [v, versionB64, nonce, tag, ct] = envelope.split(".");
       if (v !== "v1" || !versionB64 || !nonce || !tag || ct === undefined) {
         throw new Error("unrecognised extraction_candidate value envelope");

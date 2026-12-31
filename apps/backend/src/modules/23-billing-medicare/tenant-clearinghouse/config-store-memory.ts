@@ -64,7 +64,7 @@ export function createInMemoryConfigStore(now: () => Date = () => new Date()): I
       assertFingerprintFree(row.organizationId, row.credentialFingerprint);
       const at = now();
       const created: ConfigRow = {
-        id: randomUUID(),
+        id: row.id ?? randomUUID(),
         mode: null,
         status: "draft",
         secretCipher: null,

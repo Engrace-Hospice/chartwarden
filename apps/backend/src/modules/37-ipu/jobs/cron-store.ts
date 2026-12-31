@@ -4,13 +4,15 @@
 // opens its own tenancy envelope; `cron-workers.ts`'s per-org fan-out owns that.
 import { type DbClient, schema } from "@chartwarden/db";
 import type { StaffAssignmentFact } from "@chartwarden/inpatient";
-import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { CoverageWindowRow } from "./index";
 
 const UNIT = schema.inpatientUnit;
 const SHIFT = schema.ipuShift;
 const ASSIGN = schema.ipuStaffAssignment;
 const WINDOW = schema.ipuRnCoverageWindow;
+const COVERAGE_EPISODE = schema.ipuRnCoverageEpisode;
+const COVERAGE_WATCHDOG_STATE = schema.ipuRnCoverageWatchdogState;
 const MEMBERSHIP = schema.memberships;
 
 // `excluded.<col>` is the row Postgres would have inserted. Drizzle has no typed helper for it on an
@@ -33,8 +35,60 @@ export async function activeUnitsForOrg(
   const rows = await tx
     .select({ unitId: UNIT.id, horizon: UNIT.rnCoverageHorizonHours })
     .from(UNIT)
-    .where(eq(UNIT.isActive, true));
+    .where(eq(UNIT.isActive, true))
+    .orderBy(asc(UNIT.id));
   return rows.map((r) => ({ unitId: r.unitId, rnCoverageHorizonHours: r.horizon ?? null }));
+}
+
+/**
+ * Serialize one unit's coverage rebuild and reject an older watchdog tick after a newer source
+ * observation has committed. The row lock is held through the caller's org transaction.
+ */
+export async function lockUnitForCoverageObservation(
+  tx: DbClient,
+  input: { readonly organizationId: string; readonly unitId: string; readonly observedAt: Date },
+): Promise<boolean> {
+  const locked = await tx.execute(sql`
+    SELECT is_active AS "isActive"
+      FROM inpatient_unit
+     WHERE organization_id = ${input.organizationId}::uuid
+       AND id = ${input.unitId}::uuid
+     FOR UPDATE
+  `);
+  const units = (locked as unknown as { rows?: { isActive: boolean }[] }).rows ?? [];
+  if (!units[0]?.isActive) return false;
+
+  const state = await tx
+    .select({ lastObservedAt: COVERAGE_WATCHDOG_STATE.lastObservedAt })
+    .from(COVERAGE_WATCHDOG_STATE)
+    .where(
+      and(
+        eq(COVERAGE_WATCHDOG_STATE.organizationId, input.organizationId),
+        eq(COVERAGE_WATCHDOG_STATE.unitId, input.unitId),
+      ),
+    )
+    .limit(1);
+  const latest = state[0]?.lastObservedAt;
+  if (latest && latest.getTime() > input.observedAt.getTime()) return false;
+
+  const persisted = await tx
+    .insert(COVERAGE_WATCHDOG_STATE)
+    .values({
+      organizationId: input.organizationId,
+      unitId: input.unitId,
+      lastObservedAt: input.observedAt,
+      updatedAt: input.observedAt,
+    })
+    .onConflictDoUpdate({
+      target: [COVERAGE_WATCHDOG_STATE.organizationId, COVERAGE_WATCHDOG_STATE.unitId],
+      set: {
+        lastObservedAt: input.observedAt,
+        updatedAt: input.observedAt,
+      },
+      setWhere: sql`${COVERAGE_WATCHDOG_STATE.lastObservedAt} <= ${input.observedAt}`,
+    })
+    .returning({ id: COVERAGE_WATCHDOG_STATE.id });
+  return persisted.length > 0;
 }
 
 /**
@@ -145,4 +199,56 @@ export async function upsertCoverageWindows(
     written += chunk.length;
   }
   return written;
+}
+
+/**
+ * Record the current-hour state observed from a freshly rebuilt grid. Retries update the open row;
+ * recovery closes it only when this same transaction has positive covered-grid evidence. A later
+ * uncovered observation receives a new random episode id, including recurrence within one UTC hour.
+ */
+export async function observeRnCoverageEpisode(
+  tx: DbClient,
+  input: {
+    readonly organizationId: string;
+    readonly unitId: string;
+    readonly uncovered: boolean;
+    readonly observedAt: Date;
+  },
+): Promise<string | null> {
+  if (input.uncovered) {
+    const inserted = await tx.execute(sql`
+      INSERT INTO ipu_rn_coverage_episode (
+        id, organization_id, unit_id, first_observed_at, last_observed_at, last_verified_at
+      ) VALUES (
+        gen_random_uuid(), ${input.organizationId}::uuid, ${input.unitId}::uuid,
+        ${input.observedAt.toISOString()}::timestamptz,
+        ${input.observedAt.toISOString()}::timestamptz,
+        ${input.observedAt.toISOString()}::timestamptz
+      )
+      ON CONFLICT (organization_id, unit_id) WHERE resolved_at IS NULL
+      DO UPDATE SET
+        last_observed_at = EXCLUDED.last_observed_at,
+        last_verified_at = EXCLUDED.last_verified_at
+      RETURNING id
+    `);
+    const rows = (inserted as unknown as { rows?: { id: string }[] }).rows ?? [];
+    return rows[0]?.id ?? null;
+  }
+
+  await tx
+    .update(COVERAGE_EPISODE)
+    .set({
+      lastObservedAt: input.observedAt,
+      lastVerifiedAt: input.observedAt,
+      resolvedAt: input.observedAt,
+      resolutionEvidence: "coverage_grid_observed_covered",
+    })
+    .where(
+      and(
+        eq(COVERAGE_EPISODE.organizationId, input.organizationId),
+        eq(COVERAGE_EPISODE.unitId, input.unitId),
+        sql`${COVERAGE_EPISODE.resolvedAt} IS NULL`,
+      ),
+    );
+  return null;
 }

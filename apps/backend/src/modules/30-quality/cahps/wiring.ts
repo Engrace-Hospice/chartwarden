@@ -5,6 +5,7 @@
 // there is exactly one cipher and one adapter map.
 import { CAHPS_ADAPTER_FACTORIES } from "@chartwarden/cahps-vendors";
 import type { DbClient } from "@chartwarden/db";
+import type { RingSealScheme } from "@chartwarden/shared";
 import type { M30ReadActor } from "../routes/actor";
 import { readExportFile } from "./export-job-store";
 import { type CahpsKeyProvider, type CahpsPhiCipher, createCahpsPhiCipher } from "./phi-cipher";
@@ -14,6 +15,8 @@ export interface M30CahpsWiringInput {
   readonly db: DbClient;
   /** Resolved lazily (the key ring registers after route mount) — the `getTenantKeyProvider()` thunk shape. */
   readonly keys: CahpsKeyProvider;
+  /** The format NEW sealed values use (`M30_CAHPS_SEAL_SCHEME`, from `cahpsSealSchemeFromEnv`). Default `legacy`. */
+  readonly sealScheme?: RingSealScheme;
   readonly outboxPublisher?: CahpsPipelineDeps["outboxPublisher"];
   /** M6 `cahpsDeathCandidatesForOrg`, bound to the db. */
   readonly deathsForOrg: (
@@ -43,7 +46,7 @@ export interface M30CahpsWiring {
 }
 
 export function buildM30CahpsWiring(input: M30CahpsWiringInput): M30CahpsWiring {
-  const cipher = createCahpsPhiCipher(input.keys);
+  const cipher = createCahpsPhiCipher(input.keys, { scheme: input.sealScheme });
   return {
     cipher,
     pipeline: {

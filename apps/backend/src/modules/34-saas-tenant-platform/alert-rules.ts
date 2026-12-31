@@ -631,6 +631,23 @@ export const M34_ALERT_RULES: readonly M34AlertRuleSeed[] = [
     systemLocked: true,
     enabled: true,
   },
+  // export.blocked_no_chart_shard - m34.export.blocked_no_chart_shard -> platform-ops (critical). NOT in the §4.8 table.
+  // The DSAR and tenant-export workers refuse a job when no registered shard covers chart data; the job stays
+  // `requested` and the refusal is a ledger row, which no list view surfaces. This is the push that tells a person.
+  // Emitted under the tenant's own org, so LOCKED for the same reason as `tenant.help_requested`: a tenant
+  // administrator must not be able to redirect or switch off the signal that a patient request is stalled.
+  {
+    ruleKey: "export.blocked_no_chart_shard",
+    eventType: "m34.export.blocked_no_chart_shard",
+    category: "administrative",
+    severityFloor: "critical",
+    specSeverity: "critical",
+    recipientResolver: "role_set",
+    resolverArgs: { roleKeys: [TENANT_ALERT_AUDIENCE_ROLE_KEY] },
+    channelsOverride: null,
+    systemLocked: true,
+    enabled: true,
+  },
 ];
 
 /** M36's built-in recipient resolvers (the registry's seven names). */
@@ -679,6 +696,7 @@ export const M34_ALERT_RULE_KEYS = [
   "tenant.onboarding_activation_stuck",
   "feature_flag.platform_emergency_changed",
   "tenant.help_requested",
+  "export.blocked_no_chart_shard",
 ] as const;
 
 // BOOT WIRING (GAP-057, done): `apps/backend/src/index.ts` registers `registerM34AlertResolvers` onto the

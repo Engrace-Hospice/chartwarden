@@ -41,6 +41,7 @@ import { type DbClient, createDbClient } from "@chartwarden/db";
 import {
   CANDIDATE_CAP,
   DECRYPT_BUDGET,
+  HEAD_BUCKET_ROWS,
   MAX_PAGES_PER_QUERY,
   MAX_QUERY_CHANNELS,
   buildMessageTags,
@@ -73,7 +74,10 @@ import {
   createPlatformSearchFlag,
 } from "../src/modules/36-messaging/global-search/platform-flag";
 import { type BodyReader, createBodyReader } from "../src/modules/36-messaging/global-search/ports";
-import { createGlobalSearchService } from "../src/modules/36-messaging/global-search/query-service";
+import {
+  type ChannelAuthority,
+  createGlobalSearchService,
+} from "../src/modules/36-messaging/global-search/query-service";
 import { reconcileOrg } from "../src/modules/36-messaging/global-search/reconcile";
 import { createRoleGate } from "../src/modules/36-messaging/global-search/role-gate";
 import {
@@ -2379,6 +2383,498 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
     }, 120_000);
   });
 
+  // ═══ reuse of the unused candidates between rounds ═════════════════════════════════════════════════
+  describe("candidate reuse across rounds (old vs new through the real statement)", () => {
+    const VERSION_B = "legacy-b";
+    const serveCtx = {
+      versions: [VERSION, VERSION_B].map((keyVersion) => ({
+        keyVersion,
+        tagBits: TAG_BITS,
+        headBuckets: new Set<string>(),
+      })),
+    };
+    const tagOf = async (version: string, channelId: string, word: string) =>
+      tagForPrefix(
+        deriveChannelKey(await keys.tagKey(ORG_A, version), version, TAG_BITS, channelId),
+        word.slice(0, 12),
+        TAG_BITS,
+      );
+
+    /** The service under test, built directly (the route adds only gates and the response floor). `carry:false` = before the reuse. */
+    function direct(
+      carry: boolean,
+      over: { db?: DbClient; authority?: ChannelAuthority; calls?: { n: number } } = {},
+    ) {
+      return createGlobalSearchService({
+        db: over.db ?? handle.db,
+        bodies: createBodyReader(cipher),
+        keys,
+        exclusions: noNames,
+        part2Gate: part2.gate as never,
+        cipher,
+        authority:
+          over.authority ??
+          ((o, u, c, g, w) => {
+            if (over.calls) over.calls.n += 1;
+            return effectivelyVisibleChannels(o, u, [...c], g, w);
+          }),
+        isRedactedOrPending: (row) => redactedIds.has(row.id),
+        carryUnusedCandidates: carry,
+      });
+    }
+    /** A db whose transactions are counted: every statement of the request path runs in one. */
+    function counted() {
+      const count = { n: 0 };
+      const db = new Proxy(handle.db, {
+        get(target, prop, receiver) {
+          const value = Reflect.get(target, prop, receiver);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            if (prop === "transaction") count.n += 1;
+            return value.apply(target, args);
+          };
+        },
+      });
+      return { db, count };
+    }
+    async function runChain(
+      svc: ReturnType<typeof createGlobalSearchService>,
+      user: string,
+      word: string,
+      limit = 10,
+      maxPages = 6,
+    ) {
+      const pages: Awaited<ReturnType<typeof svc.search>>[] = [];
+      let cursor: string | undefined;
+      for (let i = 0; i < maxPages; i += 1) {
+        const page = await svc.search({
+          organizationId: ORG_A,
+          userId: user,
+          query: word,
+          cursor,
+          limit,
+          serve: serveCtx,
+          audit: {
+            organizationId: ORG_A,
+            userId: user,
+            correlationId: randomUUID(),
+            requestId: randomUUID(),
+            sourceIp: "127.0.0.1",
+            userAgent: "reuse-test",
+          },
+        });
+        pages.push(page);
+        cursor = page.nextCursor;
+        if (!cursor) break;
+      }
+      return pages;
+    }
+    const idsOfPages = (pages: ReadonlyArray<{ results: ReadonlyArray<{ messageId: string }> }>) =>
+      pages.flatMap((p) => p.results.map((r) => r.messageId));
+
+    interface MsgSpec {
+      channel: number;
+      atMs: number;
+      hit: boolean;
+      deleted: boolean;
+      versions: string[];
+    }
+    /** Bulk-insert messages (a real sealed body for a hit, filler otherwise) and the token rows named by each spec. */
+    async function seedMessages(
+      word: string,
+      user: string,
+      channels: ReadonlyArray<{ id: string }>,
+      specs: readonly MsgSpec[],
+    ): Promise<string[]> {
+      const hitBody = await cipher.seal(ORG_A, `${word} reuse note`);
+      const filler = await cipher.seal(ORG_A, "unrelated filler text without the searched word");
+      const ids = specs.map(() => randomUUID());
+      const chunk = 400;
+      for (let from = 0; from < specs.length; from += chunk) {
+        const part = specs.slice(from, from + chunk);
+        await q(
+          `INSERT INTO message (id, channel_id, organization_id, author_user_id, author_kind, body_cipher, body_sha256, created_at, status, deleted_at)
+           SELECT x.id, x.ch, $1, $2, 'user', CASE WHEN x.hit THEN $3::bytea ELSE $4::bytea END,
+                  CASE WHEN x.hit THEN $5::text ELSE $6::text END, x.at,
+                  CASE WHEN x.del THEN 'deleted'::message_status ELSE 'sent'::message_status END,
+                  CASE WHEN x.del THEN x.at ELSE NULL END
+             FROM unnest($7::uuid[], $8::uuid[], $9::timestamptz[], $10::bool[], $11::bool[]) AS x(id, ch, at, hit, del)`,
+          [
+            ORG_A,
+            user,
+            hitBody.cipher,
+            filler.cipher,
+            hitBody.sha256,
+            filler.sha256,
+            ids.slice(from, from + chunk),
+            part.map((s) => (channels[s.channel] as { id: string }).id),
+            part.map((s) => new Date(s.atMs).toISOString()),
+            part.map((s) => s.hit),
+            part.map((s) => s.deleted),
+          ],
+        );
+      }
+      const tokens: Array<{ v: string; ch: string; tag: number; id: string }> = [];
+      for (const [i, spec] of specs.entries()) {
+        const ch = (channels[spec.channel] as { id: string }).id;
+        for (const v of spec.versions) {
+          tokens.push({ v, ch, tag: await tagOf(v, ch, word), id: ids[i] as string });
+        }
+      }
+      for (let from = 0; from < tokens.length; from += chunk) {
+        const part = tokens.slice(from, from + chunk);
+        await q(
+          `INSERT INTO message_search_token (organization_id, key_version, channel_id, tag, message_id)
+           SELECT $1, x.v, x.ch, x.tag, x.id FROM unnest($2::text[], $3::uuid[], $4::int[], $5::uuid[]) AS x(v, ch, tag, id)`,
+          [
+            ORG_A,
+            part.map((t) => t.v),
+            part.map((t) => t.ch),
+            part.map((t) => t.tag),
+            part.map((t) => t.id),
+          ],
+        );
+      }
+      return ids;
+    }
+
+    /** Digits and hex letters become letters: the tokenizer drops numbers, so a search word must be letters only. */
+    const lettersOnly = (text: string) =>
+      text.replace(/[0-9a-f]/g, (ch) => "ghijklmnopqrstuv"[Number.parseInt(ch, 16)] ?? ch);
+
+    /** Seeded generator (mulberry32): the same seed always builds the same corpus shape. */
+    const prng = (seed: number) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+
+    /** A random corpus for one user: channels of every kind, hidden (consent denied) care-team ones, archived, deleted, redacted. */
+    async function randomCorpus(seed: number, channelCount: number) {
+      const rand = prng(seed);
+      const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
+      const word = `reuserandom${lettersOnly(String(seed))}word`;
+      const user = await newUser(ORG_A);
+      const channels: Array<{ id: string }> = [];
+      for (let i = 0; i < channelCount; i += 1) {
+        const roll = rand();
+        const kind =
+          roll < 0.6 ? "care_team" : roll < 0.8 ? "location" : roll < 0.9 ? "dm" : "announcement";
+        const source = rand() < 0.5 ? "manual" : "auto";
+        const ch = await newChannel(ORG_A, {
+          kind,
+          archived: rand() < 0.1,
+          members: kind === "announcement" && rand() < 0.5 ? [] : [[user, source]],
+        });
+        if (kind === "care_team") {
+          if (rand() < 0.7) part2.denied.add(ch.subject as string);
+          if (source === "auto") roster.set(ch.subject as string, rand() < 0.5 ? [user] : []);
+        }
+        channels.push(ch);
+      }
+      const specs: MsgSpec[] = [];
+      const base = Date.UTC(2026, 6, 1);
+      channels.forEach((_ch, channel) => {
+        for (let j = int(1, 7); j > 0; j -= 1) {
+          const roll = rand();
+          specs.push({
+            channel,
+            // Ties on the millisecond happen on purpose (the id breaks them).
+            atMs: base + int(0, 3000) * 1000 + (rand() < 0.2 ? 0 : int(0, 999)),
+            hit: rand() < 0.25,
+            deleted: rand() < 0.05,
+            // indexed under the active version, under both (one message, two live versions), or only under the other one
+            versions: roll < 0.6 ? [VERSION] : roll < 0.9 ? [VERSION, VERSION_B] : [VERSION_B],
+          });
+        }
+      });
+      const ids = await seedMessages(word, user, channels, specs);
+      for (const id of ids) if (rand() < 0.03) redactedIds.add(id);
+      return { user, word, ids };
+    }
+
+    it("OLD vs NEW through the real statement: identical pages, cursors, scanned, scanCapped and refine over seeded corpora", async () => {
+      let saved = 0;
+      for (const [seed, channelCount] of [
+        [101, 52],
+        [102, 61],
+        [103, 100],
+        [104, 101],
+        [105, 130],
+      ] as const) {
+        const { user, word, ids } = await randomCorpus(seed, channelCount);
+        const before = counted();
+        const after = counted();
+        const oldPages = await runChain(direct(false, { db: before.db }), user, word);
+        const newPages = await runChain(direct(true, { db: after.db }), user, word);
+        expect(JSON.stringify(newPages), `seed ${seed}`).toBe(JSON.stringify(oldPages));
+        expect(after.count.n, `seed ${seed}`).toBeLessThanOrEqual(before.count.n);
+        if (after.count.n < before.count.n) saved += 1;
+        for (const id of ids) redactedIds.delete(id);
+      }
+      expect(saved).toBeGreaterThan(0); // some corpora cut inside the tail, others use it up (both branches ran)
+    }, 600_000);
+
+    // ── a fixed corpus: 110 hidden care-team channels, 3 candidates each, newest channel first ──────
+    async function fixedCorpus(options: { targetSource?: "manual" | "auto" } = {}) {
+      const word = `reusefixed${lettersOnly(randomUUID().slice(0, 8))}word`;
+      const user = await newUser(ORG_A);
+      const channels: Array<{ id: string; subject: string | null }> = [];
+      for (let i = 0; i < 110; i += 1) {
+        const source = i === 59 ? (options.targetSource ?? "manual") : "manual";
+        const ch = await newChannel(ORG_A, { kind: "care_team", members: [[user, source]] });
+        part2.denied.add(ch.subject as string);
+        channels.push(ch);
+      }
+      const base = Date.UTC(2026, 7, 1);
+      const specs: MsgSpec[] = [];
+      channels.forEach((_ch, channel) => {
+        for (let j = 0; j < 3; j += 1) {
+          specs.push({
+            channel,
+            atMs: base - (channel * 100 + j) * 1000,
+            hit: false,
+            deleted: false,
+            versions: [VERSION],
+          });
+        }
+      });
+      // the target: channel 60 (index 59) is visible and its newest message is a real match
+      part2.denied.delete(channels[59]?.subject as string);
+      (specs[59 * 3] as MsgSpec).hit = true;
+      const ids = await seedMessages(word, user, channels, specs);
+      return {
+        word,
+        user,
+        channels,
+        ids,
+        target: ids[59 * 3] as string,
+        targetChannel: channels[59] as { id: string; subject: string | null },
+        // a message in a visible channel (70) that is NOT a candidate yet: no token row
+        late: ids[69 * 3 + 1] as string,
+        lateChannel: channels[69] as { id: string; subject: string | null },
+      };
+    }
+    type Fixed = Awaited<ReturnType<typeof fixedCorpus>>;
+    /** Fires `mutate` once, inside authority call number `when` (between the statement and the re-select of that round). */
+    function arm(when: number, mutate: () => Promise<void>) {
+      const calls = { n: 0 };
+      let fired = false;
+      part2.beforeAnswer = async () => {
+        if (calls.n === when && !fired) {
+          fired = true;
+          await mutate();
+        }
+      };
+      return calls;
+    }
+    afterAll(() => {
+      part2.beforeAnswer = undefined;
+    });
+
+    it("a two-round request whose cut is inside the carried tail runs one candidate statement fewer", async () => {
+      const c = await fixedCorpus();
+      const before = counted();
+      const after = counted();
+      const oldPages = await runChain(direct(false, { db: before.db }), c.user, c.word, 20);
+      const newPages = await runChain(direct(true, { db: after.db }), c.user, c.word, 20);
+      expect(idsOfPages(oldPages)).toEqual([c.target]);
+      expect(JSON.stringify(newPages)).toBe(JSON.stringify(oldPages));
+      // each round is two transactions (statement, re-select): the reused round has one
+      expect(before.count.n - after.count.n).toBe(1);
+    }, 120_000);
+
+    const sameBoth = [
+      [
+        "membership removed",
+        (c: Fixed) => ({
+          mutate: async () => {
+            await q(
+              `UPDATE channel_member SET removed_at=now() WHERE channel_id=$1 AND user_id=$2 AND removed_at IS NULL`,
+              [c.targetChannel.id, c.user],
+            );
+          },
+          restore: async () => {
+            await q(
+              `UPDATE channel_member SET removed_at=NULL WHERE channel_id=$1 AND user_id=$2`,
+              [c.targetChannel.id, c.user],
+            );
+          },
+        }),
+      ],
+      [
+        "message deleted",
+        (c: Fixed) => ({
+          mutate: async () => {
+            await q(`UPDATE message SET status='deleted', deleted_at=now() WHERE id=$1`, [
+              c.target,
+            ]);
+          },
+          restore: async () => {
+            await q(`UPDATE message SET status='sent', deleted_at=NULL WHERE id=$1`, [c.target]);
+          },
+        }),
+      ],
+      [
+        "redaction added",
+        (c: Fixed) => ({
+          mutate: async () => void redactedIds.add(c.target),
+          restore: async () => void redactedIds.delete(c.target),
+        }),
+      ],
+      [
+        "consent flipped",
+        (c: Fixed) => ({
+          mutate: async () => void part2.denied.add(c.targetChannel.subject as string),
+          restore: async () => void part2.denied.delete(c.targetChannel.subject as string),
+        }),
+      ],
+    ] as const;
+    for (const [name, make] of sameBoth) {
+      for (const when of [1, 2] as const) {
+        it(`${name} ${when === 1 ? "after the first statement" : "inside the later authority call"}: the row is absent, old and new alike`, async () => {
+          const c = await fixedCorpus();
+          const change = make(c);
+          const run = async (carry: boolean) => {
+            const calls = arm(when, change.mutate);
+            try {
+              return await runChain(direct(carry, { calls }), c.user, c.word, 20);
+            } finally {
+              part2.beforeAnswer = undefined;
+              await change.restore();
+            }
+          };
+          const oldPages = await run(false);
+          const newPages = await run(true);
+          expect(idsOfPages(oldPages)).toEqual([]);
+          expect(idsOfPages(newPages)).toEqual([]);
+          expect(JSON.stringify(newPages)).toBe(JSON.stringify(oldPages));
+        }, 120_000);
+      }
+    }
+
+    it("roster changed after the first statement: the row is absent, old and new alike", async () => {
+      const c = await fixedCorpus({ targetSource: "auto" });
+      const subject = c.targetChannel.subject as string;
+      const run = async (carry: boolean) => {
+        roster.set(subject, [c.user]);
+        const calls = arm(1, async () => void roster.set(subject, []));
+        try {
+          return await runChain(direct(carry, { calls }), c.user, c.word, 20);
+        } finally {
+          part2.beforeAnswer = undefined;
+        }
+      };
+      expect(idsOfPages(await run(false))).toEqual([]);
+      expect(idsOfPages(await run(true))).toEqual([]);
+      // the same corpus with the roster unchanged serves the row: the absence above is the roster change, not the fixture
+      roster.set(subject, [c.user]);
+      expect(idsOfPages(await runChain(direct(true), c.user, c.word, 20))).toEqual([c.target]);
+    }, 120_000);
+
+    it("the channel's subject changing after the first statement: new drops the carried hit, old (a fresh statement) serves it", async () => {
+      const c = await fixedCorpus();
+      const original = c.targetChannel.subject as string;
+      const run = async (carry: boolean) => {
+        const calls = arm(1, async () => {
+          await q(`UPDATE channel SET subject_id=$2 WHERE id=$1`, [
+            c.targetChannel.id,
+            randomUUID(),
+          ]);
+        });
+        try {
+          return await runChain(direct(carry, { calls }), c.user, c.word, 20);
+        } finally {
+          part2.beforeAnswer = undefined;
+          await q(`UPDATE channel SET subject_id=$2 WHERE id=$1`, [c.targetChannel.id, original]);
+        }
+      };
+      expect(idsOfPages(await run(false))).toEqual([c.target]);
+      expect(idsOfPages(await run(true))).toEqual([]);
+    }, 120_000);
+
+    it("the membership source changing after the first statement: new drops the carried hit, old serves it", async () => {
+      const c = await fixedCorpus();
+      roster.set(c.targetChannel.subject as string, [c.user]);
+      const run = async (carry: boolean) => {
+        const calls = arm(1, async () => {
+          await q(
+            `UPDATE channel_member SET source='auto' WHERE channel_id=$1 AND user_id=$2 AND removed_at IS NULL`,
+            [c.targetChannel.id, c.user],
+          );
+        });
+        try {
+          return await runChain(direct(carry, { calls }), c.user, c.word, 20);
+        } finally {
+          part2.beforeAnswer = undefined;
+          await q(`UPDATE channel_member SET source='manual' WHERE channel_id=$1 AND user_id=$2`, [
+            c.targetChannel.id,
+            c.user,
+          ]);
+        }
+      };
+      expect(idsOfPages(await run(false))).toEqual([c.target]);
+      expect(idsOfPages(await run(true))).toEqual([]);
+    }, 120_000);
+
+    it("ACCEPTED DIFFERENCE: a message that becomes a hit during the request is found by the old path and missed by the reuse path", async () => {
+      const c = await fixedCorpus();
+      part2.denied.delete(c.lateChannel.subject as string);
+      // `late` has a real body with the word but no token row yet: it is not a candidate when the first statement runs
+      const hitBody = await cipher.seal(ORG_A, `${c.word} reuse note`);
+      await q(`UPDATE message SET body_cipher=$2, body_sha256=$3 WHERE id=$1`, [
+        c.late,
+        hitBody.cipher,
+        hitBody.sha256,
+      ]);
+      const lateTag = await tagOf(VERSION, c.lateChannel.id, c.word);
+      const run = async (carry: boolean) => {
+        const calls = arm(1, async () => {
+          await q(
+            `INSERT INTO message_search_token (organization_id, key_version, channel_id, tag, message_id) VALUES ($1,$2,$3,$4,$5)`,
+            [ORG_A, VERSION, c.lateChannel.id, lateTag, c.late],
+          );
+        });
+        try {
+          return await runChain(direct(carry, { calls }), c.user, c.word, 20);
+        } finally {
+          part2.beforeAnswer = undefined;
+          await q(`DELETE FROM message_search_token WHERE message_id=$1`, [c.late]);
+        }
+      };
+      const before = idsOfPages(await run(false));
+      const after = idsOfPages(await run(true));
+      expect(before).toEqual([c.target, c.late]);
+      expect(after).toEqual([c.target]);
+      expect(after).toEqual(before.filter((id) => id !== c.late));
+    }, 120_000);
+
+    it("the authority failing on the round that uses the carried tail is a 503, as before", async () => {
+      const c = await fixedCorpus();
+      for (const carry of [false, true]) {
+        const calls = { n: 0 };
+        const svc = direct(carry, {
+          authority: async (o, u, cands, g, w) => {
+            calls.n += 1;
+            if (calls.n === 2) throw new Error("authority down");
+            return effectivelyVisibleChannels(o, u, [...cands], g, w);
+          },
+        });
+        spy.reset();
+        await expect(runChain(svc, c.user, c.word, 20)).rejects.toMatchObject({
+          code: "GLOBAL_SEARCH_UNAVAILABLE",
+          statusCode: 503,
+        });
+        expect(spy.reads).toEqual([]);
+      }
+    }, 120_000);
+  });
+
   // ═══ performance ═══════════════════════════════════════════════════════════════════════════════════
   describe("performance (p95 < 1 s)", () => {
     const VOCAB = 3000;
@@ -2452,9 +2948,20 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
 
       const user = await newUser(ORG_P);
       const deniedUser = await newUser(ORG_P);
+      // Member of the open channels (and, below, of the one head channel); `user` is never in the head channel.
+      const headUser = await newUser(ORG_P);
       const channels: string[] = [];
       for (let i = 0; i < CHANNELS_OPEN; i += 1) {
-        channels.push((await newChannel(ORG_P, { members: [[user, "manual"]] })).id);
+        channels.push(
+          (
+            await newChannel(ORG_P, {
+              members: [
+                [user, "manual"],
+                [headUser, "manual"],
+              ],
+            })
+          ).id,
+        );
       }
       const teams: Array<{ id: string; subject: string }> = [];
       for (let i = 0; i < CHANNELS_TEAM; i += 1) {
@@ -2514,6 +3021,17 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
          VALUES ($1,$2,$3,'user',$4,$5, now())`,
         [ORG_P, channels[0], user, rareSealed.cipher, rareSealed.sha256],
       );
+      // The ONE head channel. The 50k corpus above gives every (channel, tag) bucket ~139 rows, far under HEAD_BUCKET_ROWS, so it
+      // can never produce a head pair; this channel (created after the bulk insert so it does not change the corpus) holds more
+      // than HEAD_BUCKET_ROWS messages that all contain the dominant word, so exactly its (channel, tag) bucket is a head pair.
+      const headChannel = (await newChannel(ORG_P, { members: [[headUser, "manual"]] })).id;
+      const headSealed = await cipher.seal(ORG_P, `${words[0]} ${words[1]}`);
+      await q(
+        `INSERT INTO message (organization_id, channel_id, author_user_id, author_kind, body_cipher, body_sha256, created_at)
+         SELECT $1, $2, $3, 'user', $4, $5, timestamptz '2024-01-01' + g * interval '3 seconds'
+           FROM generate_series(1,$6::int) g`,
+        [ORG_P, headChannel, user, headSealed.cipher, headSealed.sha256, HEAD_BUCKET_ROWS + 200],
+      );
       process.stderr.write(
         `[search-perf] seeded messages in ${((performance.now() - started) / 1000).toFixed(1)}s\n`,
       );
@@ -2541,12 +3059,29 @@ describe.skipIf(!DB_URL)("M36 WP 2.7b C3 global search acceptance - LIVE Postgre
         `[search-perf] head (channel, tag) pairs: ${stats.headBuckets.length}, distinct tags: ${stats.distinctTags}, rows: ${stats.totalRows}\n`,
       );
 
+      // Intent of the two dominant-word classes, asserted so a seed change cannot silently turn one into the other: the only head
+      // pair is the dedicated head channel's; `user` (dominant-word class) searches no head channel, `headUser` searches it.
+      expect(stats.headBuckets.length, "head-bucket class needs a real head pair").toBeGreaterThan(
+        0,
+      );
+      expect(
+        stats.headBuckets.every((pair) => pair.startsWith(`${headChannel}:`)),
+        `only the head channel may hold a head pair: ${stats.headBuckets.join(",")}`,
+      ).toBe(true);
+      expect(
+        stats.headBuckets.filter((pair) => channels.includes(pair.split(":")[0] as string)),
+        "dominant-word class must search channels with NO head pair",
+      ).toHaveLength(0);
+
       const classes: Array<[string, string, string]> = [
         ["rare", rareWord, user],
         ["common", words[40] as string, user],
         ["two-word", `${words[3]} ${words[40]}`, user],
         ["prefix", (words[150] as string).slice(0, 6), user],
-        ["head-bucket", words[0] as string, user],
+        // the dominant word across many channels with NO head bucket (what this class was called "head-bucket" before)
+        ["dominant-word-many-channels-no-head-bucket", words[0] as string, user],
+        // the dominant word where one searched channel IS a head bucket: that channel is skipped, the rest are searched
+        ["head-bucket-channel-skipped", words[0] as string, headUser],
         ["many-denied-channels", words[40] as string, deniedUser],
       ];
       for (const [label, query, who] of classes) {

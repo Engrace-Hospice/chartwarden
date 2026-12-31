@@ -10,7 +10,7 @@ import {
   NotFoundError,
   ORG_LIBRARY_DOCUMENT_AGGREGATE_TYPES,
 } from "@chartwarden/types";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   assertNotInternalOnlyForWrite,
   assertNotOrgLibraryForEdit,
@@ -18,6 +18,7 @@ import {
   isInternalOnlyAggregateType,
 } from "../internal-documents";
 import { deriveTenantBucket } from "../lifecycle/storage";
+import { assertLinkPatient } from "../link-patient";
 import type { ObjectReaderPort, ObjectStorePort } from "../seams/store";
 import type { DocumentContentScanner } from "./document-content-scanner";
 import { assertKindWritable } from "./immutable-kinds";
@@ -106,6 +107,12 @@ export interface InitiateVerifiedUploadInput {
   readonly sourceMetadata?: DocumentProvenanceMetadata;
 }
 
+export interface VerifiedUploadTarget {
+  readonly targetDocumentId: string | null;
+  readonly patientId: string | null;
+  readonly admissionId: string | null;
+}
+
 export interface VerifiedUploadService {
   initiate(args: {
     organizationId: string;
@@ -123,6 +130,8 @@ export interface VerifiedUploadService {
     userId: string;
     membershipId: string;
     uploadId: string;
+    /** #1410 — the route's scope check over the STORED target, run before anything is read or written. */
+    authorize?: (target: VerifiedUploadTarget) => Promise<void>;
   }): Promise<{ documentId: string; versionId: string; versionNumber: number }>;
   abort(args: {
     organizationId: string;
@@ -278,6 +287,7 @@ export function createVerifiedUploadService(deps: {
   const U = schema.documentUploads;
   const D = schema.documents;
   const V = schema.documentVersions;
+  const LH = schema.documentLegalHold;
 
   const inOrg = <T>(organizationId: string, userId: string, fn: (tx: DbClient) => Promise<T>) =>
     withOrgContext(deps.db, { organizationId, userId }, (tx) => fn(tx as DbClient));
@@ -382,6 +392,8 @@ export function createVerifiedUploadService(deps: {
       await deps.ensureTenantBucket?.(organizationId);
 
       await inOrg(organizationId, userId, async (tx) => {
+        // #655/#1410 — no FK behind the column.
+        await assertLinkPatient(tx, organizationId, input.patientId);
         await tx.insert(U).values({
           id: uploadId,
           organizationId,
@@ -427,7 +439,7 @@ export function createVerifiedUploadService(deps: {
       }
     },
 
-    async complete({ organizationId, userId, membershipId, uploadId }) {
+    async complete({ organizationId, userId, membershipId, uploadId, authorize }) {
       const objects = assertStore(deps.objects);
       const upload = await inOrg(organizationId, userId, async (tx) => {
         const [row] = await tx.select().from(U).where(eq(U.id, uploadId)).limit(1);
@@ -435,6 +447,7 @@ export function createVerifiedUploadService(deps: {
       });
       if (!upload) throw new NotFoundError("document upload");
       if (upload.createdByMembershipId !== membershipId) throw new ForbiddenError();
+      await authorize?.(upload);
       if (upload.status === "completed") {
         if (!upload.completedDocumentId || !upload.completedVersionId) {
           throw new Error("completed document upload is missing result identifiers");
@@ -566,13 +579,21 @@ export function createVerifiedUploadService(deps: {
               activeVersionId: D.activeVersionId,
               status: D.status,
               aggregateType: D.aggregateType,
+              patientId: D.patientId,
             })
             .from(D)
             .where(and(eq(D.id, documentId), eq(D.organizationId, organizationId)))
             .limit(1);
-          if (!doc) throw new NotFoundError("document");
+          // #641/#1410 — relinked since the scope check (or since initiate): never write onto another chart.
+          if (!doc || doc.patientId !== current.patientId) throw new NotFoundError("document");
           assertKindWritable(doc.aggregateType);
-          if (doc.status === "legal_hold" || doc.status === "destroyed_tombstone") {
+          // A hold row placed during the upload need not have changed the status.
+          const [hold] = await tx
+            .select({ id: LH.id })
+            .from(LH)
+            .where(and(eq(LH.documentId, documentId), isNull(LH.releasedAt)))
+            .limit(1);
+          if (hold || doc.status === "legal_hold" || doc.status === "destroyed_tombstone") {
             throw new ChartWardenError(
               "DOCUMENT_IMMUTABLE",
               "document cannot accept a new version",
@@ -647,6 +668,8 @@ export function createVerifiedUploadService(deps: {
     async abort({ organizationId, userId, membershipId, uploadId }) {
       const objects = assertStore(deps.objects);
       const upload = await inOrg(organizationId, userId, async (tx) => {
+        // Lock first: an abort racing `complete` must see `completed`, not destroy the committed object.
+        await tx.execute(sql`select id from document_upload where id = ${uploadId} for update`);
         const [row] = await tx.select().from(U).where(eq(U.id, uploadId)).limit(1);
         if (!row) throw new NotFoundError("document upload");
         if (row.createdByMembershipId !== membershipId) throw new ForbiddenError();

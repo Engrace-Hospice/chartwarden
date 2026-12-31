@@ -6,11 +6,14 @@
 import { describe, expect, it } from "vitest";
 import { createInMemoryIdgBackend } from "../src/modules/14-idg/index";
 import {
+  IDG_GLASS_PATIENT_ATTRIBUTE,
   assertIdgPatientInScope,
   filterIdgPatientsInScope,
   filterNullableIdgPatientsInScope,
+  patientScopeFactsOf,
   resolveIdgPatientIdsInScope,
 } from "../src/modules/14-idg/routes/caseload-scope";
+import { glassPatientIdOf, idgGlassTarget } from "../src/modules/14-idg/routes/glass-scope";
 
 const ORG = "org_a";
 const P_ON = "11111111-1111-4111-8111-111111111111";
@@ -73,6 +76,99 @@ describe("per-patient caseload scope (GAP-128)", () => {
     expect(await filterNullableIdgPatientsInScope(facts(), ORG, rows, down)).toEqual([
       { patientId: null },
     ]);
+  });
+});
+
+// CW-AC-03 stage 8 — what a meeting read keeps once a break-glass grant opened it. A meeting spans patients and a glass
+// names exactly one, so the read is narrowed to that patient: `patientScopeFactsOf` turns the glassed patient into the
+// only scope every per-patient filter sees, and a meeting-level row (no patient) is dropped too. Which routes a glass
+// opens is break-glass-stage-scope.test.ts; the same proof against Postgres is s11-adversarial-stages.live.test.ts.
+describe("an IDG meeting read narrowed to one glassed patient (CW-AC-03)", () => {
+  const P_THIRD = "44444444-4444-4444-8444-444444444444";
+  const wideCaseload = async () => [P_ON, P_OFF, P_THIRD];
+  const requestOf = (attributes: Record<string, unknown>) =>
+    ({ context: { userId: "user_rn", roles: ["rn_case_manager"], attributes } }) as never;
+  const glassFacts = patientScopeFactsOf(requestOf({ [IDG_GLASS_PATIENT_ATTRIBUTE]: P_ON }));
+
+  it("is the ordinary session scope when no glass narrowed the request", () => {
+    const ordinary = patientScopeFactsOf(requestOf({}));
+    expect(ordinary).toMatchObject({
+      userId: "user_rn",
+      roles: ["rn_case_manager"],
+      sessionPatientId: null,
+    });
+    expect(ordinary.patientOnly).toBeUndefined();
+  });
+
+  it("is the one glassed patient: no user caseload, no org-wide role, meeting-level rows dropped", () => {
+    expect(glassFacts).toEqual({
+      userId: null,
+      roles: [],
+      sessionPatientId: P_ON,
+      patientOnly: true,
+    });
+  });
+
+  it("falls back to the ordinary scope, never a wider one, for an attribute that is not a patient id", () => {
+    const facts = patientScopeFactsOf(requestOf({ [IDG_GLASS_PATIENT_ATTRIBUTE]: "" }));
+    expect(facts.patientOnly).toBeUndefined();
+    expect(facts.sessionPatientId).toBeNull();
+  });
+
+  it("keeps only the glassed patient's rows, in order, whatever the caseload covers", async () => {
+    const rows = [
+      { patientId: P_OFF, text: "other" },
+      { patientId: P_ON, text: "glassed" },
+      { patientId: P_THIRD, text: "third" },
+      { patientId: P_ON, text: "glassed again" },
+    ];
+    const kept = await filterIdgPatientsInScope(glassFacts, ORG, rows, wideCaseload);
+    expect(kept.map((r) => r.text)).toEqual(["glassed", "glassed again"]);
+  });
+
+  it("drops meeting-level rows and every other patient from a nullable-patient list", async () => {
+    const rows = [
+      { patientId: null, text: "meeting-level" },
+      { patientId: P_OFF, text: "other" },
+      { patientId: P_ON, text: "glassed" },
+    ];
+    const kept = await filterNullableIdgPatientsInScope(glassFacts, ORG, rows, wideCaseload);
+    expect(kept.map((r) => r.text)).toEqual(["glassed"]);
+  });
+
+  it("resolves the SQL-list form to exactly the glassed patient and admits no other one by id", async () => {
+    await expect(resolveIdgPatientIdsInScope(glassFacts, ORG, wideCaseload)).resolves.toEqual([
+      P_ON,
+    ]);
+    await expect(
+      assertIdgPatientInScope(glassFacts, ORG, P_ON, wideCaseload),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertIdgPatientInScope(glassFacts, ORG, P_OFF, wideCaseload),
+    ).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("reads the glassed patient from the query or the path params, and only a uuid", () => {
+    expect(glassPatientIdOf({ query: { patientId: P_ON } }, "query")).toBe(P_ON);
+    expect(glassPatientIdOf({ params: { patientId: P_ON } }, "params")).toBe(P_ON);
+    expect(glassPatientIdOf({ query: { patientId: P_ON } }, "params")).toBeNull();
+    expect(glassPatientIdOf({ params: { patientId: P_ON } }, "query")).toBeNull();
+  });
+
+  it.each([
+    ["absent", {}],
+    ["empty", { patientId: "" }],
+    ["not a uuid", { patientId: "x' OR 1=1" }],
+    ["repeated", { patientId: [P_ON, P_OFF] }],
+    ["an object", { patientId: { id: P_ON } }],
+  ])("names nobody when the query patientId is %s", (_name, query) => {
+    expect(glassPatientIdOf({ query }, "query")).toBeNull();
+  });
+
+  it("builds a meeting target that carries the glassed patient only when one was named", () => {
+    expect(idgGlassTarget({ id: "m1" }, P_ON)).toEqual({ id: "m1", glassPatientId: P_ON });
+    expect(idgGlassTarget({ id: "m1" }, null)).toEqual({ id: "m1" });
+    expect(idgGlassTarget(undefined, P_ON)).toEqual({ glassPatientId: P_ON });
   });
 });
 

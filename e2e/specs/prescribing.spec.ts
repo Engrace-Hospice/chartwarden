@@ -126,7 +126,7 @@ test.describe("Prescribing", () => {
     await page.getByRole("button", { name: "Send for signature" }).click();
     const sendDialog = page.getByRole("dialog", { name: "Send for signature" });
     await expect(sendDialog).toBeVisible();
-    await sendDialog.getByLabel("Send to discipline").selectOption("hospice_physician");
+    await sendDialog.getByLabel("Send as (a role you hold)").selectOption("hospice_physician");
     await sendDialog.getByRole("button", { name: "Send", exact: true }).click();
     await expect(sendDialog).toBeHidden({ timeout: 15_000 });
 

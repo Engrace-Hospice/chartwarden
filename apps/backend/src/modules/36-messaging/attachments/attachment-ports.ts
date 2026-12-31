@@ -43,6 +43,19 @@ export interface AttachmentStoragePort {
     readonly signal?: AbortSignal;
   }): Promise<Uint8Array | null>;
   /**
+   * Server-side write of the metadata-stripped bytes of an attachment under a NEW key (never the uploaded one). The store
+   * enforces the SHA-256 of `bytes` and the stored type, and the call overwrites idempotently (a retry writes the same bytes).
+   * Returns the stored sha256. Throws when the store is unreachable.
+   */
+  putObject(args: {
+    readonly organizationId: string;
+    readonly objectKey: string;
+    readonly mimeType: string;
+    readonly bytes: Uint8Array;
+    /** Aborts the write at the service's deadline. */
+    readonly signal?: AbortSignal;
+  }): Promise<{ readonly sha256Hex: string }>;
+  /**
    * A short-lived presigned GET. The URL is never logged. The store is asked to answer it as a download
    * (`Content-Disposition: attachment`) with the stored, allowlisted `mimeType`, so a browser never renders the bytes.
    */

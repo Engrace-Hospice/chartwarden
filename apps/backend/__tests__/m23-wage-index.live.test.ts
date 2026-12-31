@@ -498,6 +498,8 @@ describe.skipIf(!DB_URL)("M23 tenant-entered wage index — LIVE Postgres (F-211
         entry({
           ccn: SYNTHETIC_LOCAL_WAGE_INDEX_CCN,
           fiscalYearStarting: currentFy,
+          // the fixed fixture carries no CBSA (stored null, wage-index-service.ts isFixedSyntheticLocalFixture); entry() defaults one
+          cbsaCode: undefined,
           factorDecimal: SYNTHETIC_LOCAL_WAGE_INDEX_FACTOR_DECIMAL,
           sourceReference: SYNTHETIC_LOCAL_WAGE_INDEX_SOURCE_REFERENCE,
           entryReason: SYNTHETIC_LOCAL_WAGE_INDEX_ENTRY_REASON,

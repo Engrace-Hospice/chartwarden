@@ -8,6 +8,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, lte, or, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { reconcileInpatientAccrual } from "../consumers/inpatient-reconcile";
 import {
   type PsrFileStorePort,
@@ -263,13 +264,20 @@ export async function scheduleM26Jobs(connection: ConnectionOptions): Promise<Qu
   const nightly = new Queue(M26_CRON_QUEUES.nightlyProjection, { connection });
   const close = new Queue(M26_CRON_QUEUES.capYearClose, { connection });
   const watchdog = new Queue(M26_CRON_QUEUES.psrVarianceWatchdog, { connection });
-  await nightly.add(
+  await upsertRepeatingJob(
+    nightly,
     "tick",
     {},
     { repeat: { pattern: M26_JOB_SCHEDULES.nightlyProjection, tz: "UTC" } },
   );
-  await close.add("tick", {}, { repeat: { pattern: M26_JOB_SCHEDULES.capYearClose, tz: "UTC" } });
-  await watchdog.add(
+  await upsertRepeatingJob(
+    close,
+    "tick",
+    {},
+    { repeat: { pattern: M26_JOB_SCHEDULES.capYearClose, tz: "UTC" } },
+  );
+  await upsertRepeatingJob(
+    watchdog,
     "tick",
     {},
     { repeat: { pattern: M26_JOB_SCHEDULES.psrVarianceWatchdog, tz: "UTC" } },

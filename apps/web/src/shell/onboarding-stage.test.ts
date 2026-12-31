@@ -21,6 +21,7 @@ describe("isOnboardingScreen", () => {
     "/admin/account",
     "/admin/setup",
     "/security/passkeys",
+    "/security/authenticator",
   ])("lets %s through", (path) => {
     expect(isOnboardingScreen(path)).toBe(true);
   });
@@ -32,8 +33,9 @@ describe("isOnboardingScreen", () => {
     expect(isOnboardingScreen("/")).toBe(false);
   });
 
-  it("includes the passkey screen the step-up ceremony sends a person with no enrolled factor to", () => {
+  it("includes both sign-in-factor settings screens for an organization still being onboarded", () => {
     expect(ONBOARDING_SCREENS).toContain("/security/passkeys");
+    expect(ONBOARDING_SCREENS).toContain("/security/authenticator");
   });
 });
 

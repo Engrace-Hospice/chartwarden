@@ -8,7 +8,7 @@
 //   2. Bearer-token verification — a tenant-specific shared secret (`Authorization: Bearer <token>`,
 //      tenant secret store M1 §8.3, 90-day rotation) compared in CONSTANT TIME.
 // Both are exercised by §9.4: a valid token from a non-Postmark IP is rejected; an invalid token
-// from a valid IP is rejected. Call AFTER the replay-window guard.
+// from a valid IP is rejected. Replay safety is the forward-only delivery reconcile, not a time window.
 import { timingSafeEqual } from "node:crypto";
 import { WebhookError } from "./errors";
 

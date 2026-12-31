@@ -869,25 +869,109 @@ export function DemographicsTab({
       </section>
 
       <div style={twoColumnGrid}>
-        <Card title="Identity details">
-          <div style={detailGrid}>
-            <DetailItem
-              label="Date of birth"
-              value={formatDisplayDate(d.dob)}
-              hint={age != null ? `${age} years old` : undefined}
+        <div style={stack}>
+          <Card title="Identity details">
+            <div style={detailGrid}>
+              <DetailItem
+                label="Date of birth"
+                value={formatDisplayDate(d.dob)}
+                hint={age != null ? `${age} years old` : undefined}
+              />
+              <DetailItem
+                label="Aliases"
+                value={
+                  aliases.length ? (
+                    aliases.join("; ")
+                  ) : (
+                    <span style={missingValue}>None recorded</span>
+                  )
+                }
+              />
+            </div>
+          </Card>
+
+          <Card title="Identifiers">
+            <SubsectionHeader
+              title="Current identifiers"
+              description="Identifiers currently active for this patient."
+              count={activeIdentifiers.length}
             />
-            <DetailItem
-              label="Aliases"
-              value={
-                aliases.length ? (
-                  aliases.join("; ")
-                ) : (
-                  <span style={missingValue}>None recorded</span>
-                )
-              }
-            />
-          </div>
-        </Card>
+
+            {activeIdentifiers.length === 0 ? (
+              <EmptyPanel
+                title="No current identifiers"
+                description="No active patient identifiers are available."
+              />
+            ) : (
+              <div style={recordList}>
+                {activeIdentifiers.map((identifier) => (
+                  <div key={identifier.id} style={identifierRow}>
+                    <div style={recordRowMain}>
+                      <div style={recordTitleRow}>
+                        <strong style={recordTitle}>{identifier.kind.toUpperCase()}</strong>
+                        {identifier.kind === "mrn" ? (
+                          <span style={badge("neutral")}>immutable</span>
+                        ) : null}
+                        {identifier.sensitive ? (
+                          <span style={badge("warning")}>sensitive</span>
+                        ) : null}
+                      </div>
+
+                      <div style={identifierValue}>
+                        {identifier.sensitive ? (
+                          <MaskedIdentifier
+                            value=""
+                            masked={`xxx-xx-${identifier.last4 ?? "####"}`}
+                            label={`${identifier.kind.toUpperCase()} (masked)`}
+                          />
+                        ) : (
+                          displayValue(identifier.value)
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={identifierMetaColumn}>
+                      <span>
+                        {identifier.issuer ? `Issuer: ${identifier.issuer}` : "No issuer recorded"}
+                      </span>
+                      <span>Active since {dateOnly(identifier.effectiveFrom)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {historicalIdentifiers.length > 0 ? (
+              <details style={detailsBlock}>
+                <summary style={detailsSummary}>
+                  Historical identifiers ({historicalIdentifiers.length})
+                </summary>
+                <div style={{ ...recordList, marginTop: "0.75rem" }}>
+                  {historicalIdentifiers.map((identifier) => (
+                    <div key={identifier.id} style={recordRowMuted}>
+                      <div>
+                        <strong>{identifier.kind.toUpperCase()}</strong>
+                        <div style={recordMeta}>
+                          {dateOnly(identifier.effectiveFrom)} → {dateOnly(identifier.effectiveTo)}
+                        </div>
+                      </div>
+                      <div style={{ color: "var(--color-on-surface-variant)" }}>
+                        {identifier.sensitive
+                          ? `••••${identifier.last4 ?? "####"}`
+                          : displayValue(identifier.value)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ) : null}
+
+            <p style={helperNote}>
+              Sensitive identifiers remain masked in this chart. Full SSN reveal requires the
+              <code style={{ margin: "0 0.25rem" }}>phi.read_ssn</code> permission.
+            </p>
+          </Card>
+        </div>
 
         <Card title="Personal & demographic details">
           <div style={detailGrid}>
@@ -911,86 +995,6 @@ export function DemographicsTab({
           </div>
         </Card>
       </div>
-
-      <Card title="Identifiers">
-        <SubsectionHeader
-          title="Current identifiers"
-          description="Identifiers currently active for this patient."
-          count={activeIdentifiers.length}
-        />
-
-        {activeIdentifiers.length === 0 ? (
-          <EmptyPanel
-            title="No current identifiers"
-            description="No active patient identifiers are available."
-          />
-        ) : (
-          <div style={recordList}>
-            {activeIdentifiers.map((identifier) => (
-              <div key={identifier.id} style={identifierRow}>
-                <div style={recordRowMain}>
-                  <div style={recordTitleRow}>
-                    <strong style={recordTitle}>{identifier.kind.toUpperCase()}</strong>
-                    {identifier.kind === "mrn" ? (
-                      <span style={badge("neutral")}>immutable</span>
-                    ) : null}
-                    {identifier.sensitive ? <span style={badge("warning")}>sensitive</span> : null}
-                  </div>
-
-                  <div style={identifierValue}>
-                    {identifier.sensitive ? (
-                      <MaskedIdentifier
-                        value=""
-                        masked={`xxx-xx-${identifier.last4 ?? "####"}`}
-                        label={`${identifier.kind.toUpperCase()} (masked)`}
-                      />
-                    ) : (
-                      displayValue(identifier.value)
-                    )}
-                  </div>
-                </div>
-
-                <div style={identifierMetaColumn}>
-                  <span>
-                    {identifier.issuer ? `Issuer: ${identifier.issuer}` : "No issuer recorded"}
-                  </span>
-                  <span>Active since {dateOnly(identifier.effectiveFrom)}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {historicalIdentifiers.length > 0 ? (
-          <details style={detailsBlock}>
-            <summary style={detailsSummary}>
-              Historical identifiers ({historicalIdentifiers.length})
-            </summary>
-            <div style={{ ...recordList, marginTop: "0.75rem" }}>
-              {historicalIdentifiers.map((identifier) => (
-                <div key={identifier.id} style={recordRowMuted}>
-                  <div>
-                    <strong>{identifier.kind.toUpperCase()}</strong>
-                    <div style={recordMeta}>
-                      {dateOnly(identifier.effectiveFrom)} → {dateOnly(identifier.effectiveTo)}
-                    </div>
-                  </div>
-                  <div style={{ color: "var(--color-on-surface-variant)" }}>
-                    {identifier.sensitive
-                      ? `••••${identifier.last4 ?? "####"}`
-                      : displayValue(identifier.value)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </details>
-        ) : null}
-
-        <p style={helperNote}>
-          Sensitive identifiers remain masked in this chart. Full SSN reveal requires the
-          <code style={{ margin: "0 0.25rem" }}>phi.read_ssn</code> permission.
-        </p>
-      </Card>
 
       <Modal
         open={editing}

@@ -13,6 +13,7 @@
 // The in-memory slice is deterministic (route/acceptance tests). PRODUCTION injects the Drizzle backend, which
 // reads under `withReportSession` (export tier) and is DENY-STUB-SAFE: unbound translator/executor/consent/DEK
 // ports degrade to the forward-seam empty stream or the fail-closed drilldown deny — never fail open (D6/D13).
+import { randomUUID } from "node:crypto";
 import { type DbClient, schema } from "@chartwarden/db";
 import {
   CSV_EXPORT_ROW_CAP,
@@ -108,6 +109,22 @@ export class ExportRenderUnbound extends ChartWardenError {
   constructor() {
     super("EXPORT_RENDER_UNBOUND", "the M22 render-request outbox is not yet bound", 503);
     this.name = "ExportRenderUnbound";
+  }
+}
+
+/** The typed client answer for a template that cannot produce a drilldown target (stable codes, standard envelope). */
+function refusedTemplate(err: DrilldownTemplateError): ChartWardenError {
+  switch (err.code) {
+    case "NO_TEMPLATE":
+      return new ChartWardenError(
+        "DRILLDOWN_NOT_SUPPORTED",
+        "this base does not support drilldown (no drilldown URL template)",
+        409,
+      );
+    case "TEMPLATE_UNKNOWN_DIMENSION":
+      return new ChartWardenError("DRILLDOWN_TEMPLATE_UNKNOWN_DIMENSION", err.message, 422);
+    case "TEMPLATE_MISSING_VALUE":
+      return new ChartWardenError("DRILLDOWN_CONTEXT_MISSING_VALUE", err.message, 422);
   }
 }
 
@@ -242,7 +259,7 @@ export interface M33ExportDrilldownDrizzleDeps {
   readonly drilldownEncryption?: DrilldownFilterEncryptionPort;
   /** The §4.10 drilldown-audit outbox (#35; a no-op default). */
   readonly drilldownOutbox?: DrilldownAuditOutboxPort;
-  /** Id minting (deterministic ids in tests). */
+  /** Id minting; defaults to `randomUUID` (tests inject deterministic ids). */
   readonly newId?: () => string;
   /** Injected clock. */
   readonly now?: () => Date;
@@ -269,14 +286,12 @@ async function scopeEnvelope(
     .scope;
 }
 
-let idCounter = 0;
-const defaultNewId = (): string =>
-  `00000000-0000-4000-8000-${(++idCounter).toString(16).padStart(12, "0")}`;
-
 export function createDrizzleM33ExportDrilldownBackend(deps: M33ExportDrilldownDrizzleDeps): {
   service: M33ExportDrilldownRouteService;
 } {
-  const newId = deps.newId ?? defaultNewId;
+  // Random v4 UUIDs: the audit row id, its unique `drilldown_trace_id` and the export id must not repeat across
+  // restarts or instances (a process-local counter did, and the insert then failed).
+  const newId = deps.newId ?? randomUUID;
   const now = deps.now ?? (() => new Date());
 
   const read = <T>(orgId: string, fn: (db: ReportingDb) => Promise<T>): Promise<T> =>
@@ -433,33 +448,45 @@ export function createDrizzleM33ExportDrilldownBackend(deps: M33ExportDrilldownD
 
     async emitDrilldown(actor, input) {
       // Step 1 — resolve the candidate URL from the base's whitelisted drilldown template (read session).
-      let candidate: { url: string; targetModule: number; targetSurface: string };
-      let outcome: DrilldownEmitResult["outcome"] = "emitted";
-      try {
-        candidate = await read(actor.organizationId, async (db) => {
-          const base = await new ReportCatalogRepository(db).findBaseByKey(input.tileKey);
-          if (!base) throw new NotFoundError("tile");
-          const allowed = new Set(base.dimensions.map((d) => d.dimensionKey));
-          const { targetUrl } = resolveDrilldownUrl({
+      //
+      // A base whose template cannot produce a target (none, an unknown dimension, a missing value, or no
+      // owner module in the URL) is refused with a typed 4xx BEFORE anything is written: no audit row, no
+      // `m33.drilldown.*` event. Nothing is navigated or disclosed, and the event contract needs a real owner
+      // module (`targetModule >= 1`), so a module-0 row/event could never be emitted anyway (it used to 500).
+      // DECISION (owner may override): this deliberately does NOT audit these refusals, unlike the W-R-05
+      // "audit every outcome" intent that covers a resolved target that is denied/offline. The alternative is an
+      // audited `target_unavailable` row (module 0) with `targetModule` relaxed in the m33.drilldown.emitted
+      // catalog schema, which would put every refused attempt on the audit trail at the cost of that contract.
+      const outcome: DrilldownEmitResult["outcome"] = "emitted";
+      const candidate = await read(actor.organizationId, async (db) => {
+        const base = await new ReportCatalogRepository(db).findBaseByKey(input.tileKey);
+        if (!base) throw new NotFoundError("tile");
+        const allowed = new Set(base.dimensions.map((d) => d.dimensionKey));
+        let targetUrl: string;
+        try {
+          ({ targetUrl } = resolveDrilldownUrl({
             template: base.drilldownUrlTemplate,
             dimensionContext: input.dimensionContext,
             allowedDimensionKeys: allowed,
-          });
-          const moduleMatch = /\/m(\d+)\b/.exec(targetUrl);
-          return {
-            url: targetUrl,
-            targetModule: moduleMatch ? Number(moduleMatch[1]) : 0,
-            targetSurface: targetUrl.split("?")[0] ?? targetUrl,
-          };
-        });
-      } catch (err) {
-        if (err instanceof DrilldownTemplateError) {
-          candidate = { url: "", targetModule: 0, targetSurface: "" };
-          outcome = "target_unavailable";
-        } else {
-          throw err;
+          }));
+        } catch (err) {
+          throw err instanceof DrilldownTemplateError ? refusedTemplate(err) : err;
         }
-      }
+        const moduleMatch = /\/m(\d+)\b/.exec(targetUrl);
+        const targetModule = moduleMatch ? Number(moduleMatch[1]) : 0;
+        if (targetModule < 1) {
+          throw new ChartWardenError(
+            "DRILLDOWN_TEMPLATE_INVALID",
+            "the base's drilldown template does not resolve to an owner-module surface",
+            422,
+          );
+        }
+        return {
+          url: targetUrl,
+          targetModule,
+          targetSurface: targetUrl.split("?")[0] ?? targetUrl,
+        };
+      });
 
       // Step 2 — M39 consent narrowing (fail-closed to maximal narrowing when the evaluator is unavailable).
       const narrowed = await narrowDrilldownForConsent(

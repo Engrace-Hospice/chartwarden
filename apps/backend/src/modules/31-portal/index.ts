@@ -35,7 +35,13 @@ export { M31_OUTBOX_EVENTS } from "./events-by-m31";
 export * from "./lifecycle/index";
 // M31-T07 — the §4.1 route surface, the §4.6 permission keys, and the six §4.7 ABAC predicates.
 export * from "./permission-keys";
-export { type PortalPhiCipher, createPortalPhiCipher } from "./portal-crypto";
+export {
+  PORTAL_SEAL_SCHEME_ENV,
+  type PortalCipherOptions,
+  type PortalPhiCipher,
+  createPortalPhiCipher,
+  portalSealSchemeFromEnv,
+} from "./portal-crypto";
 // GAP-092 — account and grant provisioning, encrypted upload staging, notification preferences.
 export {
   type PortalProvisioning,
@@ -65,5 +71,8 @@ export * from "./seams/index";
 export * from "./sign-in";
 export * from "./telehealth/index";
 // GAP-051 - the config-driven Daily.co binding for the telehealth routes.
-export { buildDailyTelehealthAdapter } from "./telehealth/vendor-adapter";
+export {
+  TELEHEALTH_VENDOR_PLATFORM_FLAG_KEY,
+  buildDailyTelehealthAdapter,
+} from "./telehealth/vendor-adapter";
 export * from "./write-paths/index";

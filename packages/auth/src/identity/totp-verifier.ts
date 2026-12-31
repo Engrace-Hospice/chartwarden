@@ -27,8 +27,21 @@ import { createOTP } from "@better-auth/utils/otp";
 import type { DbClient } from "@chartwarden/db";
 import { schema } from "@chartwarden/db";
 import { symmetricDecrypt } from "better-auth/crypto";
-import { eq } from "drizzle-orm";
-import { isSealed, loadTwoFactorKey, open } from "./two-factor-crypto";
+import { and, eq } from "drizzle-orm";
+import {
+  type TwoFactorKeyOptions,
+  type TwoFactorKeySet,
+  type TwoFactorSealScheme,
+  resolveTwoFactorKeySet,
+  resolveTwoFactorScheme,
+} from "./two-factor-key-set";
+import {
+  type TwoFactorResealEvent,
+  classifyTwoFactorValue,
+  isTwoFactorKeyUnavailable,
+  openTwoFactorValue,
+  resealTwoFactorValue,
+} from "./two-factor-ring-seal";
 
 /** TOTP parameters. The Better Auth twoFactor plugin's defaults, which is what enrolment used. */
 const TOTP_DIGITS = 6;
@@ -43,6 +56,11 @@ export interface StoredTotpEnrolment {
 /** Reads a user's TOTP enrolment. Injected so the crypto stays testable without a database. */
 export interface TotpEnrolmentStore {
   findEnrolment(userId: string): Promise<StoredTotpEnrolment | null> | StoredTotpEnrolment | null;
+  /**
+   * Compare-and-set the stored secret: replace `expected` with `next` for this user, and say whether a row moved. Optional: a
+   * store without it simply never re-seals. The verifier calls it only after a code verified, and tolerates it throwing.
+   */
+  resealSecret?(userId: string, expected: string, next: string): Promise<boolean> | boolean;
 }
 
 /** The verdict, matching the `MfaVerifier` contract's shape. */
@@ -55,11 +73,15 @@ export interface TotpVerifier {
   verify(input: { userId: string; totpCode: string }): Promise<TotpVerifyResult>;
 }
 
-export interface TotpVerifierOptions {
+/**
+ * The ADR-0034 at-rest keys come from `keySet` (active + retired) or one bare `encryptionKey`; both default to the environment
+ * (`TWO_FACTOR_ENCRYPTION_KEY`, `TWO_FACTOR_ENCRYPTION_KEY_RETIRED`), and `scheme` defaults to `TWO_FACTOR_SEAL_SCHEME`.
+ */
+export interface TotpVerifierOptions extends TwoFactorKeyOptions {
   /** The Better Auth instance secret its `symmetricEncrypt` used. Defaults to `BETTER_AUTH_SECRET`. */
   readonly betterAuthSecret?: string;
-  /** The platform KEK for the ADR-0034 at-rest seal. Defaults to `TWO_FACTOR_ENCRYPTION_KEY`. */
-  readonly encryptionKey?: Buffer;
+  /** Receives one event per re-seal attempt (metadata only). A throw from it is swallowed. */
+  readonly onReseal?: (event: TwoFactorResealEvent) => void;
 }
 
 /**
@@ -82,30 +104,78 @@ export function createTotpStepUpVerifier(
       if (!enrolment) return { ok: false, reason: "totp_not_enrolled" };
 
       let secret: string;
+      let keySet: TwoFactorKeySet;
+      let scheme: TwoFactorSealScheme;
       try {
-        // Layer 1 — the repo's at-rest seal. `isSealed` so a row written before ADR-0034 (or by a
-        // deployment with the decorator disabled) is still readable rather than mistaken for corrupt.
-        const key = options.encryptionKey ?? loadTwoFactorKey();
-        const inner = isSealed(enrolment.secretEncrypted)
-          ? open(enrolment.secretEncrypted, key)
-          : enrolment.secretEncrypted;
+        // Layer 1 — the repo's at-rest seal, in either format (the ring envelope bound to this user, or the legacy token),
+        // under the active key or a retired one. `classify` so a row written before ADR-0034 (or by a deployment with the
+        // decorator disabled) is still readable rather than mistaken for corrupt.
+        keySet = resolveTwoFactorKeySet(options);
+        scheme = resolveTwoFactorScheme(options);
+        const stored = enrolment.secretEncrypted;
+        const inner =
+          classifyTwoFactorValue(stored) === "plain"
+            ? stored
+            : openTwoFactorValue(stored, { keySet, userId, field: "secret" }).plaintext;
         // Layer 2 — Better Auth's own envelope.
         const betterAuthSecret = options.betterAuthSecret ?? process.env.BETTER_AUTH_SECRET;
         if (!betterAuthSecret) return { ok: false, reason: "totp_secret_unreadable" };
         secret = await symmetricDecrypt({ key: betterAuthSecret, data: inner });
-      } catch {
+      } catch (error) {
         // Undecryptable is a REFUSAL, never an allow. This is the branch that fires if the vendor's
-        // at-rest format changes under us, which is exactly when failing closed matters.
-        return { ok: false, reason: "totp_secret_unreadable" };
+        // at-rest format changes under us, which is exactly when failing closed matters. A row naming a key this host no
+        // longer holds (rotated out before the row was re-sealed) gets its own reason, so the audit row routes the operator
+        // to the recovery path instead of looking like a corrupt row.
+        const keyGone = isTwoFactorKeyUnavailable(error);
+        return { ok: false, reason: keyGone ? "totp_key_unavailable" : "totp_secret_unreadable" };
       }
 
       const ok = await createOTP(secret, {
         digits: TOTP_DIGITS,
         period: TOTP_PERIOD_SEC,
       }).verify(totpCode);
-      return ok ? { ok: true } : { ok: false, reason: "totp_code_invalid" };
+      if (!ok) return { ok: false, reason: "totp_code_invalid" };
+      await resealAfterVerification(store, userId, enrolment.secretEncrypted, {
+        keySet,
+        scheme,
+        ...(options.onReseal ? { onReseal: options.onReseal } : {}),
+      });
+      return { ok: true };
     },
   };
+}
+
+/**
+ * After a code verified: when the scheme is `ring` and the stored secret is legacy or under another key, rewrite it under the
+ * active key through the store's compare-and-set. Best effort — it never throws and never changes the verdict; a miss (another
+ * request moved the row first) or a failure is reported, and the next verification tries again.
+ */
+async function resealAfterVerification(
+  store: TotpEnrolmentStore,
+  userId: string,
+  stored: string,
+  context: {
+    readonly keySet: TwoFactorKeySet;
+    readonly scheme: TwoFactorSealScheme;
+    readonly onReseal?: (event: TwoFactorResealEvent) => void;
+  },
+): Promise<void> {
+  const { keySet, scheme, onReseal } = context;
+  if (scheme !== "ring" || !store.resealSecret) return;
+  const report = (outcome: TwoFactorResealEvent["outcome"]): void => {
+    try {
+      onReseal?.({ outcome, fields: ["secret"], toKeyId: keySet.active.id });
+    } catch {
+      // a reporting hook never fails a verification
+    }
+  };
+  try {
+    const result = resealTwoFactorValue(stored, { keySet, scheme, userId, field: "secret" });
+    if (!result.changed) return;
+    report((await store.resealSecret(userId, stored, result.stored)) ? "resealed" : "conflict");
+  } catch {
+    report("failed");
+  }
 }
 
 /**
@@ -125,6 +195,17 @@ export function createDbTotpEnrolmentStore(db: DbClient): TotpEnrolmentStore {
         .limit(1);
       const row = rows[0];
       return row ? { secretEncrypted: row.secretEncrypted } : null;
+    },
+    /** Compare-and-set on the ciphertext just read: a concurrent re-seal (or a re-enrolment) leaves it a no-op. */
+    async resealSecret(userId: string, expected: string, next: string): Promise<boolean> {
+      const moved = await db
+        .update(schema.twoFactor)
+        .set({ secretEncrypted: next })
+        .where(
+          and(eq(schema.twoFactor.userId, userId), eq(schema.twoFactor.secretEncrypted, expected)),
+        )
+        .returning({ id: schema.twoFactor.id });
+      return moved.length > 0;
     },
   };
 }

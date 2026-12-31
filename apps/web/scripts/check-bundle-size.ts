@@ -30,7 +30,17 @@ const CHECK = process.argv.includes("--check");
 // router needs up front to build every route, and ~70 kB of shell/@chartwarden/ui chrome. Budget = measured + ~2%
 // headroom. Ratchet: when a change lowers the entry, lower this number in the same PR; never raise it without
 // re-profiling (a rollup `sourcemap` + mapping-size breakdown) and naming what grew.
-const BUDGET_BYTES = 430 * 1024;
+// 2026-12-12, owner decision: 430 -> 470 kB. Re-profiled at 488.2 kB (two reductions since take it to 457.5 kB: the
+// 09-assessments barrel import in main.tsx and `sideEffects: false` on @chartwarden/ui). The growth is the
+// commits since this budget was set (2026-10-27; `git log` since 2026-10-28: 37 touching the module `screens.ts`
+// registrations, 90 touching the shell), plus Vite's
+// dependency-preload table for the lazy-route imports: 346 preload-wrapped import() sites in the built entry and 589
+// chunk names, 37.2 kB (8%) of it, measured as the entry's size with and without dynamic-import preloading
+// (468,470 vs 430,345 bytes). That table is kept on purpose: it fetches a route's shared dependency chunks in
+// parallel, which matters for field devices on weak networks.
+// Revisiting preload (`build.modulePreload.resolveDependencies`) is the known way to shrink the entry later; when
+// it does, lower this number in the same PR.
+const BUDGET_BYTES = 470 * 1024;
 const BASE = ""; // Vite base "/" — built URLs are "/assets/..."
 const DIST_DIR = join(process.cwd(), "dist/app");
 const INDEX_HTML = join(DIST_DIR, "index.html");

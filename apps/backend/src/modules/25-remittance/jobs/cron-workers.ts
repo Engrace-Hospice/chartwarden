@@ -9,6 +9,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
 import { and, eq, sql } from "drizzle-orm";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { type RemittancePullDeps, pullRemittances } from "../ingest/clearinghouse-pull";
 import { type AuditNoDeadlineStore, runAuditNoDeadlineWatch } from "./audit-no-deadline-watch";
 import {
@@ -544,7 +545,12 @@ export async function scheduleM25Jobs(
   const queues: Queue[] = [];
   for (const [name, pattern] of schedules) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;

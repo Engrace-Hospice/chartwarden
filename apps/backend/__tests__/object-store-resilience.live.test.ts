@@ -89,14 +89,27 @@ const deadline = (): AbortSignal => AbortSignal.timeout(HUNG_STORE_TIMEOUT_MS);
 const descriptorFor = (bucket: string, objectKey: string): SignedUrlDescriptor =>
   ({ bucket, objectKey, ttlSeconds: 60 }) as unknown as SignedUrlDescriptor;
 
-/** Poll until the store answers an authenticated bucket HEAD again (after unpause / restart). */
-async function waitReady(cfg: S3ObjectStoreConfig, bucket: string): Promise<void> {
+/**
+ * Poll until the store answers an authenticated bucket HEAD again (after unpause / restart). After a RESTART pass an
+ * `objectKey` that is already stored: SeaweedFS answers bucket HEAD from the filer within ~2 s, but its master needs a
+ * raft re-election (up to ~20 s on a starved host) before any volume lookup works, and a GET in that window hangs and
+ * then fails with HTTP 500 ("volume N not found"). A real GET of a known object is the readiness that matters.
+ */
+async function waitReady(
+  cfg: S3ObjectStoreConfig,
+  bucket: string,
+  objectKey?: string,
+): Promise<void> {
   const fetchS3 = createS3SignedFetch(cfg, {}, "resilience:ready");
   const until = Date.now() + READY_WAIT_MS;
   while (Date.now() < until) {
     try {
-      const head = { method: "HEAD", bucket, objectKey: null, query: [], payload: null } as const;
-      if ((await fetchS3({ ...head, signal: deadline() })).ok) return;
+      const probe = objectKey
+        ? ({ method: "GET", bucket, objectKey, query: [], payload: null } as const)
+        : ({ method: "HEAD", bucket, objectKey: null, query: [], payload: null } as const);
+      const res = await fetchS3({ ...probe, signal: deadline() });
+      await res.body?.cancel();
+      if (res.ok) return;
     } catch {
       // not answering yet
     }
@@ -231,7 +244,7 @@ describe.skipIf(!ENDPOINT)("object-store resilience — LIVE", () => {
         }
 
         docker("restart", PRIMARY_CONTAINER);
-        await waitReady(primaryApp, bucketA);
+        await waitReady(primaryApp, bucketA, [...written.keys()][0]);
 
         for (const [key, sha] of written) {
           const meta = await store.inspectObject({ bucket: bucketA, objectKey: key });

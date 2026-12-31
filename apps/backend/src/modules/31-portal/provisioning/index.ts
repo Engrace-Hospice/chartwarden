@@ -36,6 +36,8 @@ export interface PortalProvisioningDeps {
   readonly delivery?: PortalInvitationDeliveryPort;
   /** Unbound ⇒ `upload-complete` refuses 503 and keeps the staged bytes. */
   readonly uploadIntake?: PortalUploadIntakePort;
+  /** Strip location and descriptive metadata from a staged image (default ON; `imageMetadataStripEnabled(process.env)` at the root). */
+  readonly stripImageMetadata?: boolean;
   /** GAP-158 - the M5 caregiver -> user link the invitation accept stamps (see `PortalInvitationsDeps`). */
   readonly caregiverLink?: PortalInvitationsDeps["caregiverLink"];
   /** GAP-159 - same-tx m31 outbox emits from the invitation issue / accept. */
@@ -50,6 +52,9 @@ export function createPortalProvisioning(deps: PortalProvisioningDeps): PortalPr
       db: deps.db,
       cipher: deps.cipher,
       intake: deps.uploadIntake,
+      ...(deps.stripImageMetadata === undefined
+        ? {}
+        : { stripImageMetadata: deps.stripImageMetadata }),
       now: deps.now,
     }),
     invitations: createPortalInvitations({

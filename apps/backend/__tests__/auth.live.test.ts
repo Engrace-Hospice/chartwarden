@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isSealed } from "@chartwarden/auth";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 // apps/backend/__tests__/auth.live.test.ts — AUTH-T06 (ADR-0033) live-Postgres auth integration.
 // Proves the Better Auth ↔ M1 schema reconciliation (migration 0024): a real email+password sign-up
 // writes user/account/session rows against the migrated schema, and sign-in + the DB-backed session
@@ -101,6 +102,67 @@ describe.skipIf(!DB_URL)(
       await admin?.end();
     });
 
+    // The breached-password range service is stubbed so a runner's network cannot fail this suite. The stub
+    // lists one password; every other request passes through to the real fetch.
+    const BREACH_RANGE_URL = "https://api.pwnedpasswords.com/range/";
+    const BREACHED_PASSWORD = "listed-breached-password-1";
+    const breachedHash = createHash("sha1").update(BREACHED_PASSWORD).digest("hex").toUpperCase();
+    const realFetch = globalThis.fetch;
+
+    beforeEach(() => {
+      vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+        const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+        if (!url.startsWith(BREACH_RANGE_URL)) return realFetch(...args);
+        const listed = url.slice(BREACH_RANGE_URL.length) === breachedHash.slice(0, 5);
+        return new Response(listed ? `${breachedHash.slice(5)}:42` : "");
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function expectSignUpRefused(password: string, refusal: Record<string, unknown>) {
+      const email = `no${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
+      await expect(
+        auth.api.signUpEmail({ body: { email, password, name: "Refused" } }),
+      ).rejects.toMatchObject(refusal);
+      const u = await admin.query('SELECT id FROM "user" WHERE email = $1', [email]);
+      expect(u.rowCount).toBe(0);
+    }
+
+    it("a breached password is rejected and no account is written", async () => {
+      await expectSignUpRefused(BREACHED_PASSWORD, {
+        statusCode: 400,
+        body: { code: "PASSWORD_COMPROMISED" },
+      });
+    });
+
+    it.each([
+      {
+        failure: "answers 503",
+        answer: async () => new Response("", { status: 503 }),
+        message: "Failed to check password. Status: 503",
+      },
+      {
+        failure: "cannot be reached",
+        answer: async (): Promise<Response> => {
+          throw new TypeError("fetch failed");
+        },
+        message: "Failed to check password. Please try again later.",
+      },
+      {
+        failure: "times out",
+        answer: async (): Promise<Response> => {
+          throw new DOMException("The operation timed out.", "TimeoutError");
+        },
+        message: "Failed to check password. Please try again later.",
+      },
+    ])("fails closed when the breach service $failure", async ({ answer, message }) => {
+      vi.stubGlobal("fetch", answer);
+      await expectSignUpRefused(`Wx9$${crypto.randomUUID()}Qz!`, { statusCode: 500, message });
+    });
+
     it("sign-up writes user + account + session rows against the migrated schema", async () => {
       const email = `t${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
       const password = `Wx9$${Math.random().toString(36).slice(2)}${Date.now()}Qz!`; // random, >12, non-breached
@@ -195,6 +257,94 @@ describe.skipIf(!DB_URL)(
       expect(hidden.status).toBe(404);
     });
 
+    it("an admin reset refused before the password is stored leaves password, credential state and sessions as they were", async () => {
+      const { createDbClient: mkDb } = await import("@chartwarden/db");
+      const { createIdentityCredentialAdmin } = await import("@chartwarden/auth");
+      const { createDbCredentialLifecycleStore, createUserProvisioningService } = await import(
+        "../src/modules/02-identity/credential-lifecycle"
+      );
+      const handle = mkDb({ connectionString: DB_URL as string });
+      const credentials = createIdentityCredentialAdmin(auth);
+      const service = createUserProvisioningService({
+        credentials,
+        lifecycle: {
+          ...createDbCredentialLifecycleStore(handle.db, async () => true),
+          tenantResetEligibility: async () => "eligible",
+        },
+        audit: { insert: () => ({ values: async () => undefined }) },
+      } as never);
+      // The breach service is stubbed: an empty range list means "not breached".
+      const breachService = (answer: () => Promise<Response>) => vi.stubGlobal("fetch", answer);
+      const down = async (): Promise<Response> => {
+        throw new TypeError("fetch failed");
+      };
+      try {
+        breachService(async () => new Response(""));
+        const username = `reset.${Date.now()}`;
+        const password = `Wx9$${crypto.randomUUID()}Qz!`;
+        const { userId } = await credentials.provision({
+          name: "Reset Target",
+          username,
+          email: null,
+          password,
+        });
+        await admin.query(
+          `UPDATE "user" SET credential_state='active', credential_state_reason=NULL WHERE id=$1`,
+          [userId],
+        );
+        await auth.api.signInUsername({ body: { username, password } });
+        const snapshot = async () =>
+          (
+            await admin.query(
+              `SELECT u.credential_state, u.credential_state_reason, u.credential_version,
+                      a.password_hash,
+                      (SELECT count(*) FROM session s WHERE s.user_id = u.id)::int AS sessions
+                 FROM "user" u JOIN account a ON a.user_id = u.id WHERE u.id = $1`,
+              [userId],
+            )
+          ).rows[0];
+        const before = await snapshot();
+
+        for (const path of ["resetPassword", "resetPasswordGlobally"] as const) {
+          const reset = (temporaryPassword: string) =>
+            service[path]({
+              organizationId: crypto.randomUUID(),
+              actorUserId: crypto.randomUUID(),
+              targetUserId: userId,
+              temporaryPassword,
+              auditContext: { organizationId: null, userId, correlationId: "reset" },
+            });
+          breachService(async () => new Response(""));
+          await expect(reset("short")).rejects.toMatchObject({ code: "PASSWORD_TOO_SHORT" });
+          expect(await snapshot()).toEqual(before);
+          breachService(down);
+          await expect(reset(`Vr7#${crypto.randomUUID()}Lp!`)).rejects.toThrow(
+            "Failed to check password",
+          );
+          expect(await snapshot()).toEqual(before);
+        }
+
+        // A change the user completed while the reset was in flight is not undone by the restore.
+        const store = createDbCredentialLifecycleStore(handle.db, async () => true);
+        const flagged = (await store.requirePasswordChange(userId, "admin_reset")) as number;
+        await store.completePasswordChange(userId, flagged);
+        await store.restoreCredentialState(
+          userId,
+          {
+            state: "password_change_required",
+            reason: "admin_provisioned",
+            version: 1,
+            emailVerified: false,
+          },
+          flagged,
+        );
+        expect(await store.state(userId)).toMatchObject({ state: "active", version: flagged });
+      } finally {
+        vi.unstubAllGlobals();
+        await handle.close();
+      }
+    });
+
     it("password reset issues a token, sets a new password, and rotates the credential (AUTH polish)", async () => {
       // The token-capturing override gives the single-use token directly (Better Auth puts it in the
       // reset-URL path, not a ?token= query — so the callback arg, not URL parsing, is the reliable source).
@@ -212,6 +362,18 @@ describe.skipIf(!DB_URL)(
       const oldPw = `Wx9$${Math.random().toString(36).slice(2)}${Date.now()}Qz!`;
       const newPw = `Zr7#${Math.random().toString(36).slice(2)}${Date.now()}Lp!`;
       await authR.api.signUpEmail({ body: { email, password: oldPw, name: "PR User" } });
+      // Two live sessions exist for the account (the sign-up one and a second sign-in) when the reset happens.
+      await authR.api.signInEmail({ body: { email, password: oldPw } });
+      const sessionsOf = async (): Promise<number> =>
+        Number(
+          (
+            await admin.query(
+              'SELECT count(*)::int AS n FROM session s JOIN "user" u ON u.id = s.user_id WHERE u.email = $1',
+              [email],
+            )
+          ).rows[0].n,
+        );
+      expect(await sessionsOf()).toBeGreaterThanOrEqual(2);
 
       // Step 1 — request the reset; the override captures the single-use token.
       await authR.api.requestPasswordReset({
@@ -223,6 +385,9 @@ describe.skipIf(!DB_URL)(
 
       // Step 2 — consume the token to set the new password.
       await authR.api.resetPassword({ body: { newPassword: newPw, token } });
+
+      // A reset ends every live session of the account: whoever held one before must sign in again.
+      expect(await sessionsOf()).toBe(0);
 
       // The credential rotated: the new password signs in; the old one no longer does.
       const ok = await authR.api.signInEmail({
@@ -269,6 +434,230 @@ describe.skipIf(!DB_URL)(
       const stored = String(tf.rows[0].secret_encrypted);
       expect(isSealed(stored)).toBe(true); // our AES-256-GCM token — NOT the plaintext base32 TOTP secret
     });
+
+    it("2FA key rotation (ADR-0034 §3): a legacy row is re-sealed under the new key by a sign-in verification, and a ring enrolment is bound to its user", async () => {
+      const { createDbClient: mkDb } = await import("@chartwarden/db");
+      const { createIdentityAuth } = await import("@chartwarden/auth");
+      const { createOTP } = await import("@better-auth/utils/otp");
+      const { base32 } = await import("@better-auth/utils/base32");
+      const keyA = process.env.TWO_FACTOR_ENCRYPTION_KEY as string;
+      const keyB = Buffer.alloc(32, 0x5b).toString("base64"); // synthetic
+      const touched = [
+        "TWO_FACTOR_ENCRYPTION_KEY",
+        "TWO_FACTOR_ENCRYPTION_KEY_RETIRED",
+        "TWO_FACTOR_SEAL_SCHEME",
+      ] as const;
+      const saved = touched.map((name) => [name, process.env[name]] as const);
+      const passwordOf = () => `Wx9$${Math.random().toString(36).slice(2)}${Date.now()}Qz!`;
+      // The URI carries the secret base32-encoded; the OTP helper takes the decoded secret (a UTF-8 string, as the plugin made it).
+      const totpOf = (uri: string) =>
+        createOTP(
+          new TextDecoder().decode(
+            base32.decode(new URL(uri).searchParams.get("secret") as string),
+          ),
+          { digits: 6, period: 30 },
+        ).totp();
+      const cookieOf = (res: Response) =>
+        res.headers
+          .getSetCookie()
+          .map((c) => c.split(";")[0])
+          .join("; ");
+      const rowOf = async (userId: string) =>
+        (
+          await admin.query(
+            "SELECT secret_encrypted AS secret, backup_codes_encrypted #>> '{}' AS codes FROM two_factor WHERE user_id = $1",
+            [userId],
+          )
+        ).rows[0] as { secret: string; codes: string };
+      const userIdOf = async (email: string) =>
+        (await admin.query('SELECT id FROM "user" WHERE email = $1', [email])).rows[0].id as string;
+
+      // Arrange: a user enrols and confirms TOTP under the default scheme and key A, so the row is the LEGACY format.
+      const emailU = `rot${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
+      const passwordU = passwordOf();
+      const signUp = (await auth.api.signUpEmail({
+        body: { email: emailU, password: passwordU, name: "Rotation User" },
+        asResponse: true,
+      })) as Response;
+      const enabled = await auth.api.enableTwoFactor({
+        body: { password: passwordU },
+        headers: { cookie: cookieOf(signUp) },
+      });
+      await auth.api.verifyTOTP({
+        body: { code: await totpOf(enabled.totpURI) },
+        headers: { cookie: cookieOf(signUp) },
+      });
+      const userU = await userIdOf(emailU);
+      const legacy = await rowOf(userU);
+      expect(isSealed(legacy.secret)).toBe(true);
+      expect(isSealed(legacy.codes)).toBe(true);
+
+      const handle = mkDb({ connectionString: DB_URL as string });
+      const logs: string[] = [];
+      try {
+        // Act: rotate (B active, A retired as `legacy`) with the ring scheme, then sign in with a TOTP code.
+        process.env.TWO_FACTOR_ENCRYPTION_KEY = `k2:${keyB}`;
+        process.env.TWO_FACTOR_ENCRYPTION_KEY_RETIRED = `legacy:${keyA}`;
+        process.env.TWO_FACTOR_SEAL_SCHEME = "ring";
+        const rotated = createIdentityAuth(handle.db as never, {
+          authLogger: (_level, message) => logs.push(message),
+        });
+        const signIn = async () => {
+          const first = (await rotated.api.signInEmail({
+            body: { email: emailU, password: passwordU },
+            asResponse: true,
+          })) as Response;
+          expect(await first.clone().json()).toMatchObject({ twoFactorRedirect: true });
+          return (await rotated.api.verifyTOTP({
+            body: { code: await totpOf(enabled.totpURI) },
+            headers: { cookie: cookieOf(first) },
+            asResponse: true,
+          })) as Response;
+        };
+        const verified = await signIn();
+
+        // Assert: the sign-in succeeded, both fields moved to the new key in the ring format, and the event is metadata only.
+        expect(verified.status).toBe(200);
+        const resealed = await rowOf(userU);
+        expect(resealed.secret.startsWith("k2:")).toBe(true);
+        expect(resealed.codes.startsWith("k2:")).toBe(true);
+        expect(isSealed(resealed.secret)).toBe(false);
+        expect(logs.filter((m) => m.startsWith("two-factor re-seal"))).toEqual([
+          "two-factor re-seal resealed: fields=secret,backup_codes to=k2",
+        ]);
+        expect(logs.join("\n")).not.toContain(emailU);
+        expect(logs.join("\n")).not.toContain(keyB);
+
+        // Act 2: the next sign-in reads the re-sealed row and changes nothing.
+        expect((await signIn()).status).toBe(200);
+        expect(await rowOf(userU)).toEqual(resealed);
+        expect(logs.filter((m) => m.startsWith("two-factor re-seal"))).toHaveLength(1);
+
+        // Act 3: a ring ENROLMENT (new user, ring scheme) is sealed for that user, and the vendor flow still verifies it.
+        const emailW = `ringw${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
+        const passwordW = passwordOf();
+        const signUpW = (await rotated.api.signUpEmail({
+          body: { email: emailW, password: passwordW, name: "Ring Enrol" },
+          asResponse: true,
+        })) as Response;
+        const enabledW = await rotated.api.enableTwoFactor({
+          body: { password: passwordW },
+          headers: { cookie: cookieOf(signUpW) },
+        });
+        if (!("totpURI" in enabledW)) throw new Error("expected a TOTP enrolment, not an OTP one");
+        await rotated.api.verifyTOTP({
+          body: { code: await totpOf(enabledW.totpURI) },
+          headers: { cookie: cookieOf(signUpW) },
+        });
+        const userW = await userIdOf(emailW);
+        const ringRow = await rowOf(userW);
+        expect(ringRow.secret.startsWith("k2:")).toBe(true);
+        expect(ringRow.codes.startsWith("k2:")).toBe(true);
+
+        // Assert 3: user U's sealed secret copied onto user W's row is refused (bound to its user), never accepted: Better
+        // Auth's own read of the row fails, so W cannot sign in at all, and the refusal is logged without any value.
+        await admin.query("UPDATE two_factor SET secret_encrypted = $1 WHERE user_id = $2", [
+          resealed.secret,
+          userW,
+        ]);
+        await expect(
+          rotated.api.signInEmail({
+            body: { email: emailW, password: passwordW },
+            asResponse: true,
+          }),
+        ).rejects.toThrow();
+        expect(logs.some((m) => m.startsWith("two-factor value refused"))).toBe(true);
+        expect(logs.join("\n")).not.toContain(resealed.secret);
+      } finally {
+        for (const [name, value] of saved) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+        await handle.close();
+      }
+    }, 60_000);
+
+    it("2FA key rotation (ADR-0034 §3): the step-up TOTP verifier re-seals the secret with a compare-and-set write against the real table", async () => {
+      const { createDbClient: mkDb } = await import("@chartwarden/db");
+      const { createDbTotpEnrolmentStore, createTotpStepUpVerifier, loadTwoFactorKeySet } =
+        await import("@chartwarden/auth");
+      const { createOTP } = await import("@better-auth/utils/otp");
+      const { base32 } = await import("@better-auth/utils/base32");
+      const keyA = process.env.TWO_FACTOR_ENCRYPTION_KEY as string;
+      const keyB = Buffer.alloc(32, 0x6c).toString("base64"); // synthetic
+      const password = `Wx9$${Math.random().toString(36).slice(2)}${Date.now()}Qz!`;
+      const email = `su${Date.now()}-${Math.random().toString(36).slice(2)}@example.test`;
+      const signUp = (await auth.api.signUpEmail({
+        body: { email, password, name: "Step Up User" },
+        asResponse: true,
+      })) as Response;
+      const cookie = signUp.headers
+        .getSetCookie()
+        .map((c) => c.split(";")[0])
+        .join("; ");
+      const enabled = await auth.api.enableTwoFactor({ body: { password }, headers: { cookie } });
+      const codeNow = () =>
+        createOTP(
+          new TextDecoder().decode(
+            base32.decode(new URL(enabled.totpURI).searchParams.get("secret") as string),
+          ),
+          { digits: 6, period: 30 },
+        ).totp();
+      await auth.api.verifyTOTP({ body: { code: await codeNow() }, headers: { cookie } });
+      const userId = (await admin.query('SELECT id FROM "user" WHERE email = $1', [email])).rows[0]
+        .id as string;
+      const secretOf = async () =>
+        (await admin.query("SELECT secret_encrypted FROM two_factor WHERE user_id = $1", [userId]))
+          .rows[0].secret_encrypted as string;
+      const legacy = await secretOf();
+      expect(isSealed(legacy)).toBe(true);
+
+      const handle = mkDb({ connectionString: DB_URL as string });
+      try {
+        const store = createDbTotpEnrolmentStore(handle.db as never);
+        const events: unknown[] = [];
+        const keySet = loadTwoFactorKeySet({
+          TWO_FACTOR_ENCRYPTION_KEY: `k2:${keyB}`,
+          TWO_FACTOR_ENCRYPTION_KEY_RETIRED: `legacy:${keyA}`,
+        });
+        const verifier = createTotpStepUpVerifier(store, {
+          keySet,
+          scheme: "ring",
+          onReseal: (event) => events.push(event),
+        });
+
+        // Act: a correct step-up code under the rotated key set
+        const verdict = await verifier.verify({ userId, totpCode: await codeNow() });
+
+        // Assert: accepted, the secret moved to the new key in the ring format, one metadata-only event
+        expect(verdict).toEqual({ ok: true });
+        const moved = await secretOf();
+        expect(moved.startsWith("k2:")).toBe(true);
+        expect(events).toEqual([{ outcome: "resealed", fields: ["secret"], toKeyId: "k2" }]);
+
+        // Act 2: again — a current row is not rewritten
+        expect(await verifier.verify({ userId, totpCode: await codeNow() })).toEqual({ ok: true });
+        expect(await secretOf()).toBe(moved);
+        expect(events).toHaveLength(1);
+
+        // Assert: the write is a compare-and-set — a stale expectation moves nothing and says so
+        expect(await store.resealSecret?.(userId, legacy, "k2:stale")).toBe(false);
+        expect(await secretOf()).toBe(moved);
+
+        // Act 3: put the legacy value back; a wrong code never re-seals (the verdict gates the write)
+        await admin.query("UPDATE two_factor SET secret_encrypted = $1 WHERE user_id = $2", [
+          legacy,
+          userId,
+        ]);
+        expect(await verifier.verify({ userId, totpCode: "000000" })).toEqual({
+          ok: false,
+          reason: "totp_code_invalid",
+        });
+        expect(await secretOf()).toBe(legacy);
+      } finally {
+        await handle.close();
+      }
+    }, 60_000);
 
     it("M3 RBAC: the live effective-permission store resolves grants from membership ⋈ role ⋈ role_permission", async () => {
       const { createDbClient: mkDb3 } = await import("@chartwarden/db");

@@ -96,7 +96,8 @@ export interface RefusedRowsByModule {
 
 /** The MinIO scope-destruction receipt (Phase 2, §3.5) — what the M1 helper reported it removed. */
 export interface MinioDestroyReceipt {
-  /** The per-tenant prefix the helper destroyed (`tenants/<orgId>/`). */
+  /** The per-tenant scope the helper destroyed: the tenant's bucket, named `tenant-<orgId>/` (M22 §11 D1:
+   *  one bucket per tenant; object keys inside it carry no bucket-name prefix). */
   readonly prefix: string;
   /** How many objects were removed (the destruction-certificate tally; 0 on a re-run/empty scope). */
   readonly objectsDeleted: number;
@@ -145,16 +146,20 @@ export interface ShredEraserCallbackPort {
  * port the boot wiring binds — no direct M1 import, no new `dependsOn` edge.
  *
  * TODO(integrator — M1 MinIO helper + the SECURITY DEFINER fn): bind `destroyTenantStorageScope` to M1's MinIO
- * prefix-destroy helper for `tenants/<orgId>/`, and `destroyTenantKeyRing` to a
+ * scope-destroy helper for the tenant bucket `tenant-<orgId>`, and `destroyTenantKeyRing` to a
  * `db.execute(sql`SELECT m34_destroy_tenant_key_ring(${tenantAccountId}, ${destructionCertId})`)` run under
  * `withPlatformContext` (the fn is the ONLY code that may null the ciphertext + clear prior versions; the table
  * grants block any other path). The migration that ships the SECURITY DEFINER fn is M34-owned (the
  * `m34_provision_tenant_key_ring` precedent); this port only invokes it.
  */
 export interface ShredDestructivePort {
-  /** Phase 2: destroy the per-tenant MinIO scope (`tenants/<orgId>/`). Idempotent — a re-run over an
-   *  already-empty scope reports `objectsDeleted: 0`. */
+  /** Phase 2: destroy the per-tenant MinIO scope (the bucket `tenant-<orgId>`). Idempotent — a re-run over an
+   *  already-empty scope reports `objectsDeleted: 0`. The receipt is the gateway's claim, not proof. */
   destroyTenantStorageScope(input: { orgId: string }): Promise<MinioDestroyReceipt>;
+  /** Phase 2 check, run after the destroy call: list the tenant's bucket (every version and delete marker)
+   *  with the app's own read credential and report how many entries remain. Zero is the only value that
+   *  lets Phase 3 run. A listing that cannot be made must THROW, never answer zero. */
+  verifyTenantStorageScopeEmpty(input: { orgId: string }): Promise<{ remainingEntries: number }>;
   /** Phase 3 (IRREVERSIBLE): invoke `m34_destroy_tenant_key_ring(tenant_account_id, destruction_cert_id)` —
    *  the SECURITY DEFINER fn nulls `current_dek_kek_wrapped_ciphertext` + clears `prior_dek_versions`. A no-op
    *  on an already-destroyed ring (the CHECK constraint holds), so a Phase-3 replay never resurrects a key. */
@@ -182,6 +187,36 @@ export interface ShredAuditPort {
     destructionCertId: string;
     refusedRowsByModule: readonly RefusedRowsByModule[];
   }): Promise<void>;
+  /** Phase 2 could not be shown to have emptied the tenant's storage; the key was NOT destroyed. Record the
+   *  blocked run with its reason at `severity=critical`. */
+  recordDestructionBlocked(entry: {
+    orgId: string;
+    actorMembershipId: string;
+    destructionCertId: string;
+    reasonCode: ShredBlockedReason;
+    remainingEntries: number | null;
+  }): Promise<void>;
+}
+
+/** Why Phase 2 stopped before the key: the gateway call failed, the check could not be made, or entries remain. */
+export type ShredBlockedReason =
+  | "storage_destruction_failed"
+  | "storage_verification_failed"
+  | "storage_scope_not_empty";
+
+/** Raised after a blocked Phase 2 is recorded. The tenant stays `destruction_pending` and the DEK survives. No
+ *  `minio_scope_destroyed` marker is written until the scope verifies empty, so a later run checks storage again
+ *  before it can reach the key (the markers an earlier phase wrote on a rolled-back transaction are written again). */
+export class ShredStorageNotVerifiedEmpty extends Error {
+  readonly code = "SHRED_STORAGE_NOT_VERIFIED_EMPTY" as const;
+  constructor(
+    readonly reasonCode: ShredBlockedReason,
+    readonly remainingEntries: number | null,
+    options?: { readonly cause?: unknown },
+  ) {
+    super(`tenant shred blocked before key destruction: ${reasonCode}`, options);
+    this.name = "ShredStorageNotVerifiedEmpty";
+  }
 }
 
 /** Applies the terminal §2.5 r8 lifecycle transition in the tenant_account's optimistic-locked tx (the
@@ -300,7 +335,9 @@ export class ShredKeyRingMissing extends Error {
  *   gate      — if ANY eraseFn refused (`refused_part_two_retention`, M4 D8): record the refusal on the cert,
  *               log `dek_destruction_aborted_part_two_retention`, re-defer the tenant to `retained`, write the
  *               critical `data.destruction_deferred` audit event, and RETURN (the DEK survives — M34-F08),
- *   Phase 2   — destroy the per-tenant MinIO scope; log `minio_scope_destroyed`,
+ *   Phase 2   — destroy the per-tenant MinIO scope, then list the tenant's bucket: log `minio_scope_destroyed` only
+ *               when the listing is empty; otherwise record `data.destruction_blocked` and throw
+ *               {@link ShredStorageNotVerifiedEmpty} (the DEK survives),
  *   Phase 3   — destroy the DEK via the SECURITY DEFINER fn (the irreversible event); log `deks_zeroized`,
  *   Phase 4   — file the M4 certificate, transition the tenant to `destroyed` + emit `m34.tenant.destroyed`,
  *               write the critical `data.destruction_certified` audit event; log `certificate_filed`.
@@ -444,8 +481,39 @@ export async function runTenantShred(job: ShredJob, ports: ShredWorkerPorts): Pr
   // eraseFn returned a non-refusal outcome, so the `shred` event — not `deferForPartTwoRetention` — applies).
 
   // ── Phase 2: destroy the per-tenant MinIO scope (M1 helper) ─────────────────────────────────────────────
+  // The gateway's receipt is its own claim; the marker (and so Phase 3) waits for a listing of the tenant's
+  // bucket that comes back empty. Any failure here records the block and stops with the key intact.
   if (!done.has(SHRED_PHASES.minioDestroyed)) {
-    const minioReceipt = await ports.destructive.destroyTenantStorageScope({ orgId: job.orgId });
+    const blocked = async (
+      reasonCode: ShredBlockedReason,
+      remainingEntries: number | null,
+      cause?: unknown,
+    ): Promise<never> => {
+      await ports.audit.recordDestructionBlocked({
+        orgId: job.orgId,
+        actorMembershipId: job.actorMembershipId,
+        destructionCertId: job.destructionCertId,
+        reasonCode,
+        remainingEntries,
+      });
+      throw new ShredStorageNotVerifiedEmpty(reasonCode, remainingEntries, { cause });
+    };
+
+    let minioReceipt: MinioDestroyReceipt;
+    try {
+      minioReceipt = await ports.destructive.destroyTenantStorageScope({ orgId: job.orgId });
+    } catch (error) {
+      return blocked("storage_destruction_failed", null, error);
+    }
+    let remainingEntries: number;
+    try {
+      ({ remainingEntries } = await ports.destructive.verifyTenantStorageScopeEmpty({
+        orgId: job.orgId,
+      }));
+    } catch (error) {
+      return blocked("storage_verification_failed", null, error);
+    }
+    if (remainingEntries !== 0) return blocked("storage_scope_not_empty", remainingEntries);
     await markPhase(SHRED_PHASES.minioDestroyed, [minioReceipt]);
   }
 

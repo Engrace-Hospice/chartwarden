@@ -8,6 +8,7 @@ import {
   LEGACY_COORDS_DEK_VERSION,
   type StoredCoordinate,
   createEvvCoordsCipher,
+  storedCoordsFormat,
 } from "../src/modules/18-evv/coords";
 import {
   EvvCoordsResealError,
@@ -29,6 +30,8 @@ interface MemRow {
   eventAt: Date;
   coordsCipher: string;
   coordsDekVersion: string;
+  /** The `evv_geofence_evaluation.device_coords_cipher` copy: written with the same bytes as the event's. */
+  geofenceCipher?: string;
 }
 
 /** The SQL contract, in memory. `batchCalls` records each staleBatch limit so batching is observable. */
@@ -75,8 +78,14 @@ function memStore(rows: MemRow[], opts: { loseCasFor?: Set<string> } = {}) {
               r.coordsCipher === expectedCipher,
           );
           if (!row) return false;
+          // The function refuses a change of format (a v1 value stays v1, a ring value stays ring).
+          if (storedCoordsFormat(cipher) !== storedCoordsFormat(expectedCipher)) {
+            throw new Error("EVV_RESEAL_FORMAT_MISMATCH");
+          }
           row.coordsCipher = cipher;
           row.coordsDekVersion = dekVersion;
+          // The snapshot moves in the same call, and only while it still holds the expected value.
+          if (row.geofenceCipher === expectedCipher) row.geofenceCipher = cipher;
           return true;
         },
       });
@@ -90,8 +99,9 @@ async function sealedRows(
   org: string,
   n: number,
   startMs = Date.UTC(2026, 9, 1),
+  scheme: "legacy" | "ring" = "legacy",
 ): Promise<MemRow[]> {
-  const cipher = createEvvCoordsCipher(keys);
+  const cipher = createEvvCoordsCipher(keys, { scheme });
   const out: MemRow[] = [];
   for (let i = 0; i < n; i++) {
     const sealed = await cipher.seal(org, { lat: PORTLAND.lat + i / 1000, lng: PORTLAND.lng });
@@ -101,6 +111,7 @@ async function sealedRows(
       eventAt: new Date(startMs + i * 60_000),
       coordsCipher: sealed.cipher,
       coordsDekVersion: sealed.dekVersion,
+      geofenceCipher: sealed.cipher,
     });
   }
   return out;
@@ -123,6 +134,16 @@ describe("needsReseal", () => {
     ).toBe(false);
     expect(needsReseal({ coordsCipher: "NDUuNSwtMTIyLjY=", coordsDekVersion: "v1" }, "v2")).toBe(
       false,
+    );
+  });
+  it("selects a ring value sealed under another version: a value that does not start with v1. is not legacy", () => {
+    const ring = "v1:gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    expect(needsReseal({ coordsCipher: ring, coordsDekVersion: "v1" }, "v2")).toBe(true);
+    expect(needsReseal({ coordsCipher: ring, coordsDekVersion: "v2" }, "v2")).toBe(false);
+  });
+  it("selects a value that carries ':' but is not a ring value, so the run reports it instead of skipping it", () => {
+    expect(needsReseal({ coordsCipher: "not a label:AAAA", coordsDekVersion: "v1" }, "v2")).toBe(
+      true,
     );
   });
 });
@@ -239,6 +260,119 @@ describe("resealOrgCoords", () => {
     expect(rows[0]?.coordsDekVersion).toBe("v2");
     expect(rows[2]?.coordsDekVersion).toBe("v2");
     expect(bad.coordsDekVersion).toBe("v1");
+  });
+});
+
+describe("resealOrgCoords: ring values and the geofence copy", () => {
+  const open = (keys: ReturnType<typeof createRotatableTestCoordsKeyRing>, row: MemRow) =>
+    createEvvCoordsCipher(keys).open(row.organizationId, row.coordsCipher);
+
+  it("re-seals a ring value as a ring value: same coordinate, new version label, both copies identical", async () => {
+    const keys = createRotatableTestCoordsKeyRing("v1");
+    const rows = await sealedRows(keys, ORG_A, 3, undefined, "ring");
+    const before = await Promise.all(rows.map((r) => open(keys, r)));
+    expect(rows.every((r) => storedCoordsFormat(r.coordsCipher) === "ring")).toBe(true);
+    keys.rotateTo("v2");
+
+    const result = await resealOrgCoords({ store: memStore(rows).store, keys }, ORG_A);
+
+    expect(result).toMatchObject({ currentVersion: "v2", scanned: 3, resealed: 3, complete: true });
+    for (const row of rows) {
+      expect(row.coordsDekVersion).toBe("v2");
+      expect(row.coordsCipher.startsWith("v2:")).toBe(true);
+      expect(row.geofenceCipher).toBe(row.coordsCipher);
+    }
+    expect(await Promise.all(rows.map((r) => open(keys, r)))).toEqual(before);
+  });
+
+  it("keeps each row in the format it already has, so a v1 row stays v1 and a ring row stays ring in one run", async () => {
+    const keys = createRotatableTestCoordsKeyRing("v1");
+    const v1Rows = await sealedRows(keys, ORG_A, 2, Date.UTC(2026, 9, 1), "legacy");
+    const ringRows = await sealedRows(keys, ORG_A, 2, Date.UTC(2026, 9, 2), "ring").then((rs) =>
+      rs.map((r, i) => ({ ...r, eventId: `ring-${i}` })),
+    );
+    keys.rotateTo("v2");
+
+    // The job builds its own cipher with no scheme (the default), yet must not turn a ring value back into a v1 one.
+    const result = await resealOrgCoords(
+      { store: memStore([...v1Rows, ...ringRows]).store, keys },
+      ORG_A,
+    );
+
+    expect(result).toMatchObject({ resealed: 4, complete: true });
+    expect(v1Rows.every((r) => r.coordsCipher.startsWith("v1.v2."))).toBe(true);
+    expect(ringRows.every((r) => r.coordsCipher.startsWith("v2:"))).toBe(true);
+    for (const row of [...v1Rows, ...ringRows]) expect(row.geofenceCipher).toBe(row.coordsCipher);
+  });
+
+  it("is a no-op on a re-run over ring rows", async () => {
+    const keys = createRotatableTestCoordsKeyRing("v1");
+    const rows = await sealedRows(keys, ORG_A, 2, undefined, "ring");
+    keys.rotateTo("v2");
+    const { store } = memStore(rows);
+    await resealOrgCoords({ store, keys }, ORG_A);
+    const snapshot = rows.map((r) => r.coordsCipher);
+
+    const again = await resealOrgCoords({ store, keys }, ORG_A);
+
+    expect(again).toMatchObject({ scanned: 0, resealed: 0, complete: true });
+    expect(rows.map((r) => r.coordsCipher)).toEqual(snapshot);
+  });
+
+  it("leaves a legacy base64 row untouched while the ring rows around it move", async () => {
+    const keys = createRotatableTestCoordsKeyRing("v1");
+    const ring = await sealedRows(keys, ORG_A, 1, undefined, "ring");
+    const legacy: MemRow = {
+      organizationId: ORG_A,
+      eventId: "legacy-0001",
+      eventAt: new Date(Date.UTC(2026, 0, 1)),
+      coordsCipher: Buffer.from("45.5,-122.6").toString("base64"),
+      coordsDekVersion: "v1",
+    };
+    keys.rotateTo("v2");
+
+    const result = await resealOrgCoords({ store: memStore([...ring, legacy]).store, keys }, ORG_A);
+
+    expect(result.resealed).toBe(1);
+    expect(legacy.coordsCipher).toBe(Buffer.from("45.5,-122.6").toString("base64"));
+    expect(ring[0]?.coordsDekVersion).toBe("v2");
+  });
+
+  it("reports a damaged ring value by event id and still re-seals the healthy rows", async () => {
+    const keys = createRotatableTestCoordsKeyRing("v1");
+    const rows = await sealedRows(keys, ORG_A, 3, undefined, "ring");
+    const bad = rows[1];
+    if (!bad) throw new Error("fixture");
+    bad.coordsCipher = `${bad.coordsCipher.slice(0, -6)}${bad.coordsCipher.endsWith("AAAAAA") ? "BBBBBB" : "AAAAAA"}`;
+    keys.rotateTo("v2");
+
+    const err = await resealOrgCoords(
+      { store: memStore(rows).store, keys, batchSize: 1 },
+      ORG_A,
+    ).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(EvvCoordsResealError);
+    expect((err as EvvCoordsResealError).failedEventIds).toEqual([bad.eventId]);
+    expect(rows[0]?.coordsDekVersion).toBe("v2");
+    expect(rows[2]?.coordsDekVersion).toBe("v2");
+    expect(bad.coordsDekVersion).toBe("v1");
+  });
+
+  it("reports a value that carries ':' but is not a ring value, instead of skipping it as legacy", async () => {
+    const keys = createRotatableTestCoordsKeyRing("v1");
+    const rows = await sealedRows(keys, ORG_A, 2, undefined, "ring");
+    const bad = rows[0];
+    if (!bad) throw new Error("fixture");
+    bad.coordsCipher = "not a label:AAAA";
+    keys.rotateTo("v2");
+
+    const err = await resealOrgCoords({ store: memStore(rows).store, keys }, ORG_A).catch(
+      (e: unknown) => e,
+    );
+
+    expect(err).toBeInstanceOf(EvvCoordsResealError);
+    expect((err as EvvCoordsResealError).failedEventIds).toEqual([bad.eventId]);
+    expect(rows[1]?.coordsDekVersion).toBe("v2");
   });
 });
 

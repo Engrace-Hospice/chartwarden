@@ -124,7 +124,8 @@ esac
 # Where the password is read: compose.yml delivers it to `provision` and `worker` from the optional .audit-archive.env (next to
 # .env.production in the deploy dir), listed AFTER .env.production, so a line for the variable there wins even when empty. This check reads
 # the same way: the key present in .audit-archive.env decides; otherwise the legacy location, an exported variable or .env.production
-# (still honoured, and the advisory in step 7 warns about it). A file the deploy user cannot read is refused, never read as "absent".
+# (still honoured for `provision` while the bucket is unset, and the advisory in step 7 warns about it; with the bucket set the worker
+# would never receive it, so that case is refused below). A file the deploy user cannot read is refused, never read as "absent".
 # The message names the variable and the file and never prints the value.
 archive_env_file=.audit-archive.env
 audit_archive_bucket=$(resolve AUDIT_ARCHIVE_BUCKET | tr -d '[:space:]')
@@ -151,6 +152,39 @@ if [ -n "$audit_archive_password" ]; then
   esac
   [ "${#audit_archive_password}" -ge 16 ] || fail "CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD (from $audit_archive_source) must be at least 16 characters; it has ${#audit_archive_password}"
 fi
+# The worker (which runs the job) no longer loads .env.production: it takes a named allow-list plus .audit-archive.env (compose.yml,
+# x-app-env). A password that is only in the legacy location is still provisioned for (provision loads both files) but never reaches the job.
+if [ -n "$audit_archive_bucket" ] && [ "$audit_archive_source" != "$archive_env_file" ]; then
+  fail "AUDIT_ARCHIVE_BUCKET is set but CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD is only in .env.production (or exported): the worker no longer loads .env.production, so the audit.archive job would have no login. Move the line to $deploy_dir/$archive_env_file, mode 0600, before deploying (docs/runbooks/security-alert-review.md, section 7)"
+fi
+
+# In-memory binding assertion: the rule bootstrap/env.ts applies at boot and in deploy.sh's env-validation step, caught here before
+# anything is uploaded. The variable is enforce or warn (any other value is refused: it would enforce at runtime), and warn needs a
+# written reason of 12 to 200 characters because every warn boot is audited with it (the identifier-shape screen is left to the
+# environment check). Case and spaces are read as the application does. The message names the variables and never prints the reason.
+inmem_assert=$(resolve CHARTWARDEN_INMEM_ASSERT | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+case "$inmem_assert" in
+  ''|enforce) ;;
+  warn)
+    inmem_reason=$(resolve CHARTWARDEN_INMEM_ASSERT_REASON | sed 's/^[[:space:]]*//')
+    [ "${#inmem_reason}" -ge 12 ] || fail "CHARTWARDEN_INMEM_ASSERT=warn needs CHARTWARDEN_INMEM_ASSERT_REASON (the change ticket and why, at least 12 characters; it has ${#inmem_reason}) in $deploy_dir/.env.production: the API refuses to boot without it. Add the line before deploying"
+    [ "${#inmem_reason}" -le 200 ] || fail "CHARTWARDEN_INMEM_ASSERT_REASON is longer than 200 characters (it has ${#inmem_reason}): it is recorded in the audit trail, so name the ticket and the decision, not the details"
+    ;;
+  *) fail "CHARTWARDEN_INMEM_ASSERT is not one of enforce, warn: any other value is refused by the environment check. Set it to warn (with CHARTWARDEN_INMEM_ASSERT_REASON) or remove the line" ;;
+esac
+
+# Valkey (the BullMQ queues, the rate-limit counters, the FHIR replay guard) requires a password. compose.yml starts the Valkey service
+# with it (VALKEY_PASSWORD) and splices it into every REDIS_URL unencoded, and the backend refuses to boot in production on a REDIS_URL that
+# carries none. Without the variable compose refuses to start the stack AFTER the deploy has begun: refuse here, before anything changes.
+# Always required (there is no Valkey-less production). It must be well formed: letters and digits only (an unencoded URL), at least 32
+# characters. The message names the variable and never prints the value.
+valkey_password=$(resolve VALKEY_PASSWORD)
+[ -n "$valkey_password" ] || fail "VALKEY_PASSWORD is not set (in $deploy_dir/.env.production or the environment): Valkey now requires a password and the stack will not start without one. Add the line VALKEY_PASSWORD=<value> to $deploy_dir/.env.production before deploying; make the value with: openssl rand -hex 32 (deploy/production/README.md, 'Valkey password')"
+case "$valkey_password" in
+  REPLACE_*) fail "VALKEY_PASSWORD is still the example placeholder: set a real secret (openssl rand -hex 32)" ;;
+  *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) fail "VALKEY_PASSWORD is not URL-safe: compose puts it in REDIS_URL unencoded, so use letters and digits only (openssl rand -hex 32 does)" ;;
+esac
+[ "${#valkey_password}" -ge 32 ] || fail "VALKEY_PASSWORD must be at least 32 characters; it has ${#valkey_password}"
 
 # 3. Compose project: a differently named project already holds postgres, so 'up' would start a second stack.
 if [ -n "$pg_projects" ] && ! printf '%s\n' "$pg_projects" | grep -qx "$project"; then
@@ -187,12 +221,12 @@ if [ -r /proc/meminfo ]; then
 fi
 
 # 7. Advisory only (CW-MON-01 follow-up 2): the audit-archive password belongs in .audit-archive.env, which only provision and worker
-#    load. Left in .env.production it still works, but it reaches seven containers (the api included), which is what the split removes.
-#    DATABASE_AUDIT_ARCHIVE_URL is the same credential as a URL, and the worker prefers it to the password, so a stale one there would
-#    keep the old password after a rotation in .audit-archive.env. Never fails and never prints a value.
+#    load. Left in .env.production it is read by `provision` alone (the worker no longer loads that file), and it is one more copy of a
+#    credential in the broadest secrets file. DATABASE_AUDIT_ARCHIVE_URL is the same credential as a URL and is not delivered to the worker
+#    from there at all. Never fails here (the bucket-set case is refused above) and never prints a value.
 for archive_var in CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD DATABASE_AUDIT_ARCHIVE_URL; do
   if [ -n "$(env_get "$archive_var")" ]; then
-    echo "preflight WARNING: $archive_var is set in .env.production, which compose loads into seven containers; remove it and keep CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD in .audit-archive.env (provision and worker only; docs/runbooks/security-alert-review.md section 7)" >&2
+    echo "preflight WARNING: $archive_var is set in .env.production, which only the one-shot containers load; remove it and keep CHARTWARDEN_AUDIT_ARCHIVE_PASSWORD in .audit-archive.env (provision and worker only; docs/runbooks/security-alert-review.md section 7)" >&2
   fi
 done
 

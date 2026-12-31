@@ -219,7 +219,7 @@ const RULE_META: ReadonlyArray<readonly [Rule, ExpectedMeta]> = [
       key: "f2f_telehealth_g0679",
       severity: "error",
       regulatoryRequired: true,
-      overrideRoleRequired: "billing_manager",
+      overrideRoleRequired: undefined, // P0-03: no role can override the G0679 line or its holds.
     },
   ],
   [
@@ -395,7 +395,13 @@ describe("f2f_attested_for_recert (D5 regulatory)", () => {
         },
       ],
       faceToFace: [
-        { electionPeriodSequence: 3, attested: true, encounterDate: "2026-01-20", modality: null },
+        {
+          electionPeriodSequence: 3,
+          attested: true,
+          encounterDate: "2026-01-20",
+          modality: null,
+          telehealthSources: [],
+        },
       ],
     });
     expect(r.passed).toBe(true);
@@ -1313,7 +1319,8 @@ describe("D5 regulatory floor — every CFR-mandated rule is regulatoryRequired 
   it("18 of the 20 default rules are regulatoryRequired (EVV is operational per ADR-0008)", () => {
     expect(regulatory).toHaveLength(18);
   });
-  for (const [rule, meta] of regulatory) {
+  // The G0679 rule is a hold with no approver at all (stricter than the floor).
+  for (const [rule, meta] of regulatory.filter(([, m]) => m.key !== "f2f_telehealth_g0679")) {
     it(`${meta.key} requires an elevated override approver (cannot be skip-and-submit'd)`, () => {
       expect(rule.regulatoryRequired).toBe(true);
       expect(rule.overrideRoleRequired).toBeDefined();

@@ -31,8 +31,24 @@
 // epoch row (a database restore, an operator error, or a future rotation bug that reuses an old row) —
 // `openPseudonymKeyMaterial` is handed the row's OWN `key_epoch` and refuses to open a ciphertext sealed
 // under a different one, exactly as `tenant-kek.ts#unwrap` refuses a wrapped DEK sealed for another org.
+//
+// TWO STORED FORMATS, SAME LENGTH, TOLD APART BY THE FIRST BYTE (ADR-0117). The legacy envelope above is `0x01 ‖ nonce ‖ ct(32) ‖ tag`; the
+// shared seal envelope (packages/shared seal-envelope.ts) is `0x80 ‖ nonce ‖ ct(32) ‖ tag`, also 61 bytes for a 32-byte key, so no column or
+// length check changes. `M35_PSEUDONYM_SEAL_SCHEME` (`legacy`, the default, or `bound`) chooses what NEW rows are written as, and a read
+// dispatches on the byte: 0x01 is the legacy reader, 0x80 the shared one, anything else is refused (a reader never tries one and falls back to
+// the other). A `bound` row is sealed under the KEK itself (the ring is this table's own secret and `M35_PSEUDONYM_KEY_KEK` is never reused)
+// with the context purpose `m35.pseudonym-key` + the KEK id, the key epoch and the column, so a row copied to another epoch, another KEK id or
+// another column does not open. A release that predates `bound` cannot read a 0x80 row: flip the scheme only after every API and worker host runs
+// a release that has it, and note that setting it back does not rewrite what `bound` wrote. No row is rewritten by this code; a later one-shot
+// reseal (re-open under the active KEK, seal as `bound`, update the row) is what retires the legacy reader.
 import { Buffer } from "node:buffer";
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  SEAL_ENVELOPE_VERSION,
+  SealOpenError,
+  openEnvelope,
+  sealEnvelope,
+} from "@chartwarden/shared";
 
 const VERSION = 1;
 const NONCE_LEN = 12;
@@ -46,6 +62,19 @@ export const PSEUDONYM_KEY_ACTIVE_KEK_ENV = "M35_PSEUDONYM_KEY_KEK";
 /** RETIRED KEKs — unwrap-only, comma-separated `<kekId>:<base64>` entries, so a KEK rotation leaves
  *  ciphertext sealed under an earlier KEK still openable. */
 export const PSEUDONYM_KEY_RETIRED_KEK_ENV = "M35_PSEUDONYM_KEY_KEK_RETIRED";
+/** The variable that chooses the format NEW pseudonym key rows are written in. Reads understand both whatever it says. */
+export const PSEUDONYM_SEAL_SCHEME_ENV = "M35_PSEUDONYM_SEAL_SCHEME";
+export type PseudonymSealScheme = "legacy" | "bound";
+
+/** `M35_PSEUDONYM_SEAL_SCHEME`: `legacy` (the default) or `bound`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function pseudonymSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): PseudonymSealScheme {
+  const raw = env[PSEUDONYM_SEAL_SCHEME_ENV]?.trim().toLowerCase();
+  if (!raw || raw === "legacy") return "legacy";
+  if (raw === "bound") return "bound";
+  throw new PseudonymKekError(`${PSEUDONYM_SEAL_SCHEME_ENV} must be 'legacy' or 'bound'`);
+}
 
 export interface PlatformPseudonymKek {
   readonly kekId: string;
@@ -118,7 +147,17 @@ export function loadPseudonymKekRing(
 // The AAD label lives only here. The ChartWarden rename is complete: the legacy `wardenx-m35-...` label is no longer readable.
 const AAD_LABEL = "chartwarden-m35-pseudonym-key";
 
-/** The AAD every seal/open binds: the label, the format version, the wrapping KEK, and the OWNING KEY EPOCH. */
+const BOUND_PURPOSE = "m35.pseudonym-key";
+const BOUND_COLUMN = "key_material_ciphertext";
+
+/** The shared-envelope context: the wrapping KEK, the OWNING KEY EPOCH and the column, under this table's own purpose. */
+const boundContext = (kekId: string, keyEpoch: string) =>
+  ({
+    purpose: BOUND_PURPOSE,
+    fields: { kekId, keyEpoch, column: BOUND_COLUMN },
+  }) as const;
+
+/** The legacy AAD every seal/open binds: the label, the format version, the wrapping KEK, and the OWNING KEY EPOCH. */
 function aad(label: string, kekId: string, keyEpoch: string): Buffer {
   return Buffer.from(`${label}:v${VERSION}:${kekId}:${keyEpoch}`, "utf8");
 }
@@ -131,11 +170,20 @@ export function sealPseudonymKeyMaterial(
   ring: PseudonymKekRing,
   keyEpoch: string,
   plaintext: Buffer,
+  scheme: PseudonymSealScheme = "legacy",
 ): { readonly ciphertextB64: string; readonly kekId: string } {
   if (plaintext.length !== KEY_LEN) {
     throw new PseudonymKekError(
       `plaintext key material must be ${KEY_LEN} bytes (got ${plaintext.length})`,
     );
+  }
+  if (scheme === "bound") {
+    const envelope = sealEnvelope(
+      ring.active.key,
+      plaintext,
+      boundContext(ring.active.kekId, keyEpoch),
+    );
+    return { ciphertextB64: envelope.toString("base64"), kekId: ring.active.kekId };
   }
   const nonce = randomBytes(NONCE_LEN);
   const cipher = createCipheriv("aes-256-gcm", ring.active.key, nonce);
@@ -167,6 +215,16 @@ export function openPseudonymKeyMaterial(
     throw new PseudonymKekError(
       `wrapped pseudonym key is ${wrapped.length} bytes, expected ${WRAPPED_LEN}`,
     );
+  }
+  if (wrapped[0] === SEAL_ENVELOPE_VERSION) {
+    try {
+      return openEnvelope(key, wrapped, boundContext(kekId, keyEpoch));
+    } catch (error) {
+      if (!(error instanceof SealOpenError)) throw error;
+      throw new PseudonymKekError(
+        `wrapped pseudonym key for epoch '${keyEpoch}' failed authentication under KEK '${kekId}'`,
+      );
+    }
   }
   if (wrapped[0] !== VERSION) {
     throw new PseudonymKekError(`unsupported wrapped pseudonym-key version ${wrapped[0]}`);

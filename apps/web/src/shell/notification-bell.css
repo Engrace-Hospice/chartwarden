@@ -1,0 +1,283 @@
+.wx-notification-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.wx-notification-bell-trigger {
+  position: relative;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-on-surface-variant);
+}
+
+.wx-notification-badge {
+  position: absolute;
+  top: 0.05rem;
+  right: 0.02rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.25rem;
+  border: 2px solid var(--color-surface-lowest);
+  border-radius: 999px;
+  background: var(--color-error);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6rem;
+  line-height: 1;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-notification-badge.is-unavailable {
+  background: var(--color-on-surface-variant);
+  font-size: 0.72rem;
+}
+
+.wx-notification-popover {
+  position: absolute;
+  top: calc(100% + 0.55rem);
+  right: 0;
+  z-index: 1000;
+  width: min(27rem, calc(100vw - 1.5rem));
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-lowest);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+}
+
+.wx-notification-popover-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1rem 0.85rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 38%, transparent);
+}
+
+.wx-notification-popover-header h2 {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.wx-notification-popover-header p {
+  margin: 0.2rem 0 0;
+  color: var(--color-on-surface-variant);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.wx-notification-popover-header p.is-unavailable {
+  color: var(--color-warning, var(--color-on-surface-variant));
+}
+
+.wx-notification-close {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.wx-notification-close:hover {
+  background: var(--color-surface-low);
+}
+
+.wx-notification-popover-body {
+  max-height: min(27rem, calc(100vh - 14rem));
+  overflow-y: auto;
+}
+
+.wx-notification-popover-state,
+.wx-notification-popover-refresh-error {
+  padding: 1.4rem 1rem;
+  color: var(--color-on-surface-variant);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.wx-notification-popover-refresh-error {
+  padding: 0.65rem 0.85rem;
+  background: var(--color-surface-low);
+  text-align: left;
+}
+
+.wx-notification-popover-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 1.65rem 1.1rem;
+  color: var(--color-on-surface-variant);
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.wx-notification-popover-empty strong {
+  color: var(--color-on-surface);
+  font-size: 0.85rem;
+}
+
+.wx-notification-empty-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 0.2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.85rem;
+  background: var(--color-surface-low);
+  color: var(--color-primary);
+}
+
+.wx-notification-preview-list {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  list-style: none;
+}
+
+.wx-notification-preview-list li + li {
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 28%, transparent);
+}
+
+.wx-notification-preview {
+  width: 100%;
+  min-height: 4.2rem;
+  padding: 0.7rem 0.45rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wx-notification-preview:hover,
+.wx-notification-preview.is-unread {
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-lowest));
+}
+
+.wx-notification-preview-icon {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.7rem;
+  background: var(--color-surface-low);
+  color: var(--color-primary);
+}
+
+.wx-notification-preview-icon.is-critical,
+.wx-notification-preview-icon.is-warn {
+  background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface-lowest));
+  color: var(--color-error);
+}
+
+.wx-notification-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.wx-notification-preview-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+
+.wx-notification-preview-title-row strong {
+  color: var(--color-on-surface);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.wx-notification-preview-unread {
+  flex-shrink: 0;
+  color: var(--color-primary);
+  font-size: 0.67rem;
+  font-weight: 650;
+}
+
+.wx-notification-preview-count,
+.wx-notification-preview-meta {
+  color: var(--color-on-surface-variant);
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.wx-notification-preview-count {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.wx-notification-preview > .wx-status-pill {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.wx-notification-popover-footer {
+  padding: 0.6rem;
+  border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 38%, transparent);
+}
+
+.wx-notification-popover-footer button {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.wx-notification-popover-footer button:hover {
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+}
+
+@media (max-width: 560px) {
+  .wx-notification-popover {
+    position: fixed;
+    top: 4rem;
+    right: 0.5rem;
+    width: calc(100vw - 1rem);
+    max-width: 26rem;
+  }
+}
+
+.wx-notification-bell-trigger:focus-visible,
+.wx-notification-close:focus-visible,
+.wx-notification-preview:focus-visible,
+.wx-notification-popover-footer button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}

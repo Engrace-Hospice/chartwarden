@@ -33,9 +33,11 @@ import {
   createSignedUrlService,
   registerDocumentAbacPredicates,
   registerDocumentRoutes,
+  registerVerifiedUploadRoutes,
 } from "../src/modules/22-documents/index";
 import { createServerUploadService } from "../src/modules/22-documents/routes/server-upload";
 import { createVerifiedUploadService } from "../src/modules/22-documents/routes/verified-upload";
+import { createDocumentScopeGuards } from "../src/modules/22-documents/routes/write-scope";
 import { createDrizzleDocumentReaderStore } from "../src/modules/22-documents/seams/drizzle-readers-store";
 import { createPortalDocumentReader } from "../src/modules/22-documents/seams/readers";
 import { createInMemoryObjectStore } from "../src/modules/22-documents/seams/store";
@@ -223,6 +225,11 @@ describe.skipIf(!DB_URL)("M22 internal-only documents — LIVE Postgres (ADR-010
       signedUrl,
       referralReader: { canAccessReferral: async () => false },
     });
+    registerVerifiedUploadRoutes(
+      app,
+      createVerifiedUploadService({ db: handle.db, objects: objects.store }),
+      createDocumentScopeGuards({ service: backend.service }),
+    );
   }, 180_000);
 
   afterAll(async () => {
@@ -461,6 +468,63 @@ describe.skipIf(!DB_URL)("M22 internal-only documents — LIVE Postgres (ADR-010
         )
       ).rows[0].n,
     ).toBe(3); // only the three seeded rows
+  });
+
+  it("#1410: /document-uploads refuses a caseload member a foreign patient or document, at initiate and at complete", async () => {
+    const OTHER = "c2200000-0000-4000-8000-0000000000c2";
+    await admin.query(
+      `INSERT INTO patient (id,organization_id,mrn,legal_first_name,legal_last_name,dob,sex_assigned_at_birth,status)
+       VALUES ($1,$2,'MRN-M22-OTHER','Other','Chart','1940-01-01','M','active')`,
+      [OTHER, ORG_A],
+    );
+    const foreign = (
+      await admin.query(
+        `INSERT INTO document (organization_id, patient_id, retention_class, source_kind, aggregate_type, title,
+           created_by_membership_id)
+         VALUES ($1,$2,'clinical_record','user_upload','encounter','Foreign',$3) RETURNING id`,
+        [ORG_A, OTHER, MEMBERSHIP],
+      )
+    ).rows[0].id as string;
+    let n = 0;
+    const post = (url: string, headers: Record<string, string>, payload: object) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: { ...headers, "idempotency-key": `live1410-${n++}` },
+        payload,
+      });
+    const initiate = (headers: Record<string, string>, extra: object) =>
+      post("/api/v1/document-uploads", headers, {
+        mode: "new_document",
+        patientId: PATIENT,
+        retentionClass: "clinical_record",
+        aggregateType: "encounter",
+        title: "Visit note",
+        mimeType: "application/pdf",
+        byteSize: 1024,
+        sha256Hex: "a".repeat(64),
+        ...extra,
+      });
+    const ledger = async () =>
+      (await admin.query("SELECT count(*)::int AS n FROM document_upload")).rows[0].n as number;
+    const before = await ledger();
+
+    expect((await initiate(RN, { patientId: OTHER })).statusCode).toBe(404);
+    const version = { mode: "new_version", targetDocumentId: foreign, patientId: OTHER };
+    expect((await initiate(RN, version)).statusCode).toBe(404);
+    // no FK behind the column: an org-wide uploader still cannot name a patient this org does not have
+    const ghost = "c2200000-0000-4000-8000-0000000000ff";
+    expect((await initiate(COMPLIANCE, { patientId: ghost })).statusCode).toBe(404);
+    expect(await ledger()).toBe(before);
+
+    // the caseload changes between initiate and complete (simulated by moving the stored target)
+    const mine = await initiate(RN, {});
+    expect(mine.statusCode).toBe(201);
+    const { uploadId } = mine.json() as { uploadId: string };
+    await admin.query("UPDATE document_upload SET patient_id=$2 WHERE id=$1", [uploadId, OTHER]);
+    expect((await post(`/api/v1/document-uploads/${uploadId}/complete`, RN, {})).statusCode).toBe(
+      404,
+    );
   });
 
   it("the portal digest, resolver and mint exclude the internal documents even though patient_facing is true", async () => {

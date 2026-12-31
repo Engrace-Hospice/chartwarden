@@ -85,6 +85,7 @@ import {
   raiseSosEffects,
   resolveSos as resolveSosDecision,
 } from "../lifecycle/sos-alert";
+import type { SafetyCipherColumn } from "../safety-cipher-columns";
 import { encryptOrNull } from "../safety-crypto";
 import { EMERGENCY_CONTACT_DEFAULT_REGION } from "../terminus/contact";
 import type { M20WriteActor } from "./actor";
@@ -289,10 +290,15 @@ export function buildDrizzleM20WriteService(
   }
 
   /** Encrypt free text under the tenant DEK, or refuse (decision 1). */
-  async function seal(actor: M20WriteActor, plaintext: string, what: string): Promise<Buffer> {
+  async function seal(
+    actor: M20WriteActor,
+    plaintext: string,
+    what: string,
+    column: SafetyCipherColumn,
+  ): Promise<Buffer> {
     const port = deps.cipher;
     if (port === undefined) cipherUnbound(what);
-    return port.encrypt({ organizationId: actor.organizationId, plaintext });
+    return port.encrypt({ organizationId: actor.organizationId, plaintext, column });
   }
 
   /**
@@ -354,6 +360,7 @@ export function buildDrizzleM20WriteService(
     const sealed = await encryptOrNull(port, {
       organizationId: actor.organizationId,
       plaintext: encodeCoordinates(input),
+      column: "safety_sos_alert.posted_coordinates_cipher",
     });
     // #622 — a bound cipher over a tenant with no usable key ring must not cost the alert: same degradation
     // as "no cipher bound". Incident create (`seal()`) deliberately keeps refusing.
@@ -609,6 +616,7 @@ export function buildDrizzleM20WriteService(
             coordinateCipher = await encryptOrNull(deps.cipher, {
               organizationId: actor.organizationId,
               plaintext: encodeCoordinates(input.postedCoordinates),
+              column: "safety_check_in.posted_coordinates_cipher",
             });
             if (coordinateCipher === null) {
               // #622 — keyless tenant: the check-in is still recorded, without a location.
@@ -1191,6 +1199,7 @@ export function buildDrizzleM20WriteService(
             actor,
             input.resolutionNarrative,
             "the incident narrative auto-drafted from this SOS",
+            "safety_incident.narrative_cipher",
           );
           const { versionId } = await ensurePolicyVersion(tx as Tx, actor, at);
           const [incident] = await tx
@@ -1275,6 +1284,7 @@ export function buildDrizzleM20WriteService(
           actor,
           input.resolutionNarrative,
           "the SOS resolution narrative",
+          "safety_sos_alert.resolution_narrative_cipher",
         );
 
         const patch = await runEffects(tx, transition.effects, {
@@ -1330,11 +1340,21 @@ export function buildDrizzleM20WriteService(
     async createIncident(actor, input: CreateIncidentInput) {
       const at = now();
       const providerEntityId = providerEntityOf(actor);
-      const narrativeCipher = await seal(actor, input.narrative, "the incident narrative");
+      const narrativeCipher = await seal(
+        actor,
+        input.narrative,
+        "the incident narrative",
+        "safety_incident.narrative_cipher",
+      );
       const witnessesCipher =
         input.witnesses === undefined
           ? null
-          : await seal(actor, input.witnesses, "the incident witness list");
+          : await seal(
+              actor,
+              input.witnesses,
+              "the incident witness list",
+              "safety_incident.witnesses_cipher",
+            );
 
       const incidentId = await withOrgContext(db, ctx(actor), async (tx) => {
         const { versionId } = await ensurePolicyVersion(tx as Tx, actor, at);
@@ -1429,11 +1449,21 @@ export function buildDrizzleM20WriteService(
       const narrativeCipher =
         input.narrative === undefined
           ? null
-          : await seal(actor, input.narrative, "the incident narrative");
+          : await seal(
+              actor,
+              input.narrative,
+              "the incident narrative",
+              "safety_incident.narrative_cipher",
+            );
       const witnessesCipher =
         input.witnesses === undefined
           ? null
-          : await seal(actor, input.witnesses, "the incident witness list");
+          : await seal(
+              actor,
+              input.witnesses,
+              "the incident witness list",
+              "safety_incident.witnesses_cipher",
+            );
 
       await withOrgContext(db, ctx(actor), async (tx) => {
         const row = await loadIncident(tx as Tx, actor, incidentId);
@@ -1497,7 +1527,12 @@ export function buildDrizzleM20WriteService(
       const finalNarrativeCipher =
         input.finalNarrative === undefined
           ? null
-          : await seal(actor, input.finalNarrative, "the incident narrative");
+          : await seal(
+              actor,
+              input.finalNarrative,
+              "the incident narrative",
+              "safety_incident.narrative_cipher",
+            );
 
       await withOrgContext(db, ctx(actor), async (tx) => {
         const row = await loadIncident(tx as Tx, actor, incidentId);
@@ -1602,7 +1637,12 @@ export function buildDrizzleM20WriteService(
       const actionPlanCipher =
         input.actionPlan === undefined
           ? null
-          : await seal(actor, input.actionPlan, "the incident action plan");
+          : await seal(
+              actor,
+              input.actionPlan,
+              "the incident action plan",
+              "safety_incident.action_plan_cipher",
+            );
 
       await withOrgContext(db, ctx(actor), async (tx) => {
         const row = await loadIncident(tx as Tx, actor, incidentId);
@@ -2107,6 +2147,7 @@ export function buildDrizzleM20WriteService(
           actor,
           JSON.stringify({ ...input.contact, phone: normalised.e164 }),
           "the emergency contact on this consent",
+          "safety_emergency_contact_consent.scope_detail_contact",
         );
         scopeDetail = { contact: sealed.toString("base64"), enc: "dek" };
       }

@@ -14,7 +14,15 @@ import { twoFactorClient, usernameClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
 export interface AuthResult {
-  readonly error: { readonly message?: string } | null;
+  /**
+   * `code` and `status` are what Better Auth's client sets on a failure: a WebAuthn ceremony failure carries the
+   * browser library's `ERROR_*` code (or `AUTH_CANCELLED`), a server refusal carries the HTTP `status`.
+   */
+  readonly error: {
+    readonly message?: string;
+    readonly code?: string;
+    readonly status?: number;
+  } | null;
 }
 
 /** sign-in may succeed, fail, or require a second factor (twoFactorRedirect). */
@@ -36,6 +44,8 @@ export interface SessionUser {
   readonly email: string | null;
   readonly username?: string | null;
   readonly name?: string | null;
+  /** Whether Better Auth has a verified authenticator factor for this account. */
+  readonly twoFactorEnabled?: boolean;
 }
 
 /** The session record's server-bound fields the client surfaces (additionalFields, §3.6). */
@@ -73,8 +83,22 @@ export interface ChartWardenAuthClient {
   /** Forgot-password step 2: set a new password using the token from the reset link. */
   resetPassword(input: { newPassword: string; token: string }): Promise<AuthResult>;
   twoFactor: {
+    enable(input: { password: string; method: "totp"; issuer?: string }): Promise<
+      AuthResult & {
+        readonly data?: {
+          readonly method: "totp";
+          readonly totpURI?: string;
+          readonly backupCodes?: string[];
+        } | null;
+      }
+    >;
     verifyTotp(input: { code: string }): Promise<AuthResult>;
     verifyBackupCode(input: { code: string }): Promise<AuthResult>;
+    generateBackupCodes(input: { password: string }): Promise<
+      AuthResult & {
+        readonly data?: { readonly backupCodes?: string[] } | null;
+      }
+    >;
   };
   passkey: {
     addPasskey(input?: { name?: string }): Promise<AuthResult>;

@@ -30,10 +30,19 @@ import type {
 export const TELEHEALTH_TOKEN_TTL_FLOOR_SECONDS = 1_800;
 export const TELEHEALTH_TOKEN_TTL_CEILING_SECONDS = 7_200;
 
+/** Non-empty, padded standard base64. `Buffer.from` alone silently skips characters it does not know. */
+const BASE64 = /^(?=.)(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 /** A `fetch`-shaped transport (the global `fetch` by default; injected in unit tests — no real network). */
 export type FetchLike = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+    keepalive?: boolean;
+  },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** Construction deps for {@link DailyCoTelehealthProvider} (clock + transport injected → deterministic tests). */
@@ -47,7 +56,7 @@ export interface DailyCoTelehealthProviderDeps {
    * without sending the visit id to the vendor. Rotating it re-mints rooms (acceptable — visits are short).
    */
   readonly roomNameSecret: string;
-  /** Daily.co webhook signing secret (D13) — the HMAC base for {@link verifyWebhookSignature}. */
+  /** Daily.co webhook `hmac` secret (D13), base64 as Daily issues it — see {@link verifyWebhookSignature}. */
   readonly webhookSecret: string;
   /** Wall-clock as an ISO instant — injected so the breaker + token-expiry math are deterministic in tests. */
   readonly now: () => string;
@@ -204,16 +213,22 @@ export class DailyCoTelehealthProvider implements TelehealthProvider {
   }
 
   /**
-   * §7.2 step 2 / §7.4 / D13 — verify an inbound Daily.co webhook. The signature is HMAC-SHA256 (hex) of the
-   * raw request body under the webhook secret, delivered in the `x-webhook-signature` header. Constant-time
-   * compare; any missing header / malformed digest is a rejection, not a throw (a bad signature is not a
-   * transport outage). NEVER logs the body.
+   * §7.2 step 2 / §7.4 / D13 — verify an inbound Daily.co webhook as Daily documents it
+   * (https://docs.daily.co/reference/rest-api/webhooks): `x-webhook-signature` is the base64 HMAC-SHA256 of
+   * `<x-webhook-timestamp>.<body>`, keyed with the base64-DECODED webhook secret. A missing header, a secret
+   * that is not base64 or any mismatch is a rejection, not a throw. NEVER logs the body.
+   *
+   * ponytail: Daily documents no timestamp format or tolerance, so there is no freshness window. Replay
+   * protection (dedupe by event `id`) is required before an event is ever acted on.
    */
   verifyWebhookSignature(headers: Record<string, string>, rawBody: string): boolean {
-    const provided = headerValue(headers, "x-webhook-signature");
-    if (provided === null) return false;
-    const expected = createHmac("sha256", this.webhookSecret).update(rawBody, "utf8").digest("hex");
-    return hexEqual(expected, provided);
+    const signature = headerValue(headers, "x-webhook-signature");
+    const timestamp = headerValue(headers, "x-webhook-timestamp");
+    if (!signature || !timestamp || !BASE64.test(this.webhookSecret)) return false;
+    const expected = createHmac("sha256", Buffer.from(this.webhookSecret, "base64"))
+      .update(`${timestamp}.${rawBody}`, "utf8")
+      .digest("base64");
+    return constantTimeEqual(expected, signature);
   }
 
   // ── internals ──────────────────────────────────────────────────────────────────────────────────────────
@@ -276,6 +291,9 @@ export class DailyCoTelehealthProvider implements TelehealthProvider {
         },
         body,
         signal: AbortSignal.timeout(this.config.timeoutMs),
+        // #1238: a fresh connection per request. Bun 1.3.5's `fetch` re-sends a POST ITSELF when a REUSED keep-alive connection is
+        // closed before any answer, which would start a recording (or mint a token) twice from this one attempt.
+        keepalive: false,
       });
       if (res.status === 404 && opts?.treat404AsSuccess) {
         this.breaker = applyTelehealthOutcome(this.breaker, "success", this.now(), this.config);
@@ -325,17 +343,9 @@ function headerValue(headers: Record<string, string>, name: string): string | nu
   return null;
 }
 
-/** Constant-time hex-digest comparison (the M13 witness-token `signaturesMatch` precedent). */
-function hexEqual(expectedHex: string, providedHex: string): boolean {
-  if (expectedHex.length !== providedHex.length || expectedHex.length === 0) return false;
-  let expected: Buffer;
-  let provided: Buffer;
-  try {
-    expected = Buffer.from(expectedHex, "hex");
-    provided = Buffer.from(providedHex, "hex");
-  } catch {
-    return false;
-  }
-  if (expected.length !== provided.length || expected.length === 0) return false;
-  return timingSafeEqual(expected, provided);
+/** Constant-time string comparison. */
+function constantTimeEqual(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }

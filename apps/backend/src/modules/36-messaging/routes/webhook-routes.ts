@@ -2,25 +2,21 @@
 // webhook routes (M36 spec §4.9 / §4.4 delivery_reconcile; SD-056 / INT-016 / M36-F13).
 //
 // `/webhooks/twilio/sms-status`, `/webhooks/twilio/voice-status`, `/webhooks/postmark/event`. These
-// are NOT session-authenticated — there is no `requirePermission` here. They authenticate by the
-// §4.9 TWO-LAYER defense instead, run on EVERY request before any application logic and in this
-// fixed order (neither layer may be short-circuited):
+// are NOT session-authenticated — there is no `requirePermission` here. They authenticate by
+// vendor verification (§4.9.2), run on EVERY request before any application logic:
 //
-//   1. assertReplayWindow(timestamp)   — §4.9.1, a stale request is rejected before it is verified
-//                                        (no timing oracle); 400 on missing/invalid/expired.
-//   2. signature / sender verification — §4.9.2: Twilio HMAC-SHA1 over (public URL + sorted params);
-//                                        Postmark IP allowlist + constant-time bearer token.
+//   Twilio:   HMAC-SHA1 over (public URL + sorted params), compared in constant time.
+//   Postmark: source-IP allowlist AND a constant-time bearer token.
 //
-// Only once BOTH pass does the handler hand the vendor callback to the injected webhook service,
+// Only a value the verification covers decides the outcome: no header outside the signature or the
+// token (a client-supplied timestamp or `Date`) is consulted. A repeated or out-of-order callback is
+// harmless because the reconcile moves a delivery strictly forward and never re-settles one.
+// Once verification passes, the handler hands the vendor callback to the injected webhook service,
 // which reconciles `notification_delivery` (the delivery_reconcile path). Twilio signs over the
 // EXACT public URL, so the handler rebuilds it from the injected `publicBaseUrl` (not the proxied
 // request host). Production registers `@fastify/formbody` so Twilio's urlencoded body parses into the
 // `Record<string,string>` the HMAC is computed over; the body is read defensively as that shape.
-import {
-  assertReplayWindow,
-  verifyPostmarkWebhook,
-  verifyTwilioSignature,
-} from "@chartwarden/messaging";
+import { verifyPostmarkWebhook, verifyTwilioSignature } from "@chartwarden/messaging";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
 /** A vendor delivery callback reconciled against `notification_delivery` (§4.4 delivery_reconcile). */
@@ -80,7 +76,6 @@ export function registerMessagingWebhookRoutes(
   // --- Twilio SMS delivery-status callback (§4.9) -------------------------------------------
   app.post("/webhooks/twilio/sms-status", async (request, reply) => {
     const headers = headerMap(request);
-    assertReplayWindow(headers["x-twilio-timestamp"]); // §4.9.1 first — before verification
     const body = bodyMap(request);
     verifyTwilioSignature({
       url: `${publicBaseUrl}/webhooks/twilio/sms-status`,
@@ -99,7 +94,6 @@ export function registerMessagingWebhookRoutes(
   // --- Twilio Voice (SOS) delivery-status callback (§4.9) -----------------------------------
   app.post("/webhooks/twilio/voice-status", async (request, reply) => {
     const headers = headerMap(request);
-    assertReplayWindow(headers["x-twilio-timestamp"]);
     const body = bodyMap(request);
     verifyTwilioSignature({
       url: `${publicBaseUrl}/webhooks/twilio/voice-status`,
@@ -118,7 +112,6 @@ export function registerMessagingWebhookRoutes(
   // --- Postmark event (bounce/delivery) callback (§4.9 / INT-016) ---------------------------
   app.post("/webhooks/postmark/event", async (request, reply) => {
     const headers = headerMap(request);
-    assertReplayWindow(headers.date); // Postmark sends the ISO-8601 `Date` header
     verifyPostmarkWebhook({
       headers,
       expectedToken: await deps.resolvePostmarkToken(),

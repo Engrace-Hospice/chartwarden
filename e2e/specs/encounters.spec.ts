@@ -334,6 +334,11 @@ test.describe("Encounters", () => {
     await signButton.click();
     const signDialog = page.getByRole("dialog", { name: "Sign encounter" });
     await expect(signDialog).toBeVisible();
+    // Signing needs the delivery modality answered (816fb6647): the visit above was scheduled telephonic.
+    await signDialog
+      .getByRole("group", { name: "How was this visit delivered?" })
+      .getByRole("radio", { name: "Telephonic" })
+      .check();
     await signDialog.getByRole("checkbox").check();
     await signDialog.getByRole("button", { name: "Sign & commit" }).click();
     await expect(signDialog).toBeHidden({ timeout: 20_000 });
@@ -348,14 +353,23 @@ test.describe("Encounters", () => {
 
     // M8's signed event is the only authority that completes M17. The visit and chart must lead back
     // to this exact immutable encounter rather than parallel client-owned status.
-    // Completion is M17's asynchronous reaction to the signed event (~0.6 s after sign on the private
-    // stack) and the visit page fetches once, so reload until it lands instead of racing a single load.
-    await expect(async () => {
-      await page.goto(`/scheduling/visits/${visitId}`);
-      await expect(page.getByText("Completed", { exact: true }).first()).toBeVisible({
-        timeout: 3_000,
-      });
-    }).toPass({ timeout: 30_000 });
+    // Completion is M17's asynchronous reaction to the signed event and the visit page fetches once, so wait on the
+    // record itself and then load the page once. Reloading until the text appears cancels every load that takes longer
+    // than the per-attempt budget, which a slow runner does even though the visit is already completed.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async (id) => {
+            const response = await fetch(`/api/v1/visits/${id}`, { credentials: "include" });
+            return response.ok ? ((await response.json()) as { status: string }).status : null;
+          }, visitId),
+        { timeout: 30_000, message: "M17 did not complete the signed visit" },
+      )
+      .toBe("completed");
+    await page.goto(`/scheduling/visits/${visitId}`);
+    await expect(page.getByText("Completed", { exact: true }).first()).toBeVisible({
+      timeout: 15_000,
+    });
     await page.getByRole("button", { name: "Signed", exact: true }).click();
     await page.waitForURL(`/patients/${patientId}/encounters/${encounterId}`);
   });

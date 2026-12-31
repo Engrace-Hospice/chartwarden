@@ -43,6 +43,8 @@ export interface ClearinghouseBinding {
   /** The configured vendor, or null when the platform has not bound one. */
   readonly vendor: ClearinghouseVendor | null;
   readonly transport: ClearinghouseTransport;
+  /** Opaque fingerprint of the exact credential/account binding; never a credential value. */
+  readonly accountReference?: string;
   /** Set on an UNBOUND per-organization binding (`vendor` null): why it is unbound. Absent on a bound one. */
   readonly unboundReason?: UnboundReason;
   /**

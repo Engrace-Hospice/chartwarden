@@ -14,7 +14,64 @@
 // process), so the plaintext wire must be recoverable from the persisted `payload_cipher` — there is a real
 // reader, not merely a future one, so shipping decrypt here does not repeat that file's "unused PHI read
 // surface" concern.
+//
+// TWO STORED FORMATS, told apart by the stored text (a reader never tries one and falls back to the other):
+//   v1.<dekVersion>.<nonce>.<tag>.<ct>   the format above. What every row written before the `ring` scheme is, and what the `legacy`
+//                                        scheme still writes.
+//   <dekVersion>:<base64>                the shared "ring value" (ADR-0117, packages/shared ring-value-seal.ts): the shared seal envelope
+//                                        under a per-column subkey of the tenant DEK (HKDF-SHA256), bound to the organisation, the
+//                                        column (`hl7_message_outbound.payload` / `.ack_payload`) and the DEK version. ROW-LESS: the
+//                                        wire is sealed before its row exists and this cipher is called with no row id, so a value can be
+//                                        moved to another row of the same organisation and column and still open, exactly as under the
+//                                        legacy AAD; it cannot cross organisations, columns or DEK versions. A legacy value never
+//                                        contains `:`.
+// WHICH ONE IS WRITTEN is `M29_OUTBOUND_SEAL_SCHEME` (`legacy`, the default, or `ring`), applied to `encrypt` only. The retry reader
+// (`decrypt`, run on a later tick, possibly in another process) opens BOTH whatever the setting, so a payload sealed under `ring` is
+// re-sent by any process running this release; a release that predates the ring format cannot read it, so `ring` is switched on only
+// after every API and worker host runs this release. Setting it back does not rewrite what `ring` wrote. No backfill.
+// The `v1.` code below is the hand-rolled cipher left in this file (arch:cipher-primitive baseline).
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  type RingSealScheme,
+  type RingValueErrors,
+  type RowlessRingValueSpec,
+  checkedRingSealScheme,
+  openRowlessRingValue,
+  ringSealSchemeFromEnv,
+  sealRowlessRingValue,
+  splitRingValue,
+} from "@chartwarden/shared";
+
+/** The variable that chooses the format NEW outbound payloads are sealed in. Reads open both whatever it says. */
+export const OUTBOUND_SEAL_SCHEME_ENV = "M29_OUTBOUND_SEAL_SCHEME";
+
+/** `M29_OUTBOUND_SEAL_SCHEME`: `legacy` (the default) or `ring`. A typo refuses (and never echoes the value); it is not read as legacy. */
+export function outboundSealSchemeFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): RingSealScheme {
+  return ringSealSchemeFromEnv(OUTBOUND_SEAL_SCHEME_ENV, env);
+}
+
+export interface OutboundPayloadCipherOptions {
+  /** The format NEW payloads are written in. Default `legacy`. */
+  readonly scheme?: RingSealScheme;
+}
+
+const RING_PURPOSE = "m29.hl7-outbound";
+const UNREADABLE = "m29 outbound cipher envelope did not open";
+
+const ringErrors: RingValueErrors = {
+  keyUnavailable: () => new Error("tenant DEK must be 32 bytes"),
+  unreadable: () => new Error(UNREADABLE),
+};
+
+const RING_TABLE = "hl7_message_outbound";
+
+const ringSpec = (column: string, organizationId: string): RowlessRingValueSpec => ({
+  purpose: RING_PURPOSE,
+  column: `${RING_TABLE}.${column}`,
+  organizationId,
+});
 
 /** The M34 key-ring slice this file needs — the real `TenantKeyProvider` (`@chartwarden/saas-tenant-platform`)
  *  satisfies this structurally; declared locally so this module never imports the seam package directly
@@ -56,9 +113,15 @@ function aad(column: string, organizationId: string): Buffer {
  *  `portal-crypto.ts` / `consent-crypto.ts` house format, so a reviewer already fluent in one reads this. */
 export function createOutboundPayloadCipher(
   keys: OutboundTenantKeyProvider,
+  options: OutboundPayloadCipherOptions = {},
 ): OutboundPayloadCipher {
+  const scheme = checkedRingSealScheme(OUTBOUND_SEAL_SCHEME_ENV, options.scheme);
   return {
     async encrypt(organizationId, column, plaintext) {
+      if (scheme === "ring") {
+        const dek = await keys.dekForOrg(organizationId);
+        return sealRowlessRingValue(plaintext, dek, ringSpec(column, organizationId), ringErrors);
+      }
       const { version, key } = await keys.dekForOrg(organizationId);
       if (key.byteLength !== 32) throw new Error("tenant DEK must be 32 bytes");
       const nonce = randomBytes(12);
@@ -75,6 +138,12 @@ export function createOutboundPayloadCipher(
       ].join(".");
     },
     async decrypt(organizationId, column, sealed) {
+      // a legacy value never contains `:`, so a `<legal version>:` prefix says "ring"
+      const ring = splitRingValue(sealed);
+      if (ring) {
+        const { key } = await keys.dekForOrgVersion(organizationId, ring.keyId);
+        return openRowlessRingValue(ring, key, ringSpec(column, organizationId), ringErrors);
+      }
       const parts = sealed.split(".");
       if (parts.length !== 5 || parts[0] !== "v1") {
         throw new Error("malformed hl7_message_outbound cipher envelope");

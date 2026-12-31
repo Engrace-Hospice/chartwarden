@@ -3,7 +3,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 // retention scan filters with (so enforcement never waits on the overlay) and the overlay materialiser. The predicate mirrors the pure
 // `messageHeldBy` in @chartwarden/messaging; the live suite proves the two agree. Aliases: m = message, c = its channel.
 // Every subquery is filtered by organization_id. Ids reach SQL only as bound uuid params.
-import type { MessageHoldCriteria } from "@chartwarden/messaging";
+import { type MessageHoldCriteria, messageHeldBy } from "@chartwarden/messaging";
 import { messagingHoldLockName } from "@chartwarden/types";
 import { type SQL, and, eq, sql } from "drizzle-orm";
 
@@ -233,6 +233,57 @@ export async function isMessageHeldNow(
          LIMIT 1`,
   );
   return res.rows.length > 0;
+}
+
+/**
+ * Could an ACTIVE hold cover a message this file (not yet bound to one) is about to join? The criteria are judged by the same pure
+ * `messageHeldBy` retention uses, over facts the file does know (its channel, its uploader as the author, the channel's members), and
+ * every fact it cannot know is assumed in the holding direction: the message will reference every patient a hold names, and it will be
+ * created from now on (so a date range that has already ended cannot cover it). A hold with no selector covers everything. A channel
+ * that cannot be read is "could cover". Takes the same shared hold lock as `isMessageHeldNow`, in the caller's tenant transaction.
+ */
+export async function unboundFileCouldBeHeldNow(
+  tx: DbClient,
+  organizationId: string,
+  file: { readonly channelId: string; readonly uploaderUserId: string | null },
+  now: Date,
+): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${messagingHoldLockName(organizationId)}, 0))`,
+  );
+  const holds = await activeLiveHolds(tx, organizationId);
+  if (holds.length === 0) return false;
+  const channel = await tx.execute<{ channel_kind: string; subject_id: string | null }>(
+    sql`SELECT channel_kind, subject_id FROM channel
+         WHERE organization_id = ${organizationId}::uuid AND id = ${file.channelId}::uuid LIMIT 1`,
+  );
+  const found = channel.rows[0];
+  if (!found) return true;
+  const holdUserIds = [...new Set(holds.flatMap((h) => h.criteria.userIds ?? []))];
+  const members =
+    holdUserIds.length === 0
+      ? { rows: [] as { user_id: string }[] }
+      : await tx.execute<{ user_id: string }>(
+          sql`SELECT user_id FROM channel_member
+               WHERE organization_id = ${organizationId}::uuid AND channel_id = ${file.channelId}::uuid
+                 AND user_id IN (${uuidList(holdUserIds)})`,
+        );
+  const memberUserIds = members.rows.map((r) => r.user_id);
+  return holds.some((h) => {
+    const named = h.criteria.patientIds ?? [];
+    const range = h.criteria.dateRange;
+    const from = range ? Date.parse(range.from) : 0;
+    if (range && (Number.isNaN(from) || Number.isNaN(Date.parse(range.to)))) return true; // cannot be read: could cover
+    return messageHeldBy(h.criteria, {
+      createdAt: new Date(Math.max(now.getTime(), from)),
+      authorUserId: file.uploaderUserId,
+      channelId: file.channelId,
+      channelKind: found.channel_kind,
+      channelSubjectId: found.subject_id,
+      referencedPatientIds: named,
+      memberUserIds,
+    });
+  });
 }
 
 /**

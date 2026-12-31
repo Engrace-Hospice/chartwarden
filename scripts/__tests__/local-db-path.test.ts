@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -99,7 +100,27 @@ describe("one local provisioning path", () => {
   });
 
   it("the compose Postgres publishes the port .env.example names", () => {
-    expect(COMPOSE).toContain('"5432:5432"');
+    expect(COMPOSE).toContain('"127.0.0.1:5432:5432"');
+  });
+
+  it("every host port the dev compose publishes is bound to loopback", () => {
+    // A bare "5432:5432" listens on every interface; the dev stack is for this machine only. Parsed, not pattern-matched,
+    // so the long syntax, unquoted entries, a container-only port and an interpolated host port are all judged too.
+    const services = (yaml.load(COMPOSE) as { services: Record<string, { ports?: unknown[] }> })
+      .services;
+    const published = Object.entries(services).flatMap(([name, service]) =>
+      (service.ports ?? []).map((port) => ({ name, port })),
+    );
+    expect(published.length).toBeGreaterThan(0);
+    const exposed = published.filter(({ port }) =>
+      typeof port === "string"
+        ? !port.startsWith("127.0.0.1:")
+        : (port as { host_ip?: unknown } | null)?.host_ip !== "127.0.0.1",
+    );
+    expect(
+      exposed,
+      `publish these on 127.0.0.1 only: ${exposed.map((e) => `${e.name} ${JSON.stringify(e.port)}`).join(", ")}`,
+    ).toEqual([]);
   });
 
   it("the E2E entry points cite a doc that documents bring-up", () => {

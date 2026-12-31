@@ -682,18 +682,6 @@ describe.skipIf(!DB_URL)(
         ).rejects.toThrow();
       });
 
-      it("markEmailVerified flips email_verified for the account, as chartwarden_app, and only that account", async () => {
-        const reader = createDbUserIdentityReader(handle.db);
-        const flag = async (id: string) =>
-          (await admin.query(`SELECT email_verified FROM "user" WHERE id=$1`, [id])).rows[0]
-            .email_verified as boolean;
-        expect(await flag(INVITER)).toBe(false);
-        await reader.markEmailVerified(USER);
-        expect(await flag(USER)).toBe(true);
-        expect(await flag(INVITER)).toBe(false);
-        await reader.markEmailVerified("not-a-uuid"); // refused quietly, no query
-      });
-
       it("consume claims it exactly once: a concurrent second accept is told 'used'", async () => {
         const store = createDbInvitationStore(handle.db);
         const results = await Promise.allSettled([store.consume(TOKEN), store.consume(TOKEN)]);

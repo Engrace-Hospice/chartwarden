@@ -19,6 +19,7 @@
 // @chartwarden/intake-extraction; the M32 classifier/extractor/vision capability is consumed OPAQUELY as a
 // deny-stub via getSeam (the M22-T06 consent-gate precedent), so M22 deps stay [1, 5] (no M32 edge).
 import type { DbClient } from "@chartwarden/db";
+import { imageMetadataStripEnabled } from "@chartwarden/shared/image-metadata";
 import { DegradedError } from "@chartwarden/types";
 import type { FastifyInstance } from "fastify";
 import { getSeam } from "../../bootstrap/index";
@@ -61,6 +62,7 @@ import { createServerUploadService } from "./routes/server-upload";
 import { createSignedUrlService as _createSignedUrlService } from "./routes/signed-url-service";
 import { createVerifiedUploadService } from "./routes/verified-upload";
 import { registerVerifiedUploadRoutes } from "./routes/verified-upload-routes";
+import { createDocumentScopeGuards } from "./routes/write-scope";
 import {
   createDocumentStorageProvider,
   createDrizzleStaffMintAccessLog,
@@ -105,6 +107,7 @@ export function mountDocumentRoutes(
     objects,
     scanner: documentContentScannerFromEnv(process.env),
     scanRequired: documentUploadScanRequired(process.env),
+    stripImageMetadata: imageMetadataStripEnabled(process.env),
     referralReader: {
       canAccessReferral(input) {
         return getSeam("ReferralReader").canAccessReferral(input);
@@ -178,6 +181,10 @@ export function mountDocumentRoutes(
       store: createDbRecordsRequestFaxStore(db),
     },
   });
+  const referralReader = {
+    canAccessReferral: (input: { organizationId: string; userId: string; referralId: string }) =>
+      getSeam("ReferralReader").canAccessReferral(input as never),
+  };
   registerVerifiedUploadRoutes(
     app,
     createVerifiedUploadService({
@@ -191,12 +198,9 @@ export function mountDocumentRoutes(
       scanner: documentContentScannerFromEnv(process.env),
       scanRequired: documentUploadScanRequired(process.env),
       requireEncrypted: objectStoreConfig?.requireServerSideEncryption === true,
-      referralReader: {
-        canAccessReferral(input) {
-          return getSeam("ReferralReader").canAccessReferral(input);
-        },
-      },
+      referralReader,
     }),
+    createDocumentScopeGuards({ service: backend.service, referralReader }),
   );
 
   // §7.1 W1 / depends-on-32 — the DocLens extraction surface (F-090). It was BUILT and MOUNTED BY

@@ -2478,6 +2478,12 @@ export function createDbIdgBackend(
         return m ? { organizationId: m.organizationId, locationId: m.locationId } : null;
       });
     },
+    async meetingNamesPatient(orgId, meetingId, patientId): Promise<boolean> {
+      return withOrg(orgId, async (tx) => {
+        if (!(await meetingExists(tx, meetingId))) return false;
+        return patientIncluded(tx, meetingId, patientId);
+      });
+    },
     async loadPresentDisciplines(orgId, meetingId): Promise<readonly string[] | null> {
       return withOrg(orgId, async (tx) => {
         if (!(await meetingExists(tx, meetingId))) return null;

@@ -29,6 +29,7 @@ import {
   isAggregatorSubmissionCancellable,
   isAggregatorSubmissionResubmittable,
 } from "../src/modules/18-evv/index";
+import { UNRESTRICTED_EVV_READ_SCOPE } from "../src/modules/18-evv/routes/read-scope";
 
 const ORG = "org_a";
 const CLINICIAN_OK = clinicianCapture({ valid: true, attestationId: "att-mem-rn" });
@@ -141,8 +142,10 @@ describe("M18-T08 §12 workflow acceptance", () => {
     expect(checkIn.eventId).not.toBe(checkOut.eventId); // single-row-per-event (D2)
     expect(checkIn.kind).toBe("check_in");
     expect(checkOut.kind).toBe("check_out");
-    expect(svc.listEvents(ORG, { visit: VISIT })).toHaveLength(2);
-    expect(svc.bracketForVisit(ORG, VISIT).bracketState).toBe("present");
+    expect(svc.listEvents(ORG, { visit: VISIT }, UNRESTRICTED_EVV_READ_SCOPE)).toHaveLength(2);
+    expect(svc.bracketForVisit(ORG, VISIT, UNRESTRICTED_EVV_READ_SCOPE).bracketState).toBe(
+      "present",
+    );
   });
 
   it("D3 — the geofence policy resolves the NARROWEST layer (patient_address < tenant < platform) and tighten-only holds", () => {
@@ -268,12 +271,12 @@ describe("M18-T08 §9.3 / §9.4 layer-independence (org-pinned non-leak, ABAC fa
       CLINICIAN_OK,
     );
     // Org A reads its own bracket; Org B is denied with a non-leaking NotFound.
-    expect(svc.bracketForVisit(ORG, VISIT).visitId).toBe(VISIT);
-    expect(() => svc.bracketForVisit(ORG_B, VISIT)).toThrowError(
+    expect(svc.bracketForVisit(ORG, VISIT, UNRESTRICTED_EVV_READ_SCOPE).visitId).toBe(VISIT);
+    expect(() => svc.bracketForVisit(ORG_B, VISIT, UNRESTRICTED_EVV_READ_SCOPE)).toThrowError(
       expect.objectContaining({ code: "NOT_FOUND" }),
     );
     // Cross-tenant list reads return empty (org-pinned), never another tenant's rows.
-    expect(svc.listEvents(ORG_B, { visit: VISIT })).toEqual([]);
+    expect(svc.listEvents(ORG_B, { visit: VISIT }, UNRESTRICTED_EVV_READ_SCOPE)).toEqual([]);
     expect(svc.listAggregatorSubmissions(ORG_B, {})).toEqual([]);
     expect(svc.listMissingResolutions(ORG_B, {})).toEqual([]);
     expect(svc.clinicianCurrentLocation(ORG_B, MEM_RN)).toEqual([]);

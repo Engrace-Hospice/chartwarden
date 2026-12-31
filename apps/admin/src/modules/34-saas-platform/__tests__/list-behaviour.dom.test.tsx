@@ -146,6 +146,8 @@ it("launches an open support session into the read-only WardenLens workspace", a
   });
 
   const input = await screen.findByRole("textbox", { name: "Intake batch id" });
+  // The drawer's mount effect clears the batch id and loads the ledger; typing before it ran would be wiped by it.
+  await screen.findByText("No ledger entries recorded yet.");
   fireEvent.change(input, { target: { value: batchId } });
   const link = screen.getByRole("link", { name: /Open read-only WardenLens/ });
   const url = new URL(link.getAttribute("href") ?? "");

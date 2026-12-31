@@ -16,7 +16,12 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { ADMIN_ACCOUNT, PLATFORM_OPS_ACCOUNT, PRESCRIBER_ACCOUNT } from "../fixtures/credentials";
-import { expectNoAxeViolations, signInAs, signOut } from "../fixtures/helpers";
+import {
+  declinePasskeyPromptAfter,
+  expectNoAxeViolations,
+  signInAs,
+  signOut,
+} from "../fixtures/helpers";
 
 const RESPONSIVE_VIEWPORTS = [
   { name: "mobile", width: 375, height: 812 },
@@ -29,7 +34,8 @@ let cachedAdminCookies: Parameters<ReturnType<Page["context"]>["addCookies"]>[0]
 async function signInAsAdmin(page: Page): Promise<void> {
   if (cachedAdminCookies) {
     await page.context().addCookies(cachedAdminCookies);
-    await page.goto("/");
+    // A fresh context has its own sessionStorage, so the passkey prompt opens again: decline it here too.
+    await declinePasskeyPromptAfter(page, () => page.goto("/").then(() => undefined));
     await expect(
       page.getByRole("button", { name: /Ada Administrator.*account menu/ }),
     ).toBeVisible();
@@ -331,6 +337,11 @@ test.describe("Admission", () => {
     await expect(page).toHaveURL(
       new RegExp(`${patientPath.replaceAll("/", "\\/")}\\?view=demographics$`),
     );
+    // Same reason as the Privacy tab below: the section body loads its own reads after the chart shell.
+    await page
+      .getByRole("heading", { name: "Demographics & Identifiers" })
+      .or(page.getByText("Demographics unavailable"))
+      .waitFor();
     await expect(page.getByRole("heading", { name: "Demographics & Identifiers" })).toBeVisible();
 
     await page.getByRole("button", { name: "Edit demographics" }).click();
@@ -354,6 +365,13 @@ test.describe("Admission", () => {
     // The physician can read the chart but does not hold privacy.admin. Prove both layers of that
     // narrower boundary: no officer affordance in the chart and a direct backend refusal.
     await page.goto(`${patientPath}?view=privacy`);
+    // The deep link reboots the app and the chart then reads its sources (some of them twice), so on a
+    // busy runner the tab can finish after the assertion window opens. Wait for the tab's own outcome,
+    // loaded or its explicit "unavailable" panel, so a denied read still fails the assertion at once.
+    await page
+      .getByRole("heading", { name: "Privacy Flags" })
+      .or(page.getByText("Privacy information unavailable"))
+      .waitFor();
     await expect(page.getByRole("heading", { name: "Privacy Flags" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open the privacy officer view" })).toHaveCount(0);
     const deniedStatus = await page.evaluate(

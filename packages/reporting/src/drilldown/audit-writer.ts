@@ -36,10 +36,12 @@ export class DrilldownDekUnavailable extends Error {
 // ── injected ports ────────────────────────────────────────────────────────────────────────────────────────
 
 /** Envelope-encrypts the drilldown filter context under the per-tenant DEK (§3.6). Bound at boot to the M1 DEK
- *  helper; a fail-closed thunk until then — any throw here denies the drilldown (never plaintext at rest). */
+ *  helper; a fail-closed thunk until then — any throw here denies the drilldown (never plaintext at rest).
+ *  `rowId` is the id of the audit row the cipher is stored on (minted before the insert): the cipher is bound to it. */
 export interface DrilldownFilterEncryptionPort {
   encryptFilters(input: {
     readonly organizationId: string;
+    readonly rowId: string;
     readonly plaintext: string;
   }): Promise<string>;
 }
@@ -153,10 +155,13 @@ export async function writeDrilldownAudit(
   const plaintext = JSON.stringify(input.queryFilters ?? null);
 
   // ★ FAIL-CLOSED: encrypt BEFORE any write. A DEK failure denies the drilldown — never store plaintext (§3.6).
+  // The row id is minted first: the cipher is bound to the row it is stored on.
+  const rowId = ports.newRowId();
   let queryFiltersCipher: string;
   try {
     queryFiltersCipher = await ports.encryption.encryptFilters({
       organizationId: input.organizationId,
+      rowId,
       plaintext,
     });
   } catch (err) {
@@ -168,7 +173,7 @@ export async function writeDrilldownAudit(
   const row = buildDrilldownAuditRow(
     input,
     queryFiltersCipher,
-    ports.newRowId(),
+    rowId,
     drilldownTraceId,
     ports.now(),
   );

@@ -36,6 +36,10 @@ import {
   buildM34WorkerPorts,
   wireM34Tenancy,
 } from "../src/modules/34-saas-tenant-platform/index";
+import {
+  PLATFORM_CURSOR_SCOPE,
+  encodeKeyset,
+} from "../src/modules/34-saas-tenant-platform/routes/keyset-page";
 import { LIVE_DROP_ROLES } from "./_live-app-role";
 
 const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
@@ -197,7 +201,7 @@ describe.skipIf(!DB_URL)("GAP-098 — M34 oversized-hold discovery, LIVE Postgre
 
   // ── the PULL half: the cross-tenant list ────────────────────────────────────────────────────────
   describe("GET /api/v1/platform/tenant-export-jobs", () => {
-    it("answers a malformed cursor with a 400 BEFORE the platform context is entered: no bypass audit row, no database cast error", async () => {
+    it("answers a malformed cursor with a 422 INVALID_CURSOR BEFORE the platform context is entered: no bypass audit row, no database cast error", async () => {
       const bypassRows = async () =>
         Number(
           (
@@ -207,8 +211,10 @@ describe.skipIf(!DB_URL)("GAP-098 — M34 oversized-hold discovery, LIVE Postgre
           ).rows[0].n,
         );
       const before = await bypassRows();
+      // M34 cursors are HMAC-signed, so a SIGNED cursor with a bad shape is what exercises the shape check; "%%%" is
+      // the unsigned/forged case. Both are refused as 422 INVALID_CURSOR (the route kit's one cursor refusal).
       const cursorOf = (createdAt: string, id: string) =>
-        Buffer.from(JSON.stringify({ createdAt, id }), "utf8").toString("base64url");
+        encodeKeyset(PLATFORM_CURSOR_SCOPE, { createdAt, id });
       for (const cursor of [
         cursorOf("garbage", "6f1f9c3e-8d2a-4b7e-9a10-2c4d5e6f7a8b"),
         cursorOf("2026-11-06T12:00:00.123456Z", "not-a-uuid"),
@@ -218,7 +224,7 @@ describe.skipIf(!DB_URL)("GAP-098 — M34 oversized-hold discovery, LIVE Postgre
         await expect(
           platformService().listTenantExportJobs({ held: true }, cursor, 10),
           cursor,
-        ).rejects.toMatchObject({ statusCode: 400, code: "VALIDATION_FAILED" });
+        ).rejects.toMatchObject({ statusCode: 422, code: "INVALID_CURSOR" });
       }
       expect(await bypassRows()).toBe(before);
     });
@@ -340,10 +346,11 @@ describe.skipIf(!DB_URL)("GAP-098 — M34 oversized-hold discovery, LIVE Postgre
     it("an old cursor (milliseconds only, issued before the fix) is still accepted: it resumes, it does not crash", async () => {
       const a = await seedJob(ORG_B, { requestedAt: "2026-04-01T00:00:00.000Z" });
       const b = await seedJob(ORG_B, { requestedAt: "2026-04-02T00:00:00.000Z" });
-      const old = Buffer.from(
-        JSON.stringify({ createdAt: "2026-04-02T00:00:00.000Z", id: b }),
-        "utf8",
-      ).toString("base64url");
+      // Signed like every M34 cursor today; what is "old" is the millisecond-only anchor, not the (absent) signature.
+      const old = encodeKeyset(PLATFORM_CURSOR_SCOPE, {
+        createdAt: "2026-04-02T00:00:00.000Z",
+        id: b,
+      });
       const page = await platformService().listTenantExportJobs({ organizationId: ORG_B }, old, 50);
       expect(page.items.map((j) => j.id)).toEqual([a]);
     });

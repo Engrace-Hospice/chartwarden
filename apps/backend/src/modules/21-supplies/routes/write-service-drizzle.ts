@@ -77,6 +77,7 @@ import {
 import { getAdmissionStatusReader } from "../seams/index";
 import { type EffectPatch, runEffects } from "./effects-runner";
 import type { M21ReadService } from "./read-service";
+import { assertActorMayActOnRow } from "./row-scope";
 import type {
   AlertPort,
   AssignRetrieverInput,
@@ -500,6 +501,14 @@ export function buildDrizzleM21WriteService(
     return row;
   }
 
+  /** The scope guard for an actor-facing change to one supply request (see routes/row-scope.ts). */
+  const requestScopeGuard = (actor: WriteActor) => (row: typeof REQUEST.$inferSelect) =>
+    assertActorMayActOnRow(
+      actor,
+      { locationId: row.locationId, ownerMembershipId: row.requestedByMembershipId },
+      "supply request",
+    );
+
   /** Apply an {@link EffectPatch} to `supply_request`, stamping `updated_at` from the tx clock. */
   const patchRequest = (tx: Tx, id: string, status: string, patch: EffectPatch, at: Date) =>
     patchSupplyRequest(tx, id, status, patch, at);
@@ -512,23 +521,35 @@ export function buildDrizzleM21WriteService(
    * An unresolvable admission is a REFUSAL, not a default. Guessing a CCN would put this request's spend
    * on another provider entity's cost report, which is a filing error nobody would ever notice.
    */
-  async function providerEntityFor(organizationId: string, admissionId: string): Promise<string> {
+  async function providerEntityFor(
+    organizationId: string,
+    admissionId: string,
+    patientId: string,
+  ): Promise<string> {
+    let summary: { providerEntityId?: string; patientId?: string } | null = null;
     try {
-      const summary = await getAdmissionStatusReader().getAdmissionSummary(
+      summary = (await getAdmissionStatusReader().getAdmissionSummary(
         organizationId,
         admissionId as never,
-      );
-      const providerEntityId = (summary as { providerEntityId?: string } | null)?.providerEntityId;
-      if (typeof providerEntityId === "string" && providerEntityId.length > 0) {
-        return providerEntityId;
-      }
+      )) as { providerEntityId?: string; patientId?: string } | null;
     } catch {
-      // fall through to the refusal
+      // no server fact: the refusal below
     }
-    throw new SupplyStateError(
-      "M21_SERVING_LOCATION_UNRESOLVED",
-      `no provider entity resolved for admission ${admissionId}; a supply request cannot be anchored to a CCN by guess`,
-    );
+    const providerEntityId = summary?.providerEntityId;
+    if (typeof providerEntityId !== "string" || providerEntityId.length === 0) {
+      throw new SupplyStateError(
+        "M21_SERVING_LOCATION_UNRESOLVED",
+        `no provider entity resolved for admission ${admissionId}; a supply request cannot be anchored to a CCN by guess`,
+      );
+    }
+    // The body's patient is a claim: the request is anchored to ONE admission, so its patient is that admission's.
+    if (summary?.patientId?.toLowerCase() !== patientId.toLowerCase()) {
+      throw new SupplyStateError(
+        "M21_PATIENT_ADMISSION_MISMATCH",
+        "the supplied patientId is not the patient of this admission",
+      );
+    }
+    return providerEntityId;
   }
 
   /**
@@ -564,10 +585,13 @@ export function buildDrizzleM21WriteService(
       event: Parameters<typeof transitionSupplyRequest>[2];
       payloads: Partial<Record<M21EventName, Record<string, unknown>>>;
     }>,
+    /** Decides, from the loaded row, whether the actor may make this change (throws to refuse). */
+    guard?: (row: typeof REQUEST.$inferSelect) => void,
   ) {
     const at = now();
     await scoped(actor, async (tx) => {
       const row = await loadRequest(tx, supplyRequestId);
+      guard?.(row);
       assertFresh(row, expectedUpdatedAt);
       // `tx` is threaded in so a builder that needs a read (assignVendor re-resolves the D4 ladder) runs it
       // on the OPEN transaction. Opening a second `withOrgContext` inside this one would take a second
@@ -604,7 +628,11 @@ export function buildDrizzleM21WriteService(
     // ── §2.2 supply-request lifecycle ─────────────────────────────────────────────────────────────
     async createSupplyRequest(actor, input): Promise<CreateSupplyRequestResult> {
       const at = now();
-      const providerEntityId = await providerEntityFor(actor.organizationId, input.admissionId);
+      const providerEntityId = await providerEntityFor(
+        actor.organizationId,
+        input.admissionId,
+        input.patientId,
+      );
       // GAP-064 — the body's Location is a claim: verify it against the admission's siting (or, for an
       // unsited admission, the actor's own Locations) and anchor the row to the VERIFIED value only.
       const servingLocationId = verifyRequestServingLocation({
@@ -872,6 +900,7 @@ export function buildDrizzleM21WriteService(
       const at = now();
       await scoped(actor, async (tx) => {
         const row = await loadRequest(tx, supplyRequestId);
+        requestScopeGuard(actor)(row);
         assertFresh(row, input.expectedUpdatedAt);
         assertCaregiverSignatureCaptureAllowed({
           deliveredAt: row.deliveredAt ? iso(row.deliveredAt) : null,
@@ -979,6 +1008,7 @@ export function buildDrizzleM21WriteService(
           },
           payloads: {},
         }),
+        requestScopeGuard(actor),
       );
     },
 
@@ -1014,6 +1044,7 @@ export function buildDrizzleM21WriteService(
             },
           };
         },
+        requestScopeGuard(actor),
       );
     },
 
@@ -1026,6 +1057,7 @@ export function buildDrizzleM21WriteService(
           event: { type: "initiateReturn" as const, at: iso(at) as IsoInstant },
           payloads: {},
         }),
+        requestScopeGuard(actor),
       );
     },
 
@@ -1384,6 +1416,11 @@ export function buildDrizzleM21WriteService(
       await scoped(actor, async (tx) => {
         const [row] = await tx.select().from(DISPATCH).where(eq(DISPATCH.id, dispatchId)).limit(1);
         if (!row) throw new NotFoundError("comfort_kit_dispatch");
+        assertActorMayActOnRow(
+          actor,
+          { locationId: row.locationId, ownerMembershipId: row.dispatchedByMembershipId },
+          "comfort-kit dispatch",
+        );
         assertFresh(row, input.expectedUpdatedAt);
         const [request] = await tx
           .select({ kind: REQUEST.kind })
@@ -2026,7 +2063,11 @@ export function buildDrizzleM21WriteService(
       }
       actorLike.organizationId = ctx.organizationId;
       actorLike.userId = ctx.userId ?? "";
-      const providerEntityId = await providerEntityFor(ctx.organizationId, input.admissionId);
+      const providerEntityId = await providerEntityFor(
+        ctx.organizationId,
+        input.admissionId,
+        input.patientId,
+      );
       const created = await scoped(actorLike, (tx) =>
         insertSupplyRequest(tx, outbox, {
           organizationId: ctx.organizationId,

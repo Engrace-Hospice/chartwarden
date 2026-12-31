@@ -41,6 +41,9 @@ const DB_URL = process.env.CHARTWARDEN_TEST_DATABASE_URL;
 describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Postgres", () => {
   let fx: M7Fixture;
   let seq = 0;
+  // Installed before the fixture connects: a spy added after the pool's clients exist can miss
+  // their queries. vi.spyOn passes through to the real query.
+  let querySpy: { mockClear(): unknown; mockRestore(): unknown; mock: { calls: unknown[][] } };
   const write = () => buildDrizzleM25WriteService(fx.handle.db);
   const read = () => buildDrizzleM25ReadService(fx.handle.db);
   const a = () => fx.actor();
@@ -165,11 +168,14 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
   }
 
   beforeAll(async () => {
+    const pg = await import("pg");
+    querySpy = vi.spyOn(pg.default.Client.prototype, "query") as unknown as typeof querySpy;
     fx = await setupM7Fixture(DB_URL as string, "m25-pg");
     registerM24PublishedSeams(fx.handle.db);
   }, 300_000);
 
   afterAll(async () => {
+    querySpy?.mockRestore();
     await fx?.close();
     resetAuthorizationContract();
     resetRbacEngine();
@@ -367,28 +373,22 @@ describe.skipIf(!DB_URL)("M25 payer guard + Medicaid case view (11a-1) - LIVE Po
     });
 
     it("the list adds at most 2 SELECTs for the payer, however many denials it holds", async () => {
-      const pg = await import("pg");
-      const spy = vi.spyOn(pg.default.Client.prototype, "query");
       const selects = async () => {
-        spy.mockClear();
+        querySpy.mockClear();
         await read().denialWorklist(a(), {}, undefined, 200);
-        return spy.mock.calls
+        return querySpy.mock.calls
           .map((c) => (typeof c[0] === "string" ? c[0] : ((c[0] as { text?: string })?.text ?? "")))
           .filter((q) => /^\s*select/i.test(q) && !/set_config/i.test(q)).length;
       };
-      try {
-        const claims = [await mkMedicaidClaim(ORG, fx.pe1), fx.claim1, randomUUID()];
-        for (const c of claims) await mkDenial(null, c);
-        const small = await selects();
-        for (let i = 0; i < 30; i += 1) await mkDenial(null, claims[i % 3] as string);
-        const large = await selects();
-        expect(small).toBeGreaterThan(1); // the spy sees the list SELECT and the lookups
-        expect(large).toBe(small);
-        // baseline: the list's own single SELECT; M23 + M24 lookups are the only others
-        expect(large).toBeLessThanOrEqual(1 + 2);
-      } finally {
-        spy.mockRestore();
-      }
+      const claims = [await mkMedicaidClaim(ORG, fx.pe1), fx.claim1, randomUUID()];
+      for (const c of claims) await mkDenial(null, c);
+      const small = await selects();
+      for (let i = 0; i < 30; i += 1) await mkDenial(null, claims[i % 3] as string);
+      const large = await selects();
+      expect(small).toBeGreaterThan(1); // the spy sees the list SELECT and the lookups
+      expect(large).toBe(small);
+      // baseline: the list's own single SELECT; M23 + M24 lookups are the only others
+      expect(large).toBeLessThanOrEqual(1 + 2);
     });
   });
 

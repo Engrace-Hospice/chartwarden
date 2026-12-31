@@ -33,8 +33,22 @@ vi.mock("bullmq", () => ({
   },
   Queue: class {
     constructor(public name: string) {}
-    async add(name: string, _data: unknown, opts: Record<string, unknown>) {
-      bull.added.push({ queue: this.name, name, opts });
+    async upsertJobScheduler(
+      _schedulerId: string,
+      repeat: Record<string, unknown>,
+      template: { name: string; opts: Record<string, unknown> },
+    ) {
+      bull.added.push({
+        queue: this.name,
+        name: template.name,
+        opts: { repeat, ...template.opts },
+      });
+    }
+    async getRepeatableJobs() {
+      return [];
+    }
+    async removeRepeatableByKey() {
+      return true;
     }
     async close() {}
   },
@@ -130,7 +144,7 @@ describe("CW-BR-10 — the purge is wired with the M16 crons", () => {
     );
   });
 
-  it("scheduleM16Jobs adds the repeatable daily job, keeping failed jobs (the DLQ set the alert watches)", async () => {
+  it("scheduleM16Jobs upserts the recurring daily job, keeping failed jobs (the DLQ set the alert watches)", async () => {
     await scheduleM16Jobs({} as never);
     const added = bull.added.find((a) => a.queue === M16_QUEUES.mailingFilePurge);
     expect(added?.name).toBe(M16_JOB_NAMES.mailingFilePurge);

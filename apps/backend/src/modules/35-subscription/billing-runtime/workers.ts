@@ -7,6 +7,7 @@
 import type { PseudonymKeyProvider } from "@chartwarden/subscription-billing";
 import type { NetCollectionsReader, PatientCensusReader } from "@chartwarden/types";
 import { type ConnectionOptions, Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type DailyCensusObservation,
   observeDailyCensus,
@@ -30,6 +31,7 @@ import { runPauseResumeSweep } from "./pause-resume";
 import { type RefundExecutorDeps, runRefundExecutionSweep } from "./refund-executor";
 import { runWebhookHandlerSweep } from "./webhook-handler";
 import type { WebhookPayloadCipher } from "./webhook-payload-crypto";
+import { purgeProcessedWebhookPayloads } from "./webhook-payload-retention";
 
 const nowOf = (jobs: { readonly now?: () => Date }): Date => (jobs.now ?? (() => new Date()))();
 
@@ -73,6 +75,8 @@ export interface M35WorkerDeps {
   readonly jobs: M35JobDeps;
   /** Present when `M35_WEBHOOK_PAYLOAD_KEY` is configured - without it stored payloads cannot be read. */
   readonly cipher?: WebhookPayloadCipher;
+  /** `STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS`: clear a processed event's sealed payload this many days after it finished. Absent keeps every payload. */
+  readonly payloadRetentionDays?: number;
   /** Present when `STRIPE_SECRET_KEY` is configured - without it refunds are NOT executed (stay approved). */
   readonly refunds?: RefundExecutorDeps;
   /** ADR-0110 — present when the pseudonym key provider is bound; without it no census runs (nothing is counted). */
@@ -164,6 +168,20 @@ export async function runPricingStatementTick(
   });
 }
 
+/**
+ * One tick of the `m35.stripe-webhook-handler` queue: the handler pass, then (only when STRIPE_WEBHOOK_PAYLOAD_RETENTION_DAYS is set)
+ * the payload retention purge. The purge runs second so an event the handler just processed is never the first one cleared.
+ */
+export async function runWebhookHandlerTick(
+  jobs: M35JobDeps,
+  cipher: WebhookPayloadCipher,
+  retentionDays: number | undefined,
+): Promise<Awaited<ReturnType<typeof runWebhookHandlerSweep>>> {
+  const result = await runWebhookHandlerSweep({ ...jobs, cipher });
+  if (retentionDays !== undefined) await purgeProcessedWebhookPayloads(jobs, retentionDays);
+  return result;
+}
+
 /** One Worker per bound queue. */
 export function registerM35Workers(deps: M35WorkerDeps): Worker[] {
   const { connection, jobs } = deps;
@@ -204,8 +222,9 @@ export function registerM35Workers(deps: M35WorkerDeps): Worker[] {
   ];
   if (deps.cipher) {
     const cipher = deps.cipher;
+    const retentionDays = deps.payloadRetentionDays;
     workers.push(
-      worker(M35_QUEUES.webhookHandler, () => runWebhookHandlerSweep({ ...jobs, cipher })),
+      worker(M35_QUEUES.webhookHandler, () => runWebhookHandlerTick(jobs, cipher, retentionDays)),
     );
   }
   if (deps.refunds) {
@@ -297,7 +316,12 @@ export async function scheduleM35Jobs(
   const queues: Queue[] = [];
   for (const { name, pattern } of specs) {
     const queue = new Queue(name, { connection });
-    await queue.add("scheduled", {}, { repeat: { pattern }, removeOnComplete: true });
+    await upsertRepeatingJob(
+      queue,
+      "scheduled",
+      {},
+      { repeat: { pattern }, removeOnComplete: true },
+    );
     queues.push(queue);
   }
   return queues;

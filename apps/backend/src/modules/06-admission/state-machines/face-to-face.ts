@@ -8,26 +8,17 @@ import { type TransitionResult, result } from "./effects";
 import { AdmissionStateError, require_ } from "./errors";
 import {
   type F2fEncounterLocation,
-  type SignedNoteFacts,
   type TelehealthEligibilityAttestation,
   checkF2fModality,
   checkF2fSignedNote,
 } from "./f2f-attestation-rules";
 import { TEXT_MINIMUMS, checkF2fOverride, checkF2fPerformer, checkF2fWindow } from "./validation";
 
-/**
- * R-F2F-06 — the § 418.22(b)(4) clinical-note attestation: the linked M8 note's facts plus what it must
- * match (the F2F's patient, performer and encounter date).
- */
-export interface F2fSignedNoteAttestation {
-  readonly note: SignedNoteFacts | null;
-  readonly patientId: string;
-  readonly performerUserId: string;
-  readonly encounterDate: LocalDate | null;
-}
+/** R-F2F-06 — the linked M8 note's facts plus the F2F row facts it must match. */
+export type F2fSignedNoteAttestation = Parameters<typeof checkF2fSignedNote>[0];
 
 /** The §2.3.4 F2F states. */
-export type FaceToFaceState = "scheduled" | "completed" | "attested";
+export type FaceToFaceState = "scheduled" | "completed" | "attested" | "entered_in_error";
 
 /** The §2.3.4 F2F events. */
 export type FaceToFaceEvent =
@@ -70,6 +61,8 @@ export const FACE_TO_FACE_GRAPH: Readonly<
   scheduled: ["recordCompletion", "requestWindowOverride"],
   completed: ["requestWindowOverride", "attest"],
   attested: [],
+  // Terminal. Reached only through the two-person correction, never through this machine.
+  entered_in_error: [],
 };
 
 /** Apply an F2F event (§2.3.4). */

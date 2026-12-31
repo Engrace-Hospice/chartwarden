@@ -1182,7 +1182,7 @@ Rate limit responses return `429` with `Retry-After` header.
 | Twilio | X-Twilio-Signature HMAC-SHA1 over URL + form params |
 | Postmark | DNS-based + bearer token |
 
-All webhooks rejected if signature invalid. Replay protection via timestamp window (5 min) and idempotency key in payload.
+All webhooks rejected if signature invalid. Replay protection: where the vendor signs a timestamp (Stripe), a timestamp window (5 min) applies to that signed value. Twilio and Postmark sign no timestamp (Postmark carries no signature at all), so acceptance there rests only on the verified signature, or on the IP allowlist plus bearer token, and replay safety is the row-locked, forward-only, idempotent delivery reconcile (M36 §4.9.1). A header the vendor does not sign is never trusted as a freshness check.
 
 ---
 

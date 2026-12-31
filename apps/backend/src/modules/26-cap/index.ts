@@ -59,9 +59,12 @@ export {
   M26_PERMISSION_KEY_LIST,
 } from "./permission-keys";
 export {
+  PSR_SEAL_SCHEME_ENV,
   type PsrKeyProvider,
   type PsrObjectClient,
+  type PsrSealScheme,
   createPsrFileStore,
+  psrSealSchemeFromEnv,
 } from "./psr/psr-file-store";
 export {
   type PsrFileStorePort,

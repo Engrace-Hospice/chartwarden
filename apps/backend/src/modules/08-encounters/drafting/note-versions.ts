@@ -18,6 +18,7 @@ import { type DbClient, schema } from "@chartwarden/db";
 import { joinBlocks } from "@chartwarden/hearthnote";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { type CosignDisplayStatus, cosignDisplayStatus } from "../cosignature/subject";
+import type { HearthnoteNarrativeColumn } from "../hearthnote-crypto";
 import {
   PART2_WITHHELD_MARKER,
   type PinnedNoteReaders,
@@ -27,6 +28,8 @@ import {
 } from "./pinned-note";
 
 const SIGNED = schema.hearthnoteSignedSections;
+/** Every sealed section row, an original or an amendment, is opened under the signed-section column. */
+const SECTION_COLUMN = "hearthnote_signed_section.text_cipher" satisfies HearthnoteNarrativeColumn;
 const ADDENDUM = schema.encounterAddenda;
 const ADDENDUM_REQUEST = schema.addendumCosignatureRequests;
 
@@ -171,7 +174,7 @@ async function renderNote(
         structured: { withheld: true, sections: [] },
       };
     }
-    const text = await open(note.finalCipher);
+    const text = await open(note.finalCipher, "hearthnote_assembled_output.final_cipher");
     return {
       text,
       withheld: false,
@@ -196,7 +199,7 @@ async function renderNote(
     const version = latest.get(row.sectionId) ?? row;
     const amended = latest.get(row.sectionId);
     const hide = withheld.has(row.sectionId);
-    const text = hide ? null : await open(version.textCipher);
+    const text = hide ? null : await open(version.textCipher, SECTION_COLUMN);
     sections.push(
       hide
         ? // Position only: no id, no amending addendum and no date for a section the viewer may not read (S1).
@@ -238,7 +241,7 @@ async function versionOf(
     addendumId: candidate.addendumId,
     authoredByMembershipId: candidate.authoredByMembershipId,
     signedAt: candidate.signedAt?.toISOString() ?? null,
-    text: await open(candidate.textCipher),
+    text: await open(candidate.textCipher, SECTION_COLUMN),
     withheld: false,
     current,
     cosignStatus: candidate.cosignStatus,
@@ -364,7 +367,9 @@ export async function amendmentTextsByAddendum(
   const blocks = new Map<string, string[]>();
   for (const row of rows) {
     const text =
-      row.part2Derived && !entitled ? PART2_WITHHELD_MARKER : await readers.open(row.textCipher);
+      row.part2Derived && !entitled
+        ? PART2_WITHHELD_MARKER
+        : await readers.open(row.textCipher, SECTION_COLUMN);
     blocks.set(row.addendumId, [...(blocks.get(row.addendumId) ?? []), text]);
   }
   return new Map(

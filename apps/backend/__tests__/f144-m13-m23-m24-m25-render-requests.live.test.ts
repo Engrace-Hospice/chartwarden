@@ -538,7 +538,7 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
 
   // ── M24 — Medicaid claim acknowledgment letter ───────────────────────────────────────────────────────
 
-  it("keeps an unqualified Medicaid route blocked before adapter dispatch", async () => {
+  it("Medicaid submission fails closed before adapter dispatch, while an independently published acknowledgment letter renders", async () => {
     const claimId = randomUUID();
     const submissionId = randomUUID();
     await admin.query(
@@ -672,12 +672,23 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
       runClaimSubmit(tx as never, deps, { organizationId: ORG_A, claimId, submissionId }),
     );
 
+    // Electronic Medicaid submission fails closed (`medicaidClaimRouteReadiness.submissionAvailable` is
+    // false for every route): the worker records the refusal and never reaches the adapter, so it emits
+    // no acknowledgment and no letter request.
     const emitted = await outboxFor(claimId);
     expect(adapterSubmitCalls).toBe(0);
-    expect(emitted.map((e) => e.type)).toContain("m24.medicaid_claim.submission_failed");
+    expect(emitted.map((e) => e.type)).toEqual(["m24.medicaid_claim.submission_failed"]);
     expect(emitted.map((e) => e.type)).not.toContain(
       "m24.medicaid_billing.document_render_requested",
     );
+    const failure = (
+      await admin.query(
+        `SELECT payload->>'reason' AS reason FROM outbox_event
+          WHERE aggregate_id=$1 AND event_type='m24.medicaid_claim.submission_failed'`,
+        [claimId],
+      )
+    ).rows[0];
+    expect(failure.reason).toMatch(/^MEDICAID_/);
     const claim = await admin.query("SELECT state FROM medicaid_claim WHERE id=$1", [claimId]);
     const submission = await admin.query(
       "SELECT result, error_code FROM medicaid_submission WHERE id=$1",
@@ -688,10 +699,32 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
       result: "transport_failure",
       error_code: "MEDICAID_PROGRAM_UNRESOLVED",
     });
+    expect(await documentsFor(claimId)).toHaveLength(0);
 
+    // The render side is still proven: the producer (`publishAcknowledgmentLetterRequest`, not exported and
+    // unreachable while submission fails closed) emits exactly this envelope; publish it through the real
+    // catalog-validating publisher and the dispatcher must render the letter.
+    await withOrgContext(handle.db, { organizationId: ORG_A, userId: "" }, (tx) =>
+      outbox.publish(tx as never, {
+        eventName: "m24.medicaid_billing.document_render_requested",
+        payload: {
+          organizationId: ORG_A,
+          kind: "claim_acknowledgment_letter",
+          aggregateId: claimId,
+          payload: {
+            patientId: PATIENT,
+            medicaidClaimControlNumber: "MCD-CTL-1",
+            payerClaimControlNumber: "PAYER-MCD-1",
+            acknowledgedAt: new Date().toISOString(),
+          },
+        },
+      }),
+    );
     await dispatcher.tick();
     const docs = await documentsFor(claimId);
-    expect(docs).toHaveLength(0);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].aggregate_type).toBe("medicaid_claim_acknowledgment_letter");
+    expect(docs[0].patient_id).toBe(PATIENT);
   });
 
   // ── M25 — denial resolution letter ───────────────────────────────────────────────────────────────────

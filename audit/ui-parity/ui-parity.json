@@ -160,8 +160,24 @@
       "app": "web",
       "module": "02-identity",
       "moduleId": 2,
+      "id": "identity.authenticator-enrolment",
+      "path": "/login/security",
+      "permission": "(none)"
+    },
+    {
+      "app": "web",
+      "module": "02-identity",
+      "moduleId": 2,
       "id": "identity.security-passkeys",
       "path": "/security/passkeys",
+      "permission": "(none)"
+    },
+    {
+      "app": "web",
+      "module": "02-identity",
+      "moduleId": 2,
+      "id": "identity.authenticator-settings",
+      "path": "/security/authenticator",
       "permission": "(none)"
     },
     {
@@ -2802,6 +2818,14 @@
       "moduleId": 41,
       "id": "commercial.claim-timeline",
       "path": "/commercial/billing/claims/:claimId/timeline",
+      "permission": "commercial_billing.read"
+    },
+    {
+      "app": "web",
+      "module": "41-billing-commercial",
+      "moduleId": 41,
+      "id": "commercial.acknowledgments",
+      "path": "/commercial/billing/acknowledgments",
       "permission": "commercial_billing.read"
     },
     {

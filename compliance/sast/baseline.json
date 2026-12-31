@@ -171,7 +171,7 @@
     {
       "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
       "path": "scripts/check-live-suite-coverage.ts",
-      "fingerprint": "4b3ada398239f78e",
+      "fingerprint": "09d5e1a29d6ef93e",
       "count": 1,
       "reason": "Dev/CI tooling or e2e spec: the pattern is built from repo constants (route ids, table names, file names, test ids, reviewed settings), never from request or user input, and none of it runs in a served path."
     },
@@ -195,6 +195,13 @@
       "fingerprint": "0f82c32820e962d0",
       "count": 1,
       "reason": "Dev/CI tooling: `name` is a nginx directive name written as a string literal at every call site in this gate (ssl_protocols, listen, return, ...), never request or user input, and it runs only in arch:fitness."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
+      "path": "scripts/check-tls-policy.ts",
+      "fingerprint": "9bf4ce96f626e318",
+      "count": 1,
+      "reason": "Repo constant or escaped value in a pattern; no request data."
     },
     {
       "rule": "rules.javascript.lang.security.audit.detect-non-literal-regexp",
@@ -492,6 +499,13 @@
     },
     {
       "rule": "rules.javascript.lang.security.audit.unsafe-dynamic-method",
+      "path": "apps/backend/src/modules/24-billing-medicaid/jobs/credential-backfill.ts",
+      "fingerprint": "41e56a34e3764516",
+      "count": 1,
+      "reason": "Lookup by a key from a closed union after validation."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.unsafe-dynamic-method",
       "path": "apps/backend/src/modules/30-quality/cahps/pipeline.ts",
       "fingerprint": "1d55504e0f4e43eb",
       "count": 1,
@@ -566,6 +580,13 @@
       "fingerprint": "3d95a14e146c486a",
       "count": 1,
       "reason": "Reviewed: lookup in a closed registry keyed by a typed or operator-configured id (vendor, system, kind); a miss is handled explicitly (deny, throw or return) and the key is not free-form request text. Hardening candidate: `Object.hasOwn` so an inherited name such as `constructor` can never resolve."
+    },
+    {
+      "rule": "rules.javascript.lang.security.audit.unsafe-dynamic-method",
+      "path": "packages/shared/src/image/strip-image-metadata.ts",
+      "fingerprint": "8e575648cc79b16c",
+      "count": 1,
+      "reason": "Lookup by a key from a closed union after validation."
     },
     {
       "rule": "rules.javascript.lang.security.audit.unsafe-dynamic-method",
@@ -647,7 +668,7 @@
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
       "path": "apps/backend/src/modules/22-documents/seams/s3-object-store.ts",
-      "fingerprint": "8d518758814118b8",
+      "fingerprint": "85025c470f088de3",
       "count": 1,
       "reason": "False positive: the template builds the S3 default-encryption request body (XML) from the module constant `SSE_ALGORITHM` (\"AES256\"), no user input reaches it, and it goes to the object store, never into a page."
     },
@@ -667,6 +688,13 @@
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
+      "path": "packages/auth/src/identity/two-factor-key-set.ts",
+      "fingerprint": "e7f4a62155760d5f",
+      "count": 1,
+      "reason": "Placeholder words in message text; not markup, not rendered."
+    },
+    {
+      "rule": "rules.javascript.lang.security.html-in-template-string",
       "path": "packages/messaging/src/alert-payloads/registry.ts",
       "fingerprint": "16ee05e2f979ef31",
       "count": 1,
@@ -678,6 +706,13 @@
       "fingerprint": "c6d066a068f9113d",
       "count": 1,
       "reason": "`line` is passed through xmlEscape (previous lines) before it enters the TwiML body."
+    },
+    {
+      "rule": "rules.javascript.lang.security.html-in-template-string",
+      "path": "packages/shared/src/image/image-fixtures.ts",
+      "fingerprint": "92bfce54426a53ed",
+      "count": 1,
+      "reason": "Test fixture bytes; not rendered."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
@@ -716,10 +751,24 @@
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
+      "path": "scripts/check-tls-policy.ts",
+      "fingerprint": "94d28eb3625edff5",
+      "count": 1,
+      "reason": "Placeholder words in message text; not markup, not rendered."
+    },
+    {
+      "rule": "rules.javascript.lang.security.html-in-template-string",
       "path": "scripts/check-ui-screens.ts",
       "fingerprint": "497f5b150fddcd14",
       "count": 1,
       "reason": "False positive: `<name>`-style text is a placeholder inside a diagnostic or error message, not markup that is rendered or parsed."
+    },
+    {
+      "rule": "rules.javascript.lang.security.html-in-template-string",
+      "path": "scripts/cipher-primitive-baseline.ts",
+      "fingerprint": "f3c8231194d775d0",
+      "count": 1,
+      "reason": "Placeholder words in message text; not markup, not rendered."
     },
     {
       "rule": "rules.javascript.lang.security.html-in-template-string",
@@ -800,13 +849,6 @@
     },
     {
       "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/23-billing-medicare/services/claim-preview-integrity.ts",
-      "fingerprint": "c009df6aeb3ac976",
-      "count": 1,
-      "reason": "Not exploitable at this site: the envelope length is checked (or the tag is a fixed 16-byte slice of a length-checked blob) before setAuthTag, so a short tag cannot reach the decipher. The rule is syntactic; `{ authTagLength: 16 }` on createDecipheriv would be defence in depth."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
       "path": "apps/backend/src/modules/23-billing-medicare/tenant-clearinghouse/secret-cipher.ts",
       "fingerprint": "01a5b05a54b9a048",
       "count": 1,
@@ -815,13 +857,6 @@
     {
       "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
       "path": "apps/backend/src/modules/24-billing-medicaid/credential-crypto.ts",
-      "fingerprint": "f8d78e0f70bf1ab3",
-      "count": 1,
-      "reason": "Not exploitable at this site: the envelope length is checked (or the tag is a fixed 16-byte slice of a length-checked blob) before setAuthTag, so a short tag cannot reach the decipher. The rule is syntactic; `{ authTagLength: 16 }` on createDecipheriv would be defence in depth."
-    },
-    {
-      "rule": "rules.javascript.node-crypto.security.gcm-no-tag-length",
-      "path": "apps/backend/src/modules/36-messaging/export/export-crypto.ts",
       "fingerprint": "f8d78e0f70bf1ab3",
       "count": 1,
       "reason": "Not exploitable at this site: the envelope length is checked (or the tag is a fixed 16-byte slice of a length-checked blob) before setAuthTag, so a short tag cannot reach the decipher. The rule is syntactic; `{ authTagLength: 16 }` on createDecipheriv would be defence in depth."

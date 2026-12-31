@@ -2186,6 +2186,8 @@ established by the M2 session middleware. Cross-module communication is **outbox
 | PUT    | `/par-stock/:id` | `updateParStock` | `par_stock.write` | – |
 | POST   | `/par-stock/observe` | `recordObservation` | `par_stock.observe` | – |
 
+**Row scope on state changes.** `cancel`, `confirm-received`, `return`, `caregiver-signature` and `deploy-at-patient` act on a row only for (a) an actor assigned to the row's serving Location, (b) the member who raised the request (or dispatched the kit), or (c) a holder of an org-wide role; any other actor receives `403`. The central supply-team operations (assign vendor, mark ordered / in transit / delivered, vendor invoice, coverage determination) and the return-processing operations (open a return, assign a retriever, reconcile, declare unreturnable) are not Location-scoped; they are performed across Locations by the supply team. The read routes stay tenant-scope (§4.3). A new request's `patientId` must be the patient of its `admissionId` (`M21_PATIENT_ADMISSION_MISMATCH`, `422`).
+
 ### 4.2 TypeBox Schemas (Selected)
 
 #### 4.2.1 Create Supply Request

@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DbClient } from "@chartwarden/db";
+import { bodyEnvelopeScheme } from "@chartwarden/messaging";
 import { describe, expect, it, vi } from "vitest";
 import { collectEnvProblems } from "../src/bootstrap/env";
 import {
@@ -175,16 +176,51 @@ describe("fail-closed: no write or read proceeds on a key, envelope or scheme pr
     await expect(c.open(ORG, Buffer.from([2, 1, 0x76]))).rejects.toThrow(/malformed/);
   });
 
-  it("an invalid M36_BODY_SEAL_SCHEME makes seal reject instead of choosing a scheme", async () => {
-    const saved = process.env.M36_BODY_SEAL_SCHEME;
-    process.env.M36_BODY_SEAL_SCHEME = "rign";
+  it("an invalid M36_BODY_SEAL_SCHEME is refused when the cipher is built, not on the first send, and the value is not echoed", () => {
+    vi.stubEnv("M36_BODY_SEAL_SCHEME", "rign");
     try {
-      const c = createMessageBodyCipher({ kek: Buffer.alloc(32, 1), ringCache: good });
-      await expect(c.seal(ORG, "x")).rejects.toThrow(/legacy' or 'ring/);
+      const build = () => createMessageBodyCipher({ kek: Buffer.alloc(32, 1), ringCache: good });
+      expect(build).toThrow(/M36_BODY_SEAL_SCHEME must be 'legacy' or 'ring'/);
+      expect(build).not.toThrow(/rign/);
     } finally {
-      if (saved === undefined) process.env.M36_BODY_SEAL_SCHEME = undefined as unknown as string;
-      if (saved === undefined) Reflect.deleteProperty(process.env, "M36_BODY_SEAL_SCHEME");
-      else process.env.M36_BODY_SEAL_SCHEME = saved;
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("M36_BODY_SEAL_SCHEME picks the writer; one cipher opens what either writer stored", () => {
+  const ring = createRingDekCache({
+    dekForOrg: async () => ({ version: "v1", key: Buffer.alloc(32, 5) }),
+    dekForOrgVersion: async () => ({ version: "v1", key: Buffer.alloc(32, 5) }),
+  });
+  const kek = Buffer.alloc(32, 1);
+  const sealWith = async (flag: string, plaintext: string) => {
+    vi.stubEnv("M36_BODY_SEAL_SCHEME", flag);
+    try {
+      return (await createMessageBodyCipher({ kek, ringCache: ring }).seal(ORG, plaintext)).cipher;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it("blank and `legacy` write the 0x01 envelope, `ring` (any case) writes the 0x02 key-ring envelope", async () => {
+    expect(bodyEnvelopeScheme(await sealWith("", "a"))).toBe("legacy");
+    expect(bodyEnvelopeScheme(await sealWith("legacy", "a"))).toBe("legacy");
+    expect(bodyEnvelopeScheme(await sealWith(" RING ", "a"))).toBe("ring");
+  });
+
+  it("a body written by the ring writer and a body written by the legacy writer both open, under either setting", async () => {
+    const legacyRow = await sealWith("legacy", "written before the flag");
+    const ringRow = await sealWith("ring", "written on the ring");
+    for (const flag of ["legacy", "ring"]) {
+      vi.stubEnv("M36_BODY_SEAL_SCHEME", flag);
+      try {
+        const cipher = createMessageBodyCipher({ kek, ringCache: ring });
+        expect(await cipher.open(ORG, legacyRow)).toBe("written before the flag");
+        expect(await cipher.open(ORG, ringRow)).toBe("written on the ring");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     }
   });
 });

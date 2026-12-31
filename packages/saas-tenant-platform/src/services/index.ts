@@ -67,6 +67,15 @@ export {
   runDsarExportJob,
 } from "./dsar-export-worker";
 export {
+  EXPORT_BLOCKED_EVENT_KIND,
+  EXPORT_BLOCKED_NO_CHART_DATA_SHARD,
+  type ExportBlockedReasonCode,
+  type ExportBlockedReport,
+  ExportShardCoverageError,
+  hasChartDataShard,
+  requireChartDataShard,
+} from "./export-shard-coverage";
+export {
   type LifecycleSideEffect,
   type LifecycleTransitionResult,
   type M34AlertAudience,
@@ -116,6 +125,7 @@ export {
   type RefusedRowsByModule,
   SHRED_PHASES,
   type ShredAuditPort,
+  type ShredBlockedReason,
   type ShredDestructivePort,
   type ShredEraserCallbackPort,
   type ShredJob,
@@ -123,6 +133,7 @@ export {
   type ShredLifecyclePort,
   type ShredPhaseMarker,
   type ShredResult,
+  ShredStorageNotVerifiedEmpty,
   type ShredWorkerPorts,
   runTenantShred,
 } from "./shred-worker";

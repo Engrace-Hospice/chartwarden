@@ -73,9 +73,11 @@ describe("focus after a successful Retry, outside act (the real scheduler)", () 
       retry.focus();
       retry.click();
       reply.resolve(listOf(person("u-1", "Ann")));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
-      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Members" }));
+      // The focus effect runs after the commit that removes Retry, at no fixed time: wait for both, not for a sleep.
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Members" }));
+      });
     } finally {
       env.IS_REACT_ACT_ENVIRONMENT = before;
     }

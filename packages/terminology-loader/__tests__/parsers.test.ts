@@ -97,6 +97,76 @@ describe("hcpcs", () => {
     ).toThrow(/RECORD_INVALID/);
   });
 
+  it("reads each fixed-width column to its last character and no further", () => {
+    // Column 120 (after SHORT DESC) and 285 (ACTION CD, after TERM DT) are filled, so a slice that runs on is seen.
+    const record = hcpcsRecord({
+      code: "A0021",
+      recId: "3",
+      long: "L".repeat(80),
+      short: "S".repeat(28),
+      add: "20200101",
+      eff: "20210202",
+      term: "20261231",
+    });
+    const filled = `${record.slice(0, 119)}X${record.slice(120, 284)}A`;
+    const [c] = parseSource("hcpcs", bytes(filled)).concepts;
+    expect(c).toMatchObject({
+      code: "A0021",
+      display: "L".repeat(80),
+      effectiveDate: "2021-02-02",
+      endDate: "2026-12-31",
+      properties: { shortDescription: "S".repeat(28) },
+    });
+  });
+
+  it("takes a line cut short after its text, skips blank lines and reads CRLF", () => {
+    const short = hcpcsRecord({ code: "A0021", recId: "3", long: "Ambulance" }).trimEnd();
+    const parsed = parseSource("hcpcs", bytes(`\r\n${short}\r\n   \r\n\r\n`));
+    expect(parsed.concepts).toHaveLength(1);
+    expect(parsed.concepts[0]).toMatchObject({
+      display: "Ambulance",
+      status: "active",
+      effectiveDate: null,
+      endDate: null,
+    });
+  });
+
+  it("joins several continuation records onto their parent, across a blank line", () => {
+    const text = [
+      hcpcsRecord({ code: "A0021", recId: "3", long: "first" }),
+      hcpcsRecord({ code: "A0021", recId: "4", long: "second" }),
+      "",
+      hcpcsRecord({ code: "A0021", recId: "8", long: "third" }),
+    ].join("\n");
+    expect(parseSource("hcpcs", bytes(text)).concepts.map((c) => c.display)).toEqual([
+      "first second third",
+    ]);
+  });
+
+  it.each([
+    ["a continuation first in the file", [["A0021", "4", "x"]]],
+    [
+      "a continuation of another code",
+      [
+        ["A0021", "3", "x"],
+        ["A0022", "4", "y"],
+      ],
+    ],
+  ])("refuses %s", (_name, records) => {
+    const text = records
+      .map(([code, recId, long]) => hcpcsRecord({ code: code!, recId: recId!, long: long! }))
+      .join("\n");
+    expect(() => parseSource("hcpcs", bytes(text))).toThrow(/RECORD_INVALID/);
+  });
+
+  it("refuses a truncated record, a bad code, an empty display and a file with no records", () => {
+    const load = (text: string) => () => parseSource("hcpcs", bytes(text));
+    expect(load("A0021")).toThrow(/RECORD_INVALID/);
+    expect(load(hcpcsRecord({ code: "a0021", recId: "3", long: "x" }))).toThrow(/CODE_INVALID/);
+    expect(load(hcpcsRecord({ code: "A0021", recId: "3", long: "" }))).toThrow(/DISPLAY_EMPTY/);
+    expect(load("\n\n")).toThrow(LoaderDataError);
+  });
+
   it("accepts a normalized CSV and still refuses CPT-shaped codes in it", () => {
     const ok = parseSource("hcpcs", bytes("code,display\nQ5002,Hospice care in assisted living\n"));
     expect(ok.concepts[0]).toMatchObject({ code: "Q5002", status: "active" });

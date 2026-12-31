@@ -46,6 +46,25 @@ describe("PR4.1 onboarding", () => {
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
   });
 
+  it("offers a password reset on the password step", async () => {
+    window.history.pushState({}, "", "/portal/");
+    render(<PortalApp client={stub(() => new Response(null, { status: 404 }))} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use a password instead" }));
+    const link = screen.getByRole("link", { name: "Forgot or need to set a password?" });
+    expect(link.getAttribute("href")).toBe("/forgot");
+    expect(screen.getByText(/come back to this family portal to sign in/i)).toBeTruthy();
+  });
+
+  it("says after acceptance that an earlier password may be gone, and how to set one", async () => {
+    window.history.pushState({}, "", "/portal/accept-invitation?token=synthetic-token");
+    render(<PortalApp client={stub(() => json({}))} />);
+    expect(await screen.findByText("Your invitation was accepted.")).toBeTruthy();
+    expect(screen.getByText(/password or passkey.*may have been removed/)).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Reset your password" });
+    expect(link.getAttribute("href")).toBe("/forgot");
+    expect(screen.getByText(/come back to this family portal to sign in/i)).toBeTruthy();
+  });
+
   it("handles sign-in network failures without leaving the form stuck", async () => {
     const mockFetch = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", mockFetch);

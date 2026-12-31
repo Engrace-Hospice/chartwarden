@@ -4,6 +4,7 @@
 // rest; every error is re-raised together so BullMQ's attempt/backoff (and the DLQ alert) still see the job as failed.
 import type { ConnectionOptions } from "bullmq";
 import { Queue, Worker } from "bullmq";
+import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import {
   type CompletionFactsReader,
   type OrderSweepDeps,
@@ -102,7 +103,8 @@ export async function scheduleM11OrderSweeps(connection: ConnectionOptions): Pro
   const queues: Queue[] = [];
   for (const s of SCHEDULES) {
     const queue = new Queue(s.queue, { connection });
-    await queue.add(
+    await upsertRepeatingJob(
+      queue,
       "tick",
       {},
       {

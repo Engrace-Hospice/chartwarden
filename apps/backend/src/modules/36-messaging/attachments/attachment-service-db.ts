@@ -21,6 +21,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { type AuditExecutor, audit } from "@chartwarden/audit";
 import { type DbClient, schema } from "@chartwarden/db";
 import type { MessageAttachmentView } from "@chartwarden/messaging";
+import { imageMetadataStripEnabled } from "@chartwarden/shared/image-metadata";
 import { systemOrgContext, withOrgContext } from "@chartwarden/tenancy";
 import {
   ChartWardenError,
@@ -34,6 +35,7 @@ import {
   activeLiveHolds,
   isMessageHeldNow,
   messageHeldByAnyPredicate,
+  unboundFileCouldBeHeldNow,
 } from "../jobs/retention-hold-sql";
 import { type HintOutboxPort, publishMessageHint } from "../message-hint-events";
 import { isMessageRedacted } from "../message-redaction-mask";
@@ -65,10 +67,12 @@ import {
   UNBOUND_UPLOAD_BIND_MAX_AGE_MS,
   UNBOUND_UPLOAD_REAP_AGE_MS,
   attachmentObjectKey,
+  attachmentObjectKeysToDestroy,
   attachmentQuotaFromEnv,
   attachmentRetentionMsFromEnv,
   eraseLockName,
   isScanExpired,
+  strippedAttachmentObjectKey,
   validateAuthorizeInput,
 } from "./attachment-policy";
 import type { AttachmentStoragePort, ScanPort } from "./attachment-ports";
@@ -82,6 +86,7 @@ import {
   runWithDeadline,
   throwIfAborted,
 } from "./attachment-scan-gate";
+import { type AttachmentStripPlan, planAttachmentStrip } from "./attachment-strip";
 
 const ATT = schema.messageAttachments;
 const AE = schema.attachmentAccessEvents;
@@ -188,6 +193,14 @@ export interface AttachmentServiceDeps {
   readonly onScanError?: (context: { attachmentId: string }, error: unknown) => void;
   /** Called (alert-worthy) when a sweep failure leaves a row at/over SCAN_UNAVAILABLE_ATTEMPTS failed attempts. */
   readonly onScanUnavailable?: (context: { attachmentId: string; attempts: number }) => void;
+  /**
+   * Called (ids only) when the strip is skipped for a file because a legal hold covers its message (`held`) or one is active and the
+   * file has no message yet, so it cannot be ruled out (`unknown`). The file is scanned and delivered as uploaded; never quarantined.
+   */
+  readonly onStripSkippedForHold?: (context: {
+    attachmentId: string;
+    basis: StripHoldBasis;
+  }) => void;
   /** Total stored-bytes quotas enforced at authorize. Default: `attachmentQuotaFromEnv(process.env)`. */
   readonly quota?: AttachmentQuota;
   /** Test override of the storage-call deadlines (complete's inspect, the reaper's destroy). Default per-call constants. */
@@ -208,6 +221,12 @@ export interface AttachmentServiceDeps {
   readonly scanDeadlineMs?: number;
   /** Bound on concurrent inline scans. Default: one gate shared by every service in the process. */
   readonly inlineScanGate?: InlineScanGate;
+  /**
+   * Strip location and descriptive metadata from a JPEG, PNG or TIFF on the server before it is delivered (the scan step
+   * rewrites the object). Default `imageMetadataStripEnabled(process.env)`: on unless IMAGE_METADATA_STRIP_ENABLED is exactly
+   * `false` (production refuses that at boot). Off: the stored bytes are delivered as uploaded.
+   */
+  readonly stripImageMetadata?: boolean;
 }
 
 export interface AttachmentService {
@@ -315,6 +334,39 @@ function availabilityOf(
 }
 
 type AttachmentRow = typeof ATT.$inferSelect;
+
+/** Why a strip is skipped: a hold covers the file's message (`held`), or the file has no message yet and a hold could cover it (`unknown`). */
+export type StripHoldBasis = "held" | "unknown";
+
+/**
+ * Whether the legal-hold exemption applies to this file RIGHT NOW (the live row and the live holds, in the caller's tenant
+ * transaction, under the shared hold lock a hold placement waits on). A file on a message is judged by the predicate retention
+ * uses (`isMessageHeldNow`). A file with no message yet is judged by the same criteria reader over what is known of it (its
+ * channel and uploader), assuming the holding direction for what is not (`unboundFileCouldBeHeldNow`).
+ */
+async function stripHoldBasis(
+  tx: Tx,
+  orgId: string,
+  attachmentId: string,
+  now: Date,
+): Promise<StripHoldBasis | null> {
+  const current = await tx
+    .select({ messageId: ATT.messageId, channelId: ATT.channelId, uploadedBy: ATT.uploadedBy })
+    .from(ATT)
+    .where(and(eq(ATT.organizationId, orgId), eq(ATT.id, attachmentId)))
+    .limit(1);
+  const file = current[0];
+  if (!file) return null;
+  if (file.messageId) return (await isMessageHeldNow(tx, orgId, file.messageId)) ? "held" : null;
+  return (await unboundFileCouldBeHeldNow(
+    tx,
+    orgId,
+    { channelId: file.channelId, uploaderUserId: file.uploadedBy },
+    now,
+  ))
+    ? "unknown"
+    : null;
+}
 
 function toStatus(row: AttachmentRow, nowMs: number): AttachmentStatus {
   return {
@@ -475,6 +527,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
   const { db, storage } = deps;
   const now = deps.now ?? (() => new Date());
   const scanOnComplete = deps.scanOnComplete ?? true;
+  const stripEnabled = deps.stripImageMetadata ?? imageMetadataStripEnabled(process.env);
 
   const asUser = <T>(orgId: string, userId: string, fn: (tx: Tx) => Promise<T>): Promise<T> =>
     withOrgContext(db, { organizationId: orgId, userId }, (tx) => fn(tx as unknown as Tx));
@@ -638,6 +691,143 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
     );
   }
 
+  /** Best effort: remove the stripped copy a skipped strip wrote (a failure leaves it for the destroy paths, which remove both keys). */
+  async function destroyStrippedCopyQuietly(
+    orgId: string,
+    strippedKey: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      await storage.destroyObject({ organizationId: orgId, objectKey: strippedKey, signal });
+    } catch {
+      // nothing is logged with the key; the row keeps the uploaded key and every destroy path removes both
+    }
+  }
+
+  /**
+   * The swap matched nothing: another attempt moved the row, a verdict landed, or the row was erased while this attempt wrote.
+   * Only the last leaves the stripped copy with no row to find it by, so destroy it then (best effort; a row that still exists
+   * has every destroy path remove both of its keys).
+   */
+  async function removeStrippedCopyIfRowGone(
+    orgId: string,
+    attachmentId: string,
+    strippedKey: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      const still = await withOrgContext(db, systemOrgContext(orgId), (tx) =>
+        (tx as unknown as Tx)
+          .select({ id: ATT.id })
+          .from(ATT)
+          .where(and(eq(ATT.organizationId, orgId), eq(ATT.id, attachmentId)))
+          .limit(1),
+      );
+      if (still.length === 0) {
+        await storage.destroyObject({ organizationId: orgId, objectKey: strippedKey, signal });
+      }
+    } catch {
+      // best effort: the scan outcome is `settled` either way and nothing is logged with the key
+    }
+  }
+
+  /**
+   * Make the stored object the metadata-stripped one, after the scanner passed the uploaded bytes. Runs in the scan, outside
+   * any transaction (the strip itself was computed before the scan; only I/O is left). Order is what keeps it safe to repeat
+   * and to crash in:
+   *   1. write the stripped bytes under a NEW key (deterministic; the store enforces their SHA-256),
+   *   2. ONE row update moves object_key, sha256_hex and byte_size together, guarded by the row still being pending with the
+   *      key and checksum this attempt read (a concurrent attempt that moved it first wins; this one reports `moved`),
+   *   3. destroy the uploaded key, every version of it. Also done for a row already on the new key, so a crash after step 2
+   *      is finished by the next scan, and the row is never settled clean while the uploaded bytes still exist.
+   * The recorded checksum and size therefore always describe the object the row points at. Errors are re-thrown without the
+   * store's message (it can name the object key): the row stays pending and the sweep retries.
+   */
+  async function applyStrip(
+    orgId: string,
+    row: AttachmentRow,
+    plan: AttachmentStripPlan,
+    signal: AbortSignal,
+  ): Promise<"ready" | "moved"> {
+    const strippedKey = strippedAttachmentObjectKey(row.channelId, row.id);
+    if (plan.kind === "rewrite") {
+      try {
+        await storage.putObject({
+          organizationId: orgId,
+          objectKey: strippedKey,
+          mimeType: row.mimeType,
+          bytes: plan.bytes,
+          signal,
+        });
+      } catch {
+        throw new ScanFailure("store", new Error("attachment stripped-object write failed"));
+      }
+      throwIfAborted(signal);
+      let swapped: { id: string }[] | StripHoldBasis;
+      try {
+        // The hold is judged again in the transaction that moves the row: a hold placed since the first look waits on the shared
+        // lock and is seen here, and one placed after this commits finds the row already rewritten.
+        swapped = await withOrgContext(db, systemOrgContext(orgId), async (rawTx) => {
+          const tx = rawTx as unknown as Tx;
+          const basis = await stripHoldBasis(tx, orgId, row.id, now());
+          if (basis) {
+            // Exempt only a row still on the uploaded object. One a concurrent attempt already moved to the stripped key is that
+            // attempt's: its object must not be touched, so report it as moved.
+            const stillUploaded = await tx
+              .select({ id: ATT.id })
+              .from(ATT)
+              .where(
+                and(
+                  eq(ATT.organizationId, orgId),
+                  eq(ATT.id, row.id),
+                  eq(ATT.scanState, "pending"),
+                  eq(ATT.objectKey, row.objectKey as string),
+                ),
+              )
+              .limit(1);
+            return stillUploaded.length > 0 ? basis : [];
+          }
+          return tx
+            .update(ATT)
+            .set({ objectKey: strippedKey, sha256Hex: plan.sha256Hex, byteSize: plan.bytes.length })
+            .where(
+              and(
+                eq(ATT.organizationId, orgId),
+                eq(ATT.id, row.id),
+                eq(ATT.scanState, "pending"),
+                eq(ATT.objectKey, row.objectKey as string),
+                eq(ATT.sha256Hex, row.sha256Hex as string), // a completed row always has one (CHECK completed_has_object)
+              ),
+            )
+            .returning({ id: ATT.id });
+        });
+      } catch {
+        throw new ScanFailure("store", new Error("attachment stripped-object record failed"));
+      }
+      if (typeof swapped === "string") {
+        deps.onStripSkippedForHold?.({ attachmentId: row.id, basis: swapped });
+        await destroyStrippedCopyQuietly(orgId, strippedKey, signal);
+        return "ready"; // the row still points at the uploaded object, which is left exactly as uploaded
+      }
+      if (swapped.length === 0) {
+        await removeStrippedCopyIfRowGone(orgId, row.id, strippedKey, signal);
+        return "moved";
+      }
+    } else if (row.objectKey !== strippedKey) {
+      return "ready"; // nothing to remove, and the uploaded object is the stored one
+    }
+    try {
+      await storage.destroyObject({
+        organizationId: orgId,
+        objectKey: attachmentObjectKey(row.channelId, row.id),
+        signal,
+      });
+    } catch {
+      throw new ScanFailure("store", new Error("attachment uploaded-object destroy failed"));
+    }
+    return "ready";
+  }
+
   /**
    * Scan one completed, pending row under a hard deadline. Returns the outcome; THROWS a `ScanFailure` (kind `store` or
    * `scanner`) when the store or scanner cannot answer - the caller charges it to this org alone. `deferred` is a per-row
@@ -695,11 +885,16 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
       if (sha !== row.sha256Hex || bytes.length !== row.byteSize) {
         return quarantine("checksum-mismatch");
       }
-      // Metadata is not itself malware. The object is checksum-bound and immutable, so this worker cannot strip it;
-      // let ClamAV inspect valid metadata-bearing images rather than quarantining them before antivirus scanning.
+      // Metadata is not itself malware: it never quarantines. It is removed on the server below, after the scanner has seen
+      // the uploaded bytes. An image this parser cannot account for is quarantined before the scanner runs; one the
+      // stripper refuses (a declared type that disagrees with the bytes, a truncated file) after it, so a scanner verdict
+      // keeps its own signature.
       const imageVerdict = inspectImageMetadata(bytes);
       const metadataQuarantineSignature = imageMetadataQuarantineSignature(imageVerdict);
       if (metadataQuarantineSignature) return quarantine(metadataQuarantineSignature);
+      const stripPlan: AttachmentStripPlan = stripEnabled
+        ? planAttachmentStrip(bytes, row.mimeType)
+        : { kind: "keep" };
       phase = "scanner";
       let result: Awaited<ReturnType<ScanPort["scan"]>>;
       try {
@@ -714,11 +909,43 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
       if (result.verdict !== "clean") {
         throw new ScanFailure("scanner", new Error("scanner returned an unrecognised verdict"));
       }
+      if (stripPlan.kind === "unparseable") return quarantine("image-metadata-unparseable");
+      phase = "store";
+      // A file under a legal hold keeps the bytes it was uploaded with: skip the rewrite before writing anything (applyStrip
+      // judges it again in the transaction that moves the row). Scanned and delivered as uploaded; never quarantined for this.
+      let plan: AttachmentStripPlan = stripPlan;
+      if (stripPlan.kind === "rewrite") {
+        let basis: StripHoldBasis | null;
+        try {
+          basis = await withOrgContext(db, systemOrgContext(orgId), (tx) =>
+            stripHoldBasis(tx as unknown as Tx, orgId, row.id, now()),
+          );
+        } catch {
+          throw new ScanFailure("store", new Error("attachment legal-hold check failed"));
+        }
+        if (basis) {
+          deps.onStripSkippedForHold?.({ attachmentId: row.id, basis });
+          plan = { kind: "keep" };
+        }
+      }
+      if ((await applyStrip(orgId, row, plan, signal)) === "moved") return "settled" as const;
+      throwIfAborted(signal);
       return (await settle(orgId, row, { state: "clean" }, scanner.name))
         ? ("clean" as const)
         : ("settled" as const);
     };
     return runWithDeadline(run, scanDeadlineMs, deadlineError, abortGraceMs);
+  }
+
+  /** Destroy a recorded key and its uploaded/stripped sibling (an interrupted rewrite can leave either). */
+  async function destroyObjectAndSibling(
+    orgId: string,
+    objectKey: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    for (const key of attachmentObjectKeysToDestroy(objectKey)) {
+      await storage.destroyObject({ organizationId: orgId, objectKey: key, signal });
+    }
   }
 
   /** Destroy a row's object under the reaper deadline; never throws (callers have already decided to refuse). */
@@ -727,7 +954,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
     if (!objectKey) return;
     try {
       await runWithDeadline(
-        (signal) => storage.destroyObject({ organizationId: orgId, objectKey, signal }),
+        (signal) => destroyObjectAndSibling(orgId, objectKey, signal),
         deps.storageDeadlineMs ?? REAP_DESTROY_DEADLINE_MS,
         () => new Error("attachment destroy exceeded its deadline"),
         abortGraceMs,
@@ -1245,7 +1472,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
           const objectKey = row.objectKey;
           if (objectKey) {
             await runWithDeadline(
-              (signal) => storage.destroyObject({ organizationId: orgId, objectKey, signal }),
+              (signal) => destroyObjectAndSibling(orgId, objectKey, signal),
               deps.storageDeadlineMs ?? REAP_DESTROY_DEADLINE_MS,
               () => new Error("attachment destroy exceeded its deadline"),
               abortGraceMs,
@@ -1375,7 +1602,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps): Attachment
           return "held" as const;
         }
         await runWithDeadline(
-          (signal) => storage.destroyObject({ organizationId: orgId, objectKey, signal }),
+          (signal) => destroyObjectAndSibling(orgId, objectKey, signal),
           deps.storageDeadlineMs ?? REAP_DESTROY_DEADLINE_MS,
           () => new Error("attachment destroy exceeded its deadline"),
           abortGraceMs,

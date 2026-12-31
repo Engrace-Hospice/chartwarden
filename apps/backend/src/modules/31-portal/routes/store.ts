@@ -27,9 +27,10 @@ import type {
   TelehealthVendor,
   TelehealthVisitDigest,
 } from "@chartwarden/types";
-import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { M31EventEmitter } from "../events";
 import type { M31SeamStores } from "../seams/stores";
+import { TELEHEALTH_ENDED_STATES, isTelehealthEnded } from "../telehealth/visit-lifecycle";
 
 const { portalAccounts, portalAccessGrants, telehealthVisits } = schema;
 
@@ -724,11 +725,25 @@ export function buildDrizzlePortalStore(
       });
     },
     async updateTelehealthLifecycle(orgId, userId, id, patch) {
+      // A join, a live state or a recording start never lands on an ended visit (it may have ended while
+      // the vendor call was in flight): no row is updated and the caller gets null.
+      const needsOpenVisit =
+        (patch.lifecycleState !== undefined && !isTelehealthEnded(patch.lifecycleState)) ||
+        patch.recordingEnabled === true ||
+        patch.patientLeftAt === null ||
+        patch.clinicianLeftAt === null;
       return withOrgContext(db, ctx(orgId, userId), async (tx) => {
         const [row] = await tx
           .update(telehealthVisits)
           .set({ ...patch, updatedAt: new Date() })
-          .where(eq(telehealthVisits.id, id))
+          .where(
+            and(
+              eq(telehealthVisits.id, id),
+              needsOpenVisit
+                ? notInArray(telehealthVisits.lifecycleState, [...TELEHEALTH_ENDED_STATES])
+                : undefined,
+            ),
+          )
           .returning();
         if (row && events) {
           for (const e of lifecycleEventsFor(patch, row)) {

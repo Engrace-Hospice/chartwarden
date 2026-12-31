@@ -103,19 +103,7 @@ export function isUsableCipher(cipher: string | null | undefined): boolean {
   return typeof cipher === "string" && cipher.length > 0 && cipher !== LEGACY_DEFERRED_SENTINEL;
 }
 
-/** The port the write path binds — injectable so a test can seal without a process-wide KEK. */
-export interface CredentialCipherPort {
-  seal(orgId: string, plaintext: string): string;
-  open(orgId: string, cipher: string): string;
-}
-
-/**
- * The production cipher port over the env-provided KEK. The KEK is read ONCE at construction (boot), so a
- * missing key fails the composition root rather than the first tenant write.
- */
-export function buildCredentialCipherPort(kek: Buffer = loadCredentialKek()): CredentialCipherPort {
-  return {
-    seal: (orgId, plaintext) => sealCredentialSecret(plaintext, deriveOrgCredentialDek(kek, orgId)),
-    open: (orgId, cipher) => openCredentialSecret(cipher, deriveOrgCredentialDek(kek, orgId)),
-  };
-}
+// THE PORT LIVES IN `credential-cipher.ts`. This file is the LEGACY format only (the master-key HKDF envelope above): the
+// default write format while `M24_CREDENTIAL_SEAL_SCHEME=legacy`, and the read path for every row not yet moved to the tenant key
+// ring (`credential-ring-seal.ts`, ADR-0117). It stays until no legacy row can exist (runbook §8.3.3), and it is why
+// M24_CREDENTIAL_ENCRYPTION_KEY stays required.

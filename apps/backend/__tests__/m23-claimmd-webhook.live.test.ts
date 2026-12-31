@@ -19,7 +19,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { auditPlatformEvent } from "@chartwarden/audit";
 import { type DbClient, createDbClient } from "@chartwarden/db";
-import { createWebhookPayloadCipher } from "@chartwarden/shared";
+import { type WebhookSealScheme, createWebhookPayloadCipher } from "@chartwarden/shared";
 import { registerPlatformJob, withPlatformContext } from "@chartwarden/tenancy";
 import { parseClaimMdCapture } from "@chartwarden/x12-837-client";
 import { type SQL, sql } from "drizzle-orm";
@@ -30,9 +30,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildBootOutboxCatalog, buildTxOutboxPublisher } from "../src/bootstrap/outbox-persister";
 import { applyCsrfProtection } from "../src/bootstrap/plugins/csrf";
 import { applyErrorHandler } from "../src/bootstrap/plugins/error-handler";
+import { CLAIMMD_WEBHOOK_VENDOR } from "../src/modules/23-billing-medicare/claimmd-webhook/config";
 import {
   type ClaimMdPlatformRunner,
   buildClaimMdReceiptStore,
+  claimMdPayloadBinding,
 } from "../src/modules/23-billing-medicare/claimmd-webhook/receipt-store";
 import { registerClaimMdWebhookRoutes } from "../src/modules/23-billing-medicare/claimmd-webhook/routes";
 import {
@@ -101,7 +103,13 @@ const enroll = (eventid: string) => ({
 const delivery = (events: unknown[]) =>
   JSON.stringify({ UTCTime: "2026-11-05 12:00:00", acct_number: "99999", events });
 
-describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
+// The whole suite runs once per payload seal scheme: `legacy` (v1, what the previous release writes) and `bound` (v2, context in the AAD).
+const SEAL_SCHEMES: readonly WebhookSealScheme[] = ["legacy", "bound"];
+const liveDescribe = DB_URL ? describe.each(SEAL_SCHEMES) : describe.skip.each(SEAL_SCHEMES);
+
+liveDescribe("M23 Claim.MD webhook intake - LIVE Postgres (%s payload seal)", (scheme) => {
+  const cipherFor = (key: Buffer, keyId: string) =>
+    createWebhookPayloadCipher(key, keyId, { vendor: CLAIMMD_WEBHOOK_VENDOR, scheme });
   let admin: Client;
   let platform: ReturnType<typeof createDbClient>;
   let platformLogin: Client;
@@ -112,7 +120,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
   let peA = "";
   let peB = "";
   let app: FastifyInstance;
-  const cipher = createWebhookPayloadCipher(Buffer.alloc(32, 5), "claimmd-webhook-v1");
+  const cipher = cipherFor(Buffer.alloc(32, 5), "claimmd-webhook-v1");
   const logs: { event: string; detail: Record<string, unknown> }[] = [];
 
   const urlAs = (role: string, password: string): string => {
@@ -537,7 +545,13 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
       expect(r.signature_verified_at).not.toBeNull();
       expect(String(r.payload_cipher)).not.toContain(NPI);
       expect(String(r.payload_cipher)).not.toContain("000000001");
-      expect(cipher.decrypt(String(r.payload_cipher))).toContain(NPI);
+      expect(String(r.payload_cipher)).toMatch(scheme === "bound" ? /^v2\./ : /^v1\./);
+      expect(
+        cipher.decrypt(
+          String(r.payload_cipher),
+          claimMdPayloadBinding(String(r.usage), String(r.acct_number), String(r.event_id)),
+        ),
+      ).toContain(NPI);
     }
     expect(stored[2]?.event_type).toBe("brand_new"); // an undocumented type is kept for the sweep to settle
   });
@@ -806,7 +820,9 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
         processing_outcome: "awaiting_entitlement",
         processed_at: null,
       });
-      expect(String((await outcome("e3")).payload_cipher)).toMatch(/^v1\./); // still encrypted, still there
+      expect(String((await outcome("e3")).payload_cipher)).toMatch(
+        scheme === "bound" ? /^v2\./ : /^v1\./,
+      ); // still encrypted, still there
       entitled = true;
       expect((await sweep(port, new Date(T0.getTime() + 5 * 60_000))).seen).toBe(0); // re-checked hourly, not every minute
       expect((await sweep(port, new Date(T0.getTime() + 61 * 60_000))).outcomes).toEqual({
@@ -860,7 +876,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("spends no attempt on a payload it cannot decrypt (a key fault), alerts once per sweep, and recovers", async () => {
       await store([enrollFor("k1", NPI_A), enrollFor("k2", NPI_B)]);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       const alerts: Array<Record<string, unknown>> = [];
       const onUndecryptable: ClaimMdSweepDeps["onUndecryptable"] = (detail) =>
         alerts.push({ ...detail });
@@ -894,6 +910,44 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
       expect(published.map((e) => e.organization_id)).toEqual([ORG_A]);
     });
 
+    it.runIf(scheme === "bound")(
+      "refuses a ciphertext copied onto another event together with its digest (the context, not the digest, binds it)",
+      async () => {
+        await store([enrollFor("c1", NPI_A), enrollFor("c2", NPI_B)]);
+        await admin.query(
+          `UPDATE claimmd_webhook_event
+              SET payload_cipher = (SELECT payload_cipher FROM claimmd_webhook_event WHERE event_id = 'c1'),
+                  payload_sha256 = (SELECT payload_sha256 FROM claimmd_webhook_event WHERE event_id = 'c1')
+            WHERE event_id = 'c2'`,
+        );
+        expect((await sweep()).outcomes).toEqual({ published: 1, payload_undecryptable: 1 });
+        expect(await outcome("c2")).toMatchObject({
+          processing_outcome: null,
+          attempt_count: 0,
+          last_error_class: "payload_undecryptable",
+        });
+        const published = await outbox("m23.clearinghouse.enrollment_reported");
+        expect(published.map((e) => e.organization_id)).toEqual([ORG_A]);
+      },
+    );
+
+    it("still opens and publishes a row stored by the previous release (v1), under either scheme", async () => {
+      const previousRelease = createWebhookPayloadCipher(
+        Buffer.alloc(32, 5),
+        "claimmd-webhook-v1",
+        {
+          vendor: CLAIMMD_WEBHOOK_VENDOR,
+          scheme: "legacy",
+        },
+      );
+      await buildClaimMdReceiptStore({ runner, cipher: previousRelease, now: () => T0 })({
+        usage: "test",
+        rawBody: Buffer.from(delivery([enrollFor("old1", NPI_A)])),
+      });
+      expect(String((await outcome("old1")).payload_cipher)).toMatch(/^v1\./);
+      expect((await sweep()).outcomes).toEqual({ published: 1 });
+    });
+
     it("clears ciphers after the retention window and closes out entitlement waits", async () => {
       const old = new Date(T0.getTime() - (CLAIMMD_PAYLOAD_RETENTION_DAYS + 1) * 86_400_000);
       await store([enrollFor("r1", NPI_A), enrollFor("r2", NPI_A)], old);
@@ -921,7 +975,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
     it("refuses a receipt sealed under another key id BEFORE any decrypt, then recovers under the right id", async () => {
       await store([enrollFor("m1", NPI_A)]);
       // The SAME key bytes under a different id: if the sweep tried to decrypt it would succeed, so only the key-id check refuses it.
-      const rotated = createWebhookPayloadCipher(Buffer.alloc(32, 5), "claimmd-webhook-v2");
+      const rotated = cipherFor(Buffer.alloc(32, 5), "claimmd-webhook-v2");
       const r = await sweep(undefined, T0, { cipher: rotated });
       expect(r.outcomes).toEqual({ payload_key_mismatch: 1 });
       expect(await outcome("m1")).toMatchObject({
@@ -950,7 +1004,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("makes a receipt that stays unreadable past the grace window terminal `failed` (alerted once, no attempt spent)", async () => {
       await store([enrollFor("g1", NPI_A)]);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       const alerts: Array<Record<string, unknown>> = [];
       const onFailed: ClaimMdSweepDeps["onFailed"] = (detail) => alerts.push({ ...detail });
       const grace = new Date(T0.getTime() + CLAIMMD_KEY_FAULT_GRACE_DAYS * DAY);
@@ -976,7 +1030,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("clears the cipher of ANY receipt older than the retention window from received_at, settled or not", async () => {
       const old = new Date(T0.getTime() - (CLAIMMD_PAYLOAD_RETENTION_DAYS + 1) * DAY);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       // u2 settled, but its processed_at is recent while received_at is old; u4 never settles (unreadable).
       await store([enrollFor("u2", NPI_A)], old);
       await sweep(undefined, old);
@@ -1052,7 +1106,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("a throwing sink on the retention path does not fail the sweep either", async () => {
       const old = new Date(T0.getTime() - (CLAIMMD_PAYLOAD_RETENTION_DAYS + 1) * DAY);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       await store([enrollFor("w1", NPI_A)], old);
       await sweep(undefined, old, { cipher: wrongKey }); // never settles
       await store([enrollFor("w2", NPI_B)]);
@@ -1076,7 +1130,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("a rolled-back sweep raises no alert: it fires only for rows that are durable", async () => {
       const old = new Date(T0.getTime() - (CLAIMMD_PAYLOAD_RETENTION_DAYS + 1) * DAY);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       await store([enrollFor("x1", NPI_A)], old);
       await sweep(undefined, old, { cipher: wrongKey });
       const calls: string[] = [];
@@ -1096,7 +1150,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
     it("warns every sweep, with counts and the oldest receipt time only, while receipts wait under another key id", async () => {
       await store([enrollFor("o1", NPI_A), enrollFor("o2", NPI_B)]);
       await sweep({ isEntitled: async () => false }); // both wait as awaiting_entitlement under the current key id
-      const rotated = createWebhookPayloadCipher(Buffer.alloc(32, 5), "claimmd-webhook-v2");
+      const rotated = cipherFor(Buffer.alloc(32, 5), "claimmd-webhook-v2");
       const warns: Array<{ event: string; detail: Record<string, unknown> }> = [];
       await sweep(undefined, T0, {
         cipher: rotated,
@@ -1122,7 +1176,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("warns every sweep for 24 hours about receipts that went terminal `failed`, so an alert lost to a crash is still visible", async () => {
       await store([enrollFor("l1", NPI_A)]);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       const grace = new Date(T0.getTime() + CLAIMMD_KEY_FAULT_GRACE_DAYS * DAY);
       const warns: Array<{ event: string; detail: Record<string, unknown> }> = [];
       const warn = (event: string, detail: Record<string, unknown>) =>
@@ -1206,7 +1260,7 @@ describe.skipIf(!DB_URL)("M23 Claim.MD webhook intake - LIVE Postgres", () => {
 
     it("sends ONE summary through the alert sink when failed receipts first appear, not one per sweep, and keeps the warn line", async () => {
       await store([enrollFor("s1", NPI_A)]);
-      const wrongKey = createWebhookPayloadCipher(Buffer.alloc(32, 9), "claimmd-webhook-v1");
+      const wrongKey = cipherFor(Buffer.alloc(32, 9), "claimmd-webhook-v1");
       const grace = new Date(T0.getTime() + CLAIMMD_KEY_FAULT_GRACE_DAYS * DAY);
       const sent: ClaimMdRecentFailedDetail[] = [];
       const warns: string[] = [];

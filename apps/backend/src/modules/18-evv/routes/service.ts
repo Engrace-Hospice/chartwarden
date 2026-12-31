@@ -49,6 +49,19 @@ import {
   transitionMissingResolution,
 } from "../domain/missing-resolution";
 import { fingerprintOfflineCapture, offlineFingerprintKey } from "../offline-idempotency";
+import { EVV_EVENT_LIST_LIMIT, type EvvReadScope, eventInScope, visitInScope } from "./read-scope";
+
+/** The §4.1 route-5 list filters. Every one narrows; none widens the caller's {@link EvvReadScope}. */
+export interface EvvEventFilter {
+  readonly visit?: string;
+  readonly clinician?: string;
+  readonly patient?: string;
+  readonly kind?: EvvEventKind;
+  /** ISO instants bounding `capturedAt` (inclusive). */
+  readonly from?: string;
+  readonly to?: string;
+  readonly gpsQuality?: string;
+}
 
 // ── view shapes returned to the route layer (coordinate-free except the team-location read, D10) ──────────
 export interface CheckResultView {
@@ -514,22 +527,27 @@ export class EvvRouteService implements EvvAbacResolver {
     };
   }
 
-  listEvents(
-    orgId: string,
-    f: { visit?: string; clinician?: string; patient?: string; kind?: EvvEventKind },
-  ): EvvEventDto[] {
+  listEvents(orgId: string, f: EvvEventFilter, scope: EvvReadScope): EvvEventDto[] {
+    const from = f.from ? Date.parse(f.from) : null;
+    const to = f.to ? Date.parse(f.to) : null;
     return this.events
-      .filter((e) => e.organizationId === orgId)
+      .filter((e) => e.organizationId === orgId && eventInScope(e, scope))
       .filter((e) => (f.visit ? e.visitId === f.visit : true))
       .filter((e) => (f.clinician ? e.postingMembershipId === f.clinician : true))
       .filter((e) => (f.patient ? e.patientId === f.patient : true))
       .filter((e) => (f.kind ? e.kind === f.kind : true))
+      .filter((e) => (f.gpsQuality ? e.gpsQuality === f.gpsQuality : true))
+      .filter((e) => (from === null ? true : Date.parse(e.capturedAt) >= from))
+      .filter((e) => (to === null ? true : Date.parse(e.capturedAt) <= to))
+      .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt))
+      .slice(0, EVV_EVENT_LIST_LIMIT)
       .map((e) => this.toEventDto(e));
   }
 
-  getEvent(orgId: string, eventId: string): EvvEventDto {
+  getEvent(orgId: string, eventId: string, scope: EvvReadScope): EvvEventDto {
     const e = this.events.find((x) => x.organizationId === orgId && x.id === eventId);
-    if (!e) throw new NotFoundError("evv_event", eventId);
+    // An event outside the caller's scope is ABSENT, indistinguishable from one that does not exist.
+    if (!e || !eventInScope(e, scope)) throw new NotFoundError("evv_event", eventId);
     return this.toEventDto(e);
   }
 
@@ -617,8 +635,10 @@ export class EvvRouteService implements EvvAbacResolver {
     };
   }
 
-  bracketForVisit(orgId: string, visitId: string): EvvBracketDto {
-    this.requireVisit(orgId, visitId);
+  bracketForVisit(orgId: string, visitId: string, scope: EvvReadScope): EvvBracketDto {
+    const visit = this.requireVisit(orgId, visitId);
+    // A visit outside the caller's scope is ABSENT, indistinguishable from one that does not exist.
+    if (!visitInScope(visit, scope)) throw new NotFoundError("visit", visitId);
     const evts = this.events.filter(
       (e) => e.organizationId === orgId && e.visitId === visitId && e.supersededByEventId === null,
     );

@@ -35,6 +35,7 @@ import {
   registerDocumentRoutes,
   registerVerifiedUploadRoutes,
 } from "../src/modules/22-documents/index";
+import { createDocumentScopeGuards } from "../src/modules/22-documents/routes/write-scope";
 
 function headerAuth(request: FastifyRequest): void {
   const user = request.headers["x-test-user"];
@@ -342,7 +343,11 @@ describe("M22-T07 — document routes (§4.1, §4.6 RBAC gating)", () => {
       },
     };
     const { app } = makeServer();
-    registerVerifiedUploadRoutes(app, verifiedUpload);
+    registerVerifiedUploadRoutes(
+      app,
+      verifiedUpload,
+      createDocumentScopeGuards({ service: sharedBackend.service }),
+    );
 
     const first = await app.inject({
       method: "DELETE",
@@ -455,6 +460,76 @@ describe("M22-T07 — document routes (§4.1, §4.6 RBAC gating)", () => {
     it("accepts the patient's own admission", async () => {
       expect((await upload({ patientId: PATIENT, admissionId: ADMISSION })).statusCode).toBe(201);
     });
+  });
+
+  describe("#1410 — /document-uploads enforces the same target checks", () => {
+    const UPLOAD_ID = "b6032e5c-c3c6-4d6c-8ece-452b39b29734";
+    /** A server whose upload service only records what got past the scope checks. */
+    const uploadServer = (stored: {
+      targetDocumentId: string | null;
+      patientId: string | null;
+    }) => {
+      const reached: string[] = [];
+      const { app } = makeServer();
+      registerVerifiedUploadRoutes(
+        app,
+        {
+          async initiate() {
+            reached.push("initiate");
+            return { uploadId: UPLOAD_ID, uploadUrl: "u", requiredHeaders: {}, expiresAt: "e" };
+          },
+          async complete({ authorize }) {
+            await authorize?.({ ...stored, admissionId: null });
+            reached.push("complete");
+            return { documentId: DOC, versionId: VERSION, versionNumber: 1 };
+          },
+          async abort() {},
+        },
+        createDocumentScopeGuards({ service: sharedBackend.service }),
+      );
+      return { app, reached };
+    };
+    const cases = [
+      ["a patient off the caseload", null, PATIENT_OFF, 404],
+      ["a new version of an off-caseload patient's document", DOC_OFF_CASELOAD, PATIENT_OFF, 404],
+      ["an off-caseload held document (404, not 403)", DOC_OFF_CASELOAD_HOLD, PATIENT_OFF, 404],
+      ["a new version of a held document", DOC_HOLD, PATIENT, 403],
+      ["the caseload patient", null, PATIENT, 201],
+      ["a new version on the caseload", DOC, PATIENT, 201],
+    ] as const;
+
+    it.each(cases)(
+      "initiate and complete: %s",
+      async (_name, targetDocumentId, patientId, status) => {
+        const { app, reached } = uploadServer({ targetDocumentId, patientId });
+        const initiated = await app.inject({
+          method: "POST",
+          url: "/api/v1/document-uploads",
+          headers: { ...RN, "idempotency-key": `up1410-${Math.random()}` },
+          payload: {
+            mode: targetDocumentId ? "new_version" : "new_document",
+            ...(targetDocumentId ? { targetDocumentId } : {}),
+            patientId,
+            retentionClass: "clinical_record",
+            aggregateType: "encounter",
+            title: "Visit note",
+            mimeType: "application/pdf",
+            byteSize: 10,
+            sha256Hex: "a".repeat(64),
+          },
+        });
+        const completed = await app.inject({
+          method: "POST",
+          url: `/api/v1/document-uploads/${UPLOAD_ID}/complete`,
+          headers: { ...RN, "idempotency-key": `done1410-${Math.random()}` },
+          payload: {},
+        });
+        const ok = status === 201;
+        expect(initiated.statusCode).toBe(status);
+        expect(completed.statusCode).toBe(ok ? 200 : status);
+        expect(reached).toEqual(ok ? ["initiate", "complete"] : []);
+      },
+    );
   });
 
   it("POST /documents and /documents/:id/versions require an Idempotency-Key (GAP-068 follow-up)", async () => {

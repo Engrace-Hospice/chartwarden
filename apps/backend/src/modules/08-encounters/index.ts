@@ -153,12 +153,15 @@ export * from "./gate/index";
 // `hearthnote_assembled_output.layer1_cipher` / `final_cipher` (#122).
 export {
   type EncounterTenantKeyProvider,
+  HEARTHNOTE_SEAL_SCHEME_ENV,
+  type HearthnoteCipherOptions,
   type HearthnoteCiphers,
   type HearthnoteEnvelopeCipher,
   type HearthnoteFreeTextCipher,
   createHearthnoteCiphers,
   createHearthnoteFreeTextCipher,
   createHearthnoteNarrativeCipher,
+  hearthnoteSealSchemeFromEnv,
 } from "./hearthnote-crypto";
 export {
   type InHomeRespiteBillingProjection,

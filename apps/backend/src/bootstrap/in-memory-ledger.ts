@@ -15,7 +15,9 @@
 //   · production (or CHARTWARDEN_INMEM_ASSERT=enforce anywhere): REFUSE TO BOOT, naming every binding.
 //   · everywhere else (or CHARTWARDEN_INMEM_ASSERT=warn as the audit's one-iteration rollback in
 //     production): log the full list loudly and continue — dev keeps working while Phase 1
-//     (TASK-002/003/004) burns the list down to empty.
+//     (TASK-002/003/004) burns the list down to empty. A production `warn` needs
+//     CHARTWARDEN_INMEM_ASSERT_REASON (bootstrap/env.ts) and leaves one critical audit row per boot
+//     (in-memory-assert-relaxation.ts).
 // A db-less boot is NOT asserted: the in-memory slice is the documented test/dev-slice posture.
 //
 // The ledger is deliberately additive-only within a boot: a note records that a fallback was
@@ -59,6 +61,26 @@ export class InMemoryBindingError extends Error {
 /** How the assertion reacts to a non-empty ledger on a db boot. */
 export type InMemoryAssertMode = "enforce" | "warn";
 
+/** The flag that picks the mode, the written reason a production `warn` needs, and the values the flag understands (any other enforces). */
+export const INMEM_ASSERT_ENV = "CHARTWARDEN_INMEM_ASSERT";
+export const INMEM_ASSERT_REASON_ENV = "CHARTWARDEN_INMEM_ASSERT_REASON";
+export const INMEM_ASSERT_REASON_MIN_LENGTH = 12;
+export const INMEM_ASSERT_REASON_MAX_LENGTH = 200;
+export const INMEM_ASSERT_MODES: readonly InMemoryAssertMode[] = ["enforce", "warn"];
+
+/**
+ * The operator's written reason for a production `warn`: control characters become spaces, the text is trimmed and cut one
+ * character past the maximum (an over-long reason is still seen as over-long), empty when none. It is stored in an append-only
+ * audit row and logged, so env.ts refuses an over-long or identifier-shaped one before the boot gets here.
+ */
+export function inMemoryAssertReason(env: { CHARTWARDEN_INMEM_ASSERT_REASON?: string }): string {
+  return (
+    env.CHARTWARDEN_INMEM_ASSERT_REASON?.replace(/\p{Cc}+/gu, " ")
+      .trim()
+      .slice(0, INMEM_ASSERT_REASON_MAX_LENGTH + 1) ?? ""
+  );
+}
+
 /**
  * Resolve the assertion mode. `CHARTWARDEN_INMEM_ASSERT` wins when set (`enforce` anywhere,
  * `warn` as the audit's sanctioned one-iteration rollback in production); otherwise
@@ -79,26 +101,29 @@ export function resolveInMemoryAssertMode(env: {
  * The TASK-001 boot assertion. Call after ALL wiring (bootSeams + registerModuleRoutes) and
  * before `listen()`. No-op when no DB client is present (the in-memory slice is the documented
  * db-less posture). With a DB client and a non-empty ledger: throw in `enforce` mode, log the
- * full list in `warn` mode. Either way the list is never silent.
+ * full list in `warn` mode. Either way the list is never silent. Returns how many bindings the
+ * boot was let continue past (0 when none or db-less), so a production `warn` can be audited
+ * (in-memory-assert-relaxation.ts).
  */
 export function assertNoInMemoryBindingsOnDbBoot(opts: {
   dbPresent: boolean;
   env?: { CHARTWARDEN_INMEM_ASSERT?: string; NODE_ENV?: string };
   /** Injected sink for the warn path (default console.warn) — testable, PHI-free by construction. */
   warn?: (message: string) => void;
-}): void {
-  if (!opts.dbPresent) return;
+}): number {
+  if (!opts.dbPresent) return 0;
   const pending = inMemoryBindingNotes();
-  if (pending.length === 0) return;
+  if (pending.length === 0) return 0;
   const lines = pending.map((n) => `  · [${n.kind}] ${n.label} → ${n.task}`);
   const message = `${pending.length} in-memory binding(s) are standing behind production contracts on a DATABASE_URL boot — each one fakes success against a per-process Map (production-readiness audit TASK-001):\n${lines.join("\n")}`;
   const mode = resolveInMemoryAssertMode(opts.env ?? process.env);
   if (mode === "enforce") {
     throw new InMemoryBindingError(
-      `Refusing to boot — ${message}\nSet CHARTWARDEN_INMEM_ASSERT=warn for the audit's one-iteration rollback.`,
+      `Refusing to boot — ${message}\nSet ${INMEM_ASSERT_ENV}=warn and ${INMEM_ASSERT_REASON_ENV} (the change ticket and why) to continue; the boot audits the relaxation.`,
     );
   }
   (opts.warn ?? console.warn)(`⚠️  ${message}`);
+  return pending.length;
 }
 
 /** Test-only: clear the ledger between cases. */

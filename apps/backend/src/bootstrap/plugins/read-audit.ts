@@ -155,14 +155,21 @@ function disclosedPatientIds(cfg: RouteReadAuditEmit, payload: unknown): string[
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OMITTED_FILTER_VALUE = "[omitted]";
 
-/** The query as recorded on a list-read audit row: `omit`ted keys keep their name but lose their value. */
+/** Query keys that carry a typed search term on every list route. Their value is content, so no route can opt back in. */
+const SEARCH_TERM_FILTER_KEYS = ["q", "search"] as const;
+
+/**
+ * The query as recorded on a list-read audit row: a search term's value (`q`, `search`) and any key the route
+ * `omit`s keep their name but lose their value, so the row still shows the filter was used.
+ */
 export function listAuditFilter(
   query: unknown,
   omit: readonly string[] | undefined,
 ): Record<string, unknown> | undefined {
   if (!query || typeof query !== "object") return undefined;
   const filter = { ...(query as Record<string, unknown>) };
-  for (const key of omit ?? []) if (key in filter) filter[key] = OMITTED_FILTER_VALUE;
+  for (const key of [...SEARCH_TERM_FILTER_KEYS, ...(omit ?? [])])
+    if (key in filter) filter[key] = OMITTED_FILTER_VALUE;
   return filter;
 }
 

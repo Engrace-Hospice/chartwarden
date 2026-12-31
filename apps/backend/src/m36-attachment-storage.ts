@@ -110,6 +110,15 @@ export function createM22BackedAttachmentStorage(stores: {
         // Never rendered inline: a download, typed as the stored allowlisted type.
         responseOverrides: { contentDisposition: "attachment", contentType: mimeType },
       }),
+    putObject: ({ organizationId, objectKey, mimeType, bytes, signal }) =>
+      stores.internalStore.putObject({
+        bucket: bucketOf(organizationId),
+        objectKey,
+        bytes,
+        // With a mimeType the store also enforces the SHA-256 server-side, so the object verifies like a presigned upload.
+        mimeType,
+        ...(signal ? { signal } : {}),
+      }),
     destroyObject: ({ organizationId, objectKey, signal }) =>
       stores.internalStore.destroyAllVersions({
         bucket: bucketOf(organizationId),
@@ -180,6 +189,7 @@ export function createRefusingAttachmentStorage(): AttachmentStoragePort {
     presignUpload: () => Promise.reject(degraded()),
     inspect: () => Promise.reject(degraded()),
     readBytes: () => Promise.reject(degraded()),
+    putObject: () => Promise.reject(degraded()),
     presignDownload: () => Promise.reject(degraded()),
     destroyObject: () => Promise.reject(degraded()),
   };

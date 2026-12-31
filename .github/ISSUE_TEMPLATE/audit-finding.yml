@@ -6,6 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Do not put a security or PHI finding in a public issue.** Report it privately through the
+        repository's Security tab: **Report a vulnerability** (GitHub private vulnerability reporting).
+
         **A finding needs a reproduction** — a failing command, a failing test you wrote, a query
         result, or a cited `file:line` you traced end to end. A plausible reading of the code is a
         suspicion, not a finding; suspicions belong in the audit file, not here.

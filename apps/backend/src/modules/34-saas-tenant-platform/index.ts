@@ -130,6 +130,15 @@ export {
   createSupportSessionPorts,
   patientBelongsToOrganizationOver,
 } from "./jobs/support-session-ports";
+// `tenant.provision` without the external gateway (opt-in; single-VPS): in-process invitation delivery + the gate.
+export {
+  type LocalProvisioningDecision,
+  type LocalProvisioningPrerequisites,
+  M34LocalProvisioningError,
+  createLocalInvitationDelivery,
+  m34ProvisionJobCapabilities,
+  resolveLocalProvisioning,
+} from "./local-provisioning";
 export {
   type TenantAccountIdentityFacts,
   readTenantAccountIdentityFactsOnTx,

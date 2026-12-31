@@ -20,6 +20,14 @@ import type { MemberAdminActor } from "../member-admin";
 import type { QuietHoursConfig, RoutingMap } from "../resolution";
 import type { MessageSearchService } from "../search/message-search";
 import type {
+  AttentionCounters,
+  AttentionHistoryPage,
+  AttentionInboxFilter,
+  AttentionInboxItem,
+  AttentionInboxPage,
+  AttentionPageAnchor,
+} from "./attention";
+import type {
   AlertCategory,
   AlertRecipientResolver,
   AlertSeverity,
@@ -453,6 +461,26 @@ export interface MessagingRouteService extends MessageReactionPinService, Messag
   // ── alerts (§4.2) ─────────────────────────────────────────────────────────────────────────
   /** The actor's recent alerts with delivery status (§4.2 GET /alerts/inbox). */
   alertInbox(orgId: string, userId: string): Promise<AlertInboxItem[]>;
+  /** Additive, bounded attention projection over alerts delivered to this actor. */
+  attentionInbox(
+    orgId: string,
+    userId: string,
+    input: {
+      readonly after: AttentionPageAnchor | null;
+      readonly limit: number;
+      readonly filter?: AttentionInboxFilter;
+    },
+  ): Promise<AttentionInboxPage>;
+  /** Authoritative actor-scoped alert counts; unsupported domain sources remain explicitly marked. */
+  attentionCounters(orgId: string, userId: string): Promise<AttentionCounters>;
+  attentionItem(orgId: string, userId: string, attentionId: string): Promise<AttentionInboxItem>;
+  attentionHistory(
+    orgId: string,
+    userId: string,
+    attentionId: string,
+    input: { readonly after: AttentionPageAnchor | null; readonly limit: number },
+  ): Promise<AttentionHistoryPage>;
+  markAttentionRead(orgId: string, userId: string, attentionId: string): Promise<void>;
   /** Mark one alert as read for the current actor. Idempotent. */
   markAlertRead(orgId: string, userId: string, alertId: string): Promise<void>;
   /** Mark every unread alert delivered to the current actor as read. Idempotent. */

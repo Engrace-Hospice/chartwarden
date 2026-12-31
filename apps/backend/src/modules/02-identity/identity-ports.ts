@@ -24,6 +24,8 @@
 // controls. The external-collaborator link carries a `patientId` *scope* (not a clinical
 // record); M3's caseload ABAC predicate (deny-stubbed here) governs which patient an actor
 // may scope a link to.
+
+import type { MfaRequirement } from "@chartwarden/auth";
 import type { DbClient } from "@chartwarden/db";
 import {
   requireRequestContext,
@@ -32,6 +34,8 @@ import {
 } from "@chartwarden/tenancy";
 import type { HttpRequestContext } from "@chartwarden/types";
 import type { FastifyRequest } from "fastify";
+
+export type MfaDenialReason = "not_enrolled" | "not_verified";
 
 /**
  * The transactional-outbox port M2's route files publish `m2.*` events through. Takes no `tx` at the call
@@ -540,12 +544,6 @@ export function decideOrgBoundedDeactivation(
  */
 export interface UserIdentityReader {
   emailOf(userId: string): Promise<string | null> | string | null;
-  /**
-   * GAP-009 — record that `userId` proved control of their mailbox. Called on accept AFTER the
-   * invitation email matched the account's email: the one-time token only ever reached that address, so
-   * redeeming it IS the verification. Idempotent.
-   */
-  markEmailVerified(userId: string): Promise<void> | void;
 }
 
 /** Disables a user's credentials everywhere (full offboard §7.5). */
@@ -813,7 +811,11 @@ export interface IdentityRouteDeps {
       sessionId: string;
       organizationId: string;
       membershipId: string;
-    }): Promise<{ satisfied: boolean; requirement: string; reason?: string }>;
+    }): Promise<{
+      satisfied: boolean;
+      requirement: MfaRequirement;
+      reason?: MfaDenialReason;
+    }>;
     /**
      * CW-AC-45 - told, before the 403, that this attempt to bind an organization was refused. This is the usual FIRST
      * refusal (a password-only admin cannot bind), which the authenticate hook never sees because the session is not
@@ -1109,15 +1111,8 @@ export function createInMemoryInvitationStore(
 /** In-memory {@link UserIdentityReader} seeded with `userId → email` (slice/test). */
 export function createInMemoryUserIdentityReader(
   emails: Readonly<Record<string, string>> = {},
-): UserIdentityReader & { isVerified(userId: string): boolean } {
-  const verified = new Set<string>();
-  return {
-    emailOf: (userId) => emails[userId] ?? null,
-    markEmailVerified: (userId) => {
-      verified.add(userId);
-    },
-    isVerified: (userId) => verified.has(userId),
-  };
+): UserIdentityReader {
+  return { emailOf: (userId) => emails[userId] ?? null };
 }
 
 /** A funeral-home magic link's default lifetime: 72 hours (M2 spec §3.6 — "72 hr default (configurable)"). */
