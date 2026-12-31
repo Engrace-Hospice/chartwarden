@@ -1,5 +1,5 @@
 // apps/backend/src/modules/24-billing-medicaid/outbox-consumers/m25-remittance.ts — F-172 (#248, m24
-// group): the `mark-claim-paid` / `mark-claim-denied` actions M24's own `M24_SUBSCRIPTION_MAP`
+// group): the `mark-claim-paid` / `mark-claim-denied` / `mark-claim-recouped` actions M24's own `M24_SUBSCRIPTION_MAP`
 // (`consumers/subscription-map.ts`) has named since F-140, with real handlers (`handleClaimPaid`/
 // `handleClaimDenied`) that had no `M24ConsumerStore` implementation anywhere — the deferred-consumer
 // group's own reason. This file is the LIVE `OutboxConsumerBinding` (the F-165 `m24-revalidate-triggers.ts`
@@ -14,10 +14,8 @@
 // M23's existing consumer does not interrupt Medicare's delivery, and a Medicaid claim id never resolves
 // against M23's `claim` table (`claim_not_found`) the same way a Medicare claim id never resolves here.
 //
-// ONLY `remittance_paid` / `remittance_denied` are handled — `medicaid_claim_state` has no
-// `remittance_partial_paid` counterpart in `MEDICAID_CLAIM_TRANSITIONS` and `m25.remittance
-// .claim_partial_paid` / `.claim_recouped` declare only `m23` (never `m24`), so those two topics are not
-// subscribed here at all — matching the catalog exactly, not merely a subset of M23's four.
+// Partial payments remain outside M24's state machine. Recoupments are retained as same-state,
+// append-only financial reconciliation evidence; they never imply that an adjustment is complete.
 import { type DbClient, schema } from "@chartwarden/db";
 import { medicaidClaimMachine } from "@chartwarden/medicaid-adapters";
 import { CONSUMER_USER_ID } from "@chartwarden/shared/route-kit";
@@ -34,6 +32,7 @@ const M24_REMITTANCE_TRANSITION_BY_TOPIC = {
   "m25.remittance.claim_paid": "remittance_paid",
   "m25.remittance.claim_denied": "remittance_denied",
 } as const;
+const M24_RECOUPMENT_TOPIC = "m25.remittance.claim_recouped";
 
 type M24RemittanceTopic = keyof typeof M24_REMITTANCE_TRANSITION_BY_TOPIC;
 type M24RemittanceTransitionEvent = (typeof M24_REMITTANCE_TRANSITION_BY_TOPIC)[M24RemittanceTopic];
@@ -106,9 +105,75 @@ export function buildM24RemittanceConsumer(deps: M24RemittanceConsumerDeps): Out
   return {
     consumerName: "m24.m25-remittance",
     consumerModule: "m24",
-    eventTypes: Object.keys(M24_REMITTANCE_TRANSITION_BY_TOPIC),
+    eventTypes: [...Object.keys(M24_REMITTANCE_TRANSITION_BY_TOPIC), M24_RECOUPMENT_TOPIC],
     async handle(event: DispatchableOutboxEvent): Promise<void> {
       // Route BEFORE opening a transaction (the M21/M33 back-ref precedent).
+      if (event.eventType === M24_RECOUPMENT_TOPIC) {
+        const p = (event.payload ?? {}) as Record<string, unknown>;
+        const claimId = payloadStringOrUndefined(p.claimId);
+        const remittanceAdviceId = payloadStringOrUndefined(p.remittanceAdviceId);
+        const remittanceLineId = payloadStringOrUndefined(p.remittanceLineId);
+        if (!claimId || !remittanceAdviceId || !remittanceLineId) {
+          throw new Error("m24.m25-remittance: recoupment event is missing its claim correlation");
+        }
+        const organizationId = event.organizationId;
+        const reason = `remittance_recouped:${remittanceAdviceId}:${remittanceLineId}`;
+        await withOrgContext(
+          deps.db,
+          { organizationId, userId: CONSUMER_USER_ID },
+          async (scoped) => {
+            const tx = scoped as unknown as DbClient;
+            const C = schema.medicaidClaim;
+            const SH = schema.medicaidClaimStateHistory;
+            const [claim] = await tx
+              .select()
+              .from(C)
+              .where(and(eq(C.id, claimId), eq(C.organizationId, organizationId)))
+              .limit(1)
+              .for("update");
+            if (!claim) {
+              deps.onSkipped?.({
+                reason: "claim_not_found",
+                eventType: event.eventType,
+                organizationId,
+                claimId,
+              });
+              return;
+            }
+            const [prior] = await tx
+              .select({ id: SH.id })
+              .from(SH)
+              .where(
+                and(
+                  eq(SH.organizationId, organizationId),
+                  eq(SH.medicaidClaimId, claimId),
+                  eq(SH.reason, reason),
+                ),
+              )
+              .limit(1);
+            if (prior) {
+              deps.onSkipped?.({
+                reason: "already_applied",
+                eventType: event.eventType,
+                organizationId,
+                claimId,
+                currentState: claim.state,
+              });
+              return;
+            }
+            await tx.insert(SH).values({
+              organizationId,
+              medicaidClaimId: claimId,
+              fromState: claim.state,
+              toState: claim.state,
+              reason,
+              triggerSource: "consumer",
+              actorMembershipId: null,
+            });
+          },
+        );
+        return;
+      }
       if (!isM24RemittanceTopic(event.eventType)) return;
       const p = (event.payload ?? {}) as Record<string, unknown>;
       const claimId = payloadStringOrUndefined(p.claimId);

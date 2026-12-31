@@ -58,6 +58,11 @@ describe("medicaid_claim machine", () => {
 
   it("rejects illegal transitions without throwing and reports terminals", () => {
     expect(claim.reduce("PAID", "begin_validation").error).toBe("INVALID_TRANSITION");
+    expect(
+      claim.MEDICAID_CLAIM_TRANSITIONS.some((transition) =>
+        ["replacement_accepted", "void_accepted"].includes(String(transition.event)),
+      ),
+    ).toBe(false);
     expect(claim.isTerminal("REPLACED")).toBe(true);
     expect(claim.isTerminal("VOIDED")).toBe(true);
     expect(claim.isTerminal("ABANDONED")).toBe(true);

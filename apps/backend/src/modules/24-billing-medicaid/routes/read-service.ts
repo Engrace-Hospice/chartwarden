@@ -27,6 +27,16 @@ export interface ClaimView {
   programResolutionSnapshot: unknown;
   medicareClaimId: string | null;
   rbArrangementId: string | null;
+  /** Present on adjustment drafts; the original claim remains the active owner until verified completion. */
+  replacesClaimId?: string | null;
+  /** Set only by a future authoritative adjustment-completion path, never on draft preparation. */
+  replacedByClaimId?: string | null;
+  /** A directly linked local successor draft; this does not represent payer completion. */
+  adjustmentSuccessor?: { id: string; tob: string; state: string } | null;
+  /** More than one direct successor exists; the operator must reconcile lineage. */
+  adjustmentLineageConflict?: boolean;
+  /** True when M25 published a recoupment for this claim; M24 does not infer a reversal or release. */
+  financialReconciliationRequired?: boolean;
   medicaidClaimControlNumber: string;
   state: string;
   version: number;

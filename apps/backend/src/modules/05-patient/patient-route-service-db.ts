@@ -1088,14 +1088,13 @@ export function createDbPatientRouteService(
   // A write keyed by a patient id must see that patient under the caller's org (RLS). The child tables'
   // policies only compare their own organization_id, so without this a caller could attach a row — and
   // publish an event — for another tenant's patient id.
-  const assertPatientVisible = async (tx: Tx, patientId: string): Promise<void> => {
-    const found = (await tx
-      .select({ id: P.id })
-      .from(P)
-      .where(eq(P.id, patientId))
-      .limit(1)) as Array<{
-      id: string;
-    }>;
+  const assertPatientVisible = async (
+    tx: Tx,
+    patientId: string,
+    lockForUpdate = false,
+  ): Promise<void> => {
+    const query = tx.select({ id: P.id }).from(P).where(eq(P.id, patientId)).limit(1);
+    const found = (await (lockForUpdate ? query.for("update") : query)) as Array<{ id: string }>;
     if (!found[0]) throw new NotFoundError("patient");
   };
 
@@ -1113,7 +1112,10 @@ export function createDbPatientRouteService(
       ]);
     }
     return withOrgContext(db, { organizationId, userId: actorUserId }, async (tx) => {
-      await assertPatientVisible(tx, patientId);
+      // Match the M5 PatientAddressReader's transaction-bound FOR SHARE lock. M24 holds that shared
+      // namespace lock while it reads the effective residence window; address rotation takes the
+      // exclusive side before changing primary spans, preventing a residence phantom mid-release.
+      await assertPatientVisible(tx, patientId, true);
       const today = new Date().toISOString().slice(0, 10);
       if (address.isPrimary) {
         await tx

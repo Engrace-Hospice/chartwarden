@@ -31,6 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createDbClient, schema } from "@chartwarden/db";
+import { deriveMedicaidControlNumber } from "@chartwarden/medicaid-adapters";
 import { withOrgContext } from "@chartwarden/tenancy";
 import type { ParsedRemittanceAdvice, X12WorkerResult } from "@chartwarden/x12-835-client";
 import { eq } from "drizzle-orm";
@@ -50,6 +51,8 @@ import {
   buildM24RemittanceConsumer,
   registerM24PublishedSeams,
 } from "../src/modules/24-billing-medicaid/index";
+import { buildDrizzleM24ReadService } from "../src/modules/24-billing-medicaid/routes/read-service-drizzle";
+import { buildDrizzleM24WriteService } from "../src/modules/24-billing-medicaid/routes/write-service-drizzle";
 import {
   M25_OUTBOX_EVENTS,
   PAYEE_UNCHECKED,
@@ -76,6 +79,9 @@ const CLAIM = {
   redelivered: "00000000-0000-0000-0000-0000000c7103",
   notLegal: "00000000-0000-0000-0000-0000000c7104",
   crossTenant: "00000000-0000-0000-0000-0000000c7105",
+  recouped: "00000000-0000-0000-0000-0000000c7106",
+  voidable: "00000000-0000-0000-0000-0000000c7107",
+  lineageMismatch: "00000000-0000-0000-0000-0000000c7108",
 } as const;
 
 function buildRawEdi(isa13: string, st02: string): string {
@@ -108,6 +114,7 @@ describe.skipIf(!DB_URL)(
   () => {
     let admin: Client;
     let handle: ReturnType<typeof createDbClient>;
+    let secondAppHandle: ReturnType<typeof createDbClient>;
     let publisher: ReturnType<typeof buildTxOutboxPublisher>;
     let dispatcher: ReturnType<typeof createOutboxDispatcher>;
     let peA: string;
@@ -292,9 +299,44 @@ describe.skipIf(!DB_URL)(
         state: "ACK_ACCEPTED",
         controlNumber: "CN-XTEN",
       });
+      await seedMedicaidClaim({
+        id: CLAIM.recouped,
+        orgId: ORG_A,
+        providerEntityId: peA,
+        state: "PAID",
+        controlNumber: "CN-RECOUP",
+      });
+      const voidableControl = deriveMedicaidControlNumber({
+        ccn: "711111",
+        serviceState: "OR",
+        serviceFrom: "2026-01-01",
+        claimId: CLAIM.voidable,
+        attemptIndex: 0,
+      });
+      await seedMedicaidClaim({
+        id: CLAIM.voidable,
+        orgId: ORG_A,
+        providerEntityId: peA,
+        state: "PAID",
+        controlNumber: voidableControl,
+      });
+      await seedMedicaidClaim({
+        id: CLAIM.lineageMismatch,
+        orgId: ORG_A,
+        providerEntityId: peA,
+        state: "PAID",
+        controlNumber: "CN-LINEAGE-MISMATCH",
+      });
+      await admin.query(
+        `INSERT INTO medicaid_claim_state_history
+         (organization_id, medicaid_claim_id, from_state, to_state, reason, trigger_source)
+         VALUES ($1,$2,'ACK_ACCEPTED','PAID','remittance_paid','consumer')`,
+        [ORG_A, CLAIM.voidable],
+      );
 
       await admin.query(`ALTER ROLE chartwarden_app LOGIN PASSWORD '${LIVE_APP_ROLE_PASSWORD}'`);
       handle = createDbClient({ connectionString: appRoleUrl(DB_URL as string) });
+      secondAppHandle = createDbClient({ connectionString: appRoleUrl(DB_URL as string) });
 
       const catalog = buildBootOutboxCatalog([
         M23_OUTBOX_EVENTS,
@@ -337,6 +379,7 @@ describe.skipIf(!DB_URL)(
 
     afterAll(async () => {
       await handle?.close();
+      await secondAppHandle?.close();
       if (admin) await admin.end();
     });
 
@@ -403,6 +446,181 @@ describe.skipIf(!DB_URL)(
         [CLAIM.denied],
       );
       expect(events.rows[0].payload.denialCodes).toEqual(["16", "97"]);
+    });
+
+    it("a recoupment is retained idempotently as unresolved financial reconciliation without changing claim state", async () => {
+      skips.length = 0;
+      const lineId = "00000000-0000-0000-0000-0000000f71e6";
+      const payload = {
+        claimId: CLAIM.recouped,
+        remittanceAdviceId: ADVICE,
+        remittanceLineId: lineId,
+        patientId: null,
+        recoupedAmount: "125.00",
+        recoupedAmountCents: 12500,
+        serviceFrom: null,
+        serviceTo: null,
+        postedAt: "2026-03-04T05:06:07.000Z",
+      };
+      await postAndDrain(ORG_A, "m25.remittance.claim_recouped", payload);
+      expect((await loadMedicaidClaim(CLAIM.recouped))?.state).toBe("PAID");
+      expect(await historyFor(CLAIM.recouped)).toEqual([
+        expect.objectContaining({
+          from_state: "PAID",
+          to_state: "PAID",
+          trigger_source: "consumer",
+          actor_membership_id: null,
+          reason: `remittance_recouped:${ADVICE}:${lineId}`,
+        }),
+      ]);
+
+      await postAndDrain(ORG_A, "m25.remittance.claim_recouped", payload);
+      expect(await historyFor(CLAIM.recouped)).toHaveLength(1);
+      expect(skips).toContainEqual({
+        module: "m24",
+        reason: "already_applied",
+        claimId: CLAIM.recouped,
+      });
+    });
+
+    it("serializes concurrent void preparation on the original claim and never stamps completion", async () => {
+      const adapters = {
+        adapterForState: () => ({ replacementTob: () => "817", voidTob: () => "818" }),
+      };
+      const serviceA = buildDrizzleM24WriteService(
+        handle.db,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        adapters,
+      );
+      const serviceB = buildDrizzleM24WriteService(
+        secondAppHandle.db,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        adapters,
+      );
+      const actor = {
+        organizationId: ORG_A,
+        userId: MEMBER,
+        membershipId: MEMBER,
+        roles: [],
+      };
+
+      await admin.query("BEGIN");
+      await admin.query("SELECT id FROM medicaid_claim WHERE id=$1 FOR UPDATE", [CLAIM.voidable]);
+      const outcomes = Promise.allSettled([
+        serviceA.voidClaim(actor, CLAIM.voidable, {
+          expectedVersion: 1,
+          reason: "Payer remittance review requires a local cancellation draft.",
+        }),
+        serviceB.voidClaim(actor, CLAIM.voidable, {
+          expectedVersion: 1,
+          reason: "Payer remittance review requires a local cancellation draft.",
+        }),
+      ]);
+      const observer = new Client({ connectionString: DB_URL });
+      await observer.connect();
+      let waiting = 0;
+      try {
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          const result = await observer.query(
+            `SELECT count(*)::int AS count FROM pg_stat_activity
+             WHERE usename='chartwarden_app' AND wait_event_type='Lock'
+               AND query LIKE '%medicaid_claim%'`,
+          );
+          waiting = result.rows[0]?.count ?? 0;
+          if (waiting >= 2) break;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+      } finally {
+        await observer.end();
+        await admin.query("COMMIT");
+      }
+
+      const settled = await outcomes;
+      expect(waiting).toBeGreaterThanOrEqual(2);
+      expect(settled.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+      const rejected = settled.find((outcome) => outcome.status === "rejected");
+      expect(rejected).toMatchObject({
+        status: "rejected",
+        reason: { code: "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS", statusCode: 409 },
+      });
+      const successors = await admin.query(
+        "SELECT id FROM medicaid_claim WHERE replaces_claim_id=$1 AND organization_id=$2",
+        [CLAIM.voidable, ORG_A],
+      );
+      const predecessor = await admin.query(
+        "SELECT state, replaced_by_claim_id FROM medicaid_claim WHERE id=$1",
+        [CLAIM.voidable],
+      );
+      expect(successors.rows).toHaveLength(1);
+      expect(predecessor.rows[0]).toEqual({ state: "PAID", replaced_by_claim_id: null });
+      const claimDetail = await buildDrizzleM24ReadService(handle.db).getClaim(
+        actor,
+        CLAIM.voidable,
+      );
+      expect(claimDetail).toMatchObject({
+        state: "PAID",
+        replacedByClaimId: null,
+        adjustmentSuccessor: { id: successors.rows[0].id, tob: "818", state: "DRAFT" },
+        adjustmentLineageConflict: false,
+      });
+    });
+
+    it("quarantines a successor whose persisted claim identity differs from its predecessor", async () => {
+      const mismatchedSuccessorId = randomUUID();
+      await admin.query(
+        `INSERT INTO medicaid_claim (
+           id, organization_id, provider_entity_id, patient_id, patient_payer_id, admission_id,
+           service_state, kind, tob, service_from, service_to, state_plan_code_id,
+           state_plan_code_snapshot, medicaid_claim_control_number, state, replaces_claim_id,
+           created_by_membership_id, updated_by_membership_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,'OR','hospice_only','818','2026-01-01','2026-01-31',$7,
+           'PLAN-1','CN-MISMATCHED-SUCCESSOR','DRAFT',$8,$9,$9)`,
+        [
+          mismatchedSuccessorId,
+          ORG_A,
+          peA,
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          randomUUID(),
+          CLAIM.lineageMismatch,
+          MEMBER,
+        ],
+      );
+      const detail = await buildDrizzleM24ReadService(handle.db).getClaim(
+        {
+          organizationId: ORG_A,
+          userId: MEMBER,
+          membershipId: MEMBER,
+          roles: [],
+        },
+        CLAIM.lineageMismatch,
+      );
+      expect(detail).toMatchObject({
+        adjustmentSuccessor: null,
+        adjustmentLineageConflict: true,
+      });
+      expect(detail?.adjustmentSuccessor).toBeNull();
     });
 
     it("a second 835 line posting the same outcome is a settled skip, not a retry storm", async () => {

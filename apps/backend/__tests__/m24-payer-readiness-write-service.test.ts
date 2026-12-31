@@ -292,7 +292,14 @@ describe("successor claims (TOB 817 / 818)", () => {
     serviceTo: "2026-02-28",
     serviceState: "OR",
   };
-  const originalClaim = () => ({
+  const originalClaim = (
+    extra: {
+      state?: string;
+      replacedByClaimId?: string | null;
+      replacesClaimId?: string | null;
+      tob?: string;
+    } = {},
+  ) => ({
     id: ORIGINAL,
     organizationId: ORG,
     providerEntityId: PE,
@@ -302,7 +309,7 @@ describe("successor claims (TOB 817 / 818)", () => {
     admissionId: "b4000000-0000-4000-8000-000000000001",
     serviceState: "OR",
     kind: "hospice_only",
-    tob: "811",
+    tob: extra.tob ?? "811",
     serviceFrom: new Date("2026-02-01T00:00:00.000Z"),
     serviceTo: new Date("2026-02-28T00:00:00.000Z"),
     statePlanCodeId: "b5000000-0000-4000-8000-000000000001",
@@ -323,7 +330,9 @@ describe("successor claims (TOB 817 / 818)", () => {
       claimId: ORIGINAL,
       attemptIndex: 0,
     }),
-    state: "ACK_ACCEPTED",
+    state: extra.state ?? "ACK_ACCEPTED",
+    replacedByClaimId: extra.replacedByClaimId ?? null,
+    replacesClaimId: extra.replacesClaimId ?? null,
     version: 3,
   });
   const adapters = {
@@ -333,27 +342,156 @@ describe("successor claims (TOB 817 / 818)", () => {
     }),
   };
 
-  it.each(["replaceClaim", "voidClaim"] as const)(
-    "%s carries the verified program identity onto the successor",
-    async (method) => {
-      const fake = createFakeDb({
-        select: [[originalClaim()]],
-        insert: [
-          (s: RecordedStatement) => [
-            { ...(s.values as object), version: 1, createdAt: new Date(), updatedAt: new Date() },
-          ],
-          [],
+  it("prepares a void from remittance evidence without changing the original owner or back-link", async () => {
+    const fake = createFakeDb({
+      select: [
+        [originalClaim({ state: "PAID" })],
+        [{ id: "a6000000-0000-4000-8000-000000000002" }],
+        [],
+      ],
+      insert: [
+        (s: RecordedStatement) => [
+          { ...(s.values as object), version: 1, createdAt: new Date(), updatedAt: new Date() },
         ],
-      });
-      const service = serviceOver(fake, undefined, adapters);
-      await service[method](actor, ORIGINAL, { expectedVersion: 3, reason: "x".repeat(40) });
-      expect(fake.of("insert", C)[0]?.values).toMatchObject({
-        replacesClaimId: ORIGINAL,
-        medicaidProgramKind: "ffs_open_card",
-        canonicalPayerId: PAYER,
-        programAssignmentId: ASSIGNMENT,
-        programResolutionSnapshot: snapshot,
-      });
-    },
-  );
+        [],
+      ],
+    });
+    const service = serviceOver(fake, undefined, adapters);
+    const result = await service.voidClaim(actor, ORIGINAL, {
+      expectedVersion: 3,
+      reason: "Payer remittance review found an original claim that needs cancellation.",
+    });
+    expect(result.tob).toBe("818");
+    expect(fake.of("insert", C)[0]?.values).toMatchObject({
+      replacesClaimId: ORIGINAL,
+      medicaidProgramKind: "ffs_open_card",
+      canonicalPayerId: PAYER,
+      programAssignmentId: ASSIGNMENT,
+      programResolutionSnapshot: snapshot,
+    });
+    expect(fake.of("update", C)).toEqual([]);
+  });
+
+  it("refuses local adjustment preparation outside the actor's provider scope", async () => {
+    const fake = createFakeDb({ select: [[originalClaim({ state: "PAID" })]] });
+    const scopedActor = { ...actor, providerEntityIds: [] };
+    await expect(
+      serviceOver(fake, undefined, adapters).voidClaim(scopedActor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Payer remittance review found an original claim that needs cancellation.",
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(fake.of("insert", C)).toEqual([]);
+  });
+
+  it("requires a server-reviewed reconstruction digest before preparing a replacement", async () => {
+    const fake = createFakeDb({ select: [[originalClaim({ state: "PAID" })]] });
+    await expect(
+      serviceOver(fake, undefined, adapters).replaceClaim(actor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Corrected claim requested after payer review confirmed an error.",
+        previewDigest: "",
+      }),
+    ).rejects.toMatchObject({
+      code: "MEDICAID_REPLACEMENT_PREVIEW_REQUIRED",
+      statusCode: 409,
+    });
+    expect(fake.of("insert", C)).toEqual([]);
+    expect(fake.of("update", C)).toEqual([]);
+  });
+
+  it("does not treat a technical acknowledgment as payer adjudication for void preparation", async () => {
+    const fake = createFakeDb({ select: [[originalClaim({ state: "ACK_ACCEPTED" })]] });
+    await expect(
+      serviceOver(fake, undefined, adapters).voidClaim(actor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Payer remittance review found an original claim that needs cancellation.",
+      }),
+    ).rejects.toMatchObject({
+      code: "MEDICAID_VOID_REQUIRES_ADJUDICATED_CLAIM",
+      statusCode: 409,
+    });
+    expect(fake.of("insert", C)).toEqual([]);
+  });
+
+  it("requires the M25 remittance history row before preparing a void", async () => {
+    const fake = createFakeDb({ select: [[originalClaim({ state: "PAID" })], []] });
+    await expect(
+      serviceOver(fake, undefined, adapters).voidClaim(actor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Payer remittance review found an original claim that needs cancellation.",
+      }),
+    ).rejects.toMatchObject({
+      code: "MEDICAID_VOID_REMITTANCE_EVIDENCE_MISSING",
+      statusCode: 409,
+    });
+    expect(fake.of("insert", C)).toEqual([]);
+  });
+
+  it("refuses a void while a recorded remittance recoupment remains unresolved", async () => {
+    const fake = createFakeDb({
+      select: [
+        [originalClaim({ state: "PAID" })],
+        [{ id: "a6000000-0000-4000-8000-000000000002" }],
+        [{ id: "a6000000-0000-4000-8000-000000000003" }],
+      ],
+    });
+    await expect(
+      serviceOver(fake, undefined, adapters).voidClaim(actor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Payer remittance review found an original claim that needs cancellation.",
+      }),
+    ).rejects.toMatchObject({
+      code: "MEDICAID_VOID_FINANCIAL_RECONCILIATION_REQUIRED",
+      statusCode: 409,
+    });
+    expect(fake.of("insert", C)).toEqual([]);
+    expect(fake.of("update", C)).toEqual([]);
+  });
+
+  it("refuses a second successor instead of forking an adjustment chain", async () => {
+    const fake = createFakeDb({
+      select: [
+        [originalClaim({ state: "PAID" })],
+        [{ id: "a6000000-0000-4000-8000-000000000002" }],
+        [],
+        [{ id: "a6000000-0000-4000-8000-000000000003" }],
+      ],
+    });
+    await expect(
+      serviceOver(fake, undefined, adapters).voidClaim(actor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Payer remittance review found an original claim that needs cancellation.",
+      }),
+    ).rejects.toMatchObject({
+      code: "MEDICAID_ADJUSTMENT_SUCCESSOR_EXISTS",
+      statusCode: 409,
+    });
+    expect(fake.of("insert", C)).toEqual([]);
+    expect(fake.of("update", C)).toEqual([]);
+  });
+
+  it("refuses to create a successor from an existing adjustment claim", async () => {
+    const fake = createFakeDb({
+      select: [
+        [
+          originalClaim({
+            state: "PAID",
+            tob: "818",
+            replacesClaimId: "b9000000-0000-4000-8000-000000000001",
+          }),
+        ],
+      ],
+    });
+    await expect(
+      serviceOver(fake, undefined, adapters).voidClaim(actor, ORIGINAL, {
+        expectedVersion: 3,
+        reason: "Payer review requires reconciliation of an existing adjustment record.",
+      }),
+    ).rejects.toMatchObject({
+      code: "MEDICAID_ADJUSTMENT_CHAIN_UNSUPPORTED",
+      statusCode: 409,
+    });
+    expect(fake.of("insert", C)).toEqual([]);
+  });
 });

@@ -6,6 +6,21 @@ its full description there. Newest first.
 
 ---
 
+## 2026-12-09 — Safe Room & Board draft abandonment (M24, #1072 L2)
+
+**Route:** `POST /api/v1/medicaid-claims/{id}/abandon`. It now requires a fresh step-up and accepts
+an optional JSON `reason`; for a claim with Room & Board lines, supply 40–500 characters without
+clinical details or patient identifiers. `If-Match` and `Idempotency-Key` are required for the
+mutation. R&B reservation release is limited to never-submitted `DRAFT`, `FAILED_VALIDATION`, and
+`READY` claims with no submission, acknowledgment, adjudication, Medicare-primary, replacement,
+void, or successor evidence. The operation returns the claim in `ABANDONED` plus an optional
+`roomAndBoardRelease` summary (`releasedDayCount`, `billableDayCount`, `excludedDayCount`, and
+`voidedDayCount`). It retains historical lines and prices and re-evaluates all owned days in the
+same transaction. An ambiguous ownership footprint or unresolved current clinical, arrangement, or
+residence evidence refuses the whole operation. Existing non-R&B abandonment behavior is unchanged.
+
+---
+
 ## 2026-11-29 — Professional licence roster: step-up and no self-grant (M17, CW-AC-46 follow-up)
 
 **No new route and no changed field; two existing routes refuse more.** The roster is what the visit-create credential gate trusts and the HOPE signer-licence check (CW-AC-46, #1206) reads, so recording or revoking a licence is now a guarded act.

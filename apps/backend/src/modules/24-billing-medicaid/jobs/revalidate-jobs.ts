@@ -490,6 +490,12 @@ export async function runMedicaidRevalidate(
   }
 
   for (const claim of claims) {
+    // A locally prepared TOB 817/818 is not an ordinary claim awaiting validation. Background
+    // source-change revalidation must not turn its reconstructed representation into READY; the
+    // replacement-specific review compares it with its predecessor and never authorizes dispatch.
+    if (claim.replacesClaimId !== null || claim.tob === "817" || claim.tob === "818") {
+      continue;
+    }
     const lineRows = await tx
       .select()
       .from(L)

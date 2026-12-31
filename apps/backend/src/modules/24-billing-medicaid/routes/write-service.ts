@@ -65,12 +65,29 @@ export interface AssemblyPreviewClaimKind {
   payerPolicy: "permitted" | "blocked" | "unresolved";
   reasonCode: string | null;
 }
+export interface AssemblyPreviewRbCompleteness {
+  status: "complete" | "incomplete" | "blocked" | "unresolved";
+  expectedEligibleDayCount: number;
+  availableEligibleDayCount: number;
+  missingExpectedDayCount: number;
+  excludedDayCount: number;
+  nonBillableDayCount: number;
+  assignedDayCount: number;
+  unresolvedDayCount: number;
+  missingExpectedDays: readonly string[];
+  excludedDays: readonly { serviceDate: string; reasonCode: string }[];
+  nonBillableDays: readonly { serviceDate: string; reasonCode: string }[];
+  assignedDays: readonly string[];
+  unresolvedDays: readonly { serviceDate: string; reasonCode: string }[];
+  detailsTruncated: boolean;
+}
 export interface AssemblyPreviewArrangement {
   id: string;
   facilityName: string;
   effectiveFrom: string;
   effectiveTo: string | null;
   billableDayCount: number;
+  rbDayCompleteness: AssemblyPreviewRbCompleteness;
   status: "candidate" | "blocked" | "unresolved";
   reasonCode: string | null;
 }
@@ -248,10 +265,65 @@ export interface SubmitClaimInput {
 export interface ReplaceClaimInput {
   expectedVersion: number | null;
   reason: string;
+  /** Digest returned by the read-only replacement preview; rechecked in the creation transaction. */
+  previewDigest: string;
+}
+
+export interface ReplacementPreviewLine {
+  readonly lineNumber: number;
+  readonly serviceDate: string;
+  readonly revenueCode: string;
+  readonly qCode: string;
+  readonly levelOfCare: string;
+  readonly units: number;
+  readonly rateAtAssemblyCents: number;
+  readonly chargesCents: number;
+  readonly rbDayId: string | null;
+}
+
+export interface ReplacementPreviewView {
+  readonly status: "reviewable" | "blocked";
+  readonly originalClaimId: string;
+  readonly originalVersion: number;
+  readonly originalState: string;
+  readonly replacementTob: string | null;
+  readonly previewDigest: string | null;
+  readonly externalQualification: "not_qualified";
+  readonly originalLines: readonly ReplacementPreviewLine[];
+  readonly proposedLines: readonly ReplacementPreviewLine[];
+  readonly originalChargesCents: number | null;
+  /** M24 has no retained M25 payment amount projection; unknown stays null rather than zero. */
+  readonly originalPaidAmountCents: number | null;
+  readonly proposedChargesCents: number | null;
+  readonly retainedDays: readonly string[];
+  readonly removedDays: readonly string[];
+  readonly addedDays: readonly string[];
+  readonly unresolvedDates: readonly string[];
+  readonly changedLines: readonly {
+    readonly rbDayId: string;
+    readonly fields: readonly string[];
+  }[];
+  readonly blockers: readonly { readonly code: string; readonly message: string }[];
+  readonly persistedSuccessor: { readonly id: string; readonly state: string } | null;
 }
 export interface VoidClaimInput {
   expectedVersion: number | null;
   reason: string;
+}
+export interface AbandonClaimInput {
+  expectedVersion: number | null;
+  /** Required for a Room & Board draft release; ignored by the legacy non-R&B path. */
+  reason?: string;
+}
+export interface RbDayReleaseSummary {
+  releasedDayCount: number;
+  billableDayCount: number;
+  excludedDayCount: number;
+  voidedDayCount: number;
+}
+export interface AbandonClaimResult extends ClaimView {
+  /** Present only when this operation released Room & Board reservations. */
+  roomAndBoardRelease?: RbDayReleaseSummary;
 }
 export interface ApplyOverrideInput {
   reason: string;
@@ -399,12 +471,13 @@ export interface M24WriteService {
   validateClaim(actor: M24Actor, claimId: string): Promise<{ validationRunId: string }>;
   submitClaim(actor: M24Actor, claimId: string, input: SubmitClaimInput): Promise<ClaimView>;
   replaceClaim(actor: M24Actor, claimId: string, input: ReplaceClaimInput): Promise<ClaimView>;
+  previewReplacementClaim?(actor: M24Actor, claimId: string): Promise<ReplacementPreviewView>;
   voidClaim(actor: M24Actor, claimId: string, input: VoidClaimInput): Promise<ClaimView>;
   abandonClaim(
     actor: M24Actor,
     claimId: string,
-    expectedVersion: number | null,
-  ): Promise<ClaimView>;
+    input: AbandonClaimInput,
+  ): Promise<AbandonClaimResult>;
   applyOverride(
     actor: M24Actor,
     resultId: string,

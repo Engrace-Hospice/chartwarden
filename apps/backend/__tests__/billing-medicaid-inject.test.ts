@@ -716,7 +716,7 @@ const NONE_HEADERS = {
   "x-test-pe": PE,
 };
 
-function makeServer() {
+function makeServer(options: { readonly stepUpFresh?: boolean } = {}) {
   const backend = createM24Backend();
 
   const grantStore = createInMemoryEffectivePermissionStore([
@@ -742,7 +742,7 @@ function makeServer() {
 
   // A FRESH predicate registry per server (the M11-T06 precedent): the §4.8 predicates M24 owns, built
   // over THIS backend's resolver, plus a permissive `step_up_recent` stub so the submit/replace/void/
-  // override/activate/terminate/credential-admin/platform-admin routes' `requireStepUp` gate has a real
+  // override/activate/terminate/credential-admin/platform-admin/abandon routes' `requireStepUp` gate has a real
   // PASSING path in this file (see the file banner).
   const reg = createPredicateRegistry();
   for (const [name, predicate] of Object.entries(
@@ -750,7 +750,7 @@ function makeServer() {
   )) {
     reg.register(name, predicate);
   }
-  reg.register("step_up_recent", async () => true);
+  reg.register("step_up_recent", async () => options.stepUpFresh ?? true);
   registerAbacRegistry(reg);
 
   const app = buildServer({ authenticate: headerAuth, security: { rateLimitEnabled: false } });
@@ -798,6 +798,29 @@ describe("M24 route smoke — the M1 boundary", () => {
       payload: {},
     });
     expect(res.statusCode).toBe(422);
+    await app.close();
+  });
+
+  it("requires fresh step-up before abandoning a Medicaid claim", async () => {
+    const { app } = makeServer({ stepUpFresh: false });
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/medicaid-claims/${CLAIM}/abandon`,
+      headers: { ...SUPER_HEADERS, ...IDEMP("abandon-no-step-up"), ...IFM },
+      payload: { reason: REASON },
+    });
+    expect(res.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("preserves bodyless legacy abandonment requests for claim-aware service handling", async () => {
+    const { app } = makeServer();
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/medicaid-claims/${CLAIM}/abandon`,
+      headers: { ...SUPER_HEADERS, ...IDEMP("abandon-no-body"), ...IFM },
+    });
+    expect(res.statusCode).toBe(200);
     await app.close();
   });
 });
@@ -900,8 +923,8 @@ const ROUTE_CASES: readonly RouteCase[] = [
     label: "10 POST /medicaid-claims/:id/abandon",
     method: "POST",
     url: `/api/v1/medicaid-claims/${CLAIM}/abandon`,
-    headers: { ...SUPER_HEADERS, ...IDEMP("k10") },
-    payload: {},
+    headers: { ...SUPER_HEADERS, ...IDEMP("k10"), ...IFM },
+    payload: { reason: REASON },
     expectStatus: 200,
   },
   {
@@ -1203,6 +1226,18 @@ describe("GAP-145 — M24 claim / R&B authorization is provider-entity scoped", 
       headers: SUPER_HEADERS,
     });
     expect(res.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("POST /abandon refuses an actor scoped to a different provider entity", async () => {
+    const { app } = makeServer();
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/v1/medicaid-claims/${CLAIM}/abandon`,
+      headers: { ...OTHER_PE_HEADERS, ...IDEMP("g145-abandon"), ...IFM },
+      payload: { reason: REASON },
+    });
+    expect(res.statusCode).toBe(404);
     await app.close();
   });
 

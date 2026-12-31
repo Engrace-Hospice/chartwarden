@@ -1,11 +1,11 @@
 {
   "totals": {
-    "routes": 2180,
-    "enriched": 2180,
+    "routes": 2181,
+    "enriched": 2181,
     "deficit": 0,
     "mutating": 1250,
     "mutatingNoBody": 1,
-    "gets": 876,
+    "gets": 877,
     "getsNoResponse": 10
   },
   "modules": [
@@ -231,12 +231,12 @@
     },
     {
       "module": "24-billing-medicaid",
-      "routes": 48,
-      "enriched": 48,
+      "routes": 49,
+      "enriched": 49,
       "deficit": 0,
       "mutating": 28,
       "mutatingNoBody": 0,
-      "gets": 18,
+      "gets": 19,
       "getsNoResponse": 0
     },
     {

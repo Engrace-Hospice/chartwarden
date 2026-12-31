@@ -538,7 +538,7 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
 
   // ── M24 — Medicaid claim acknowledgment letter ───────────────────────────────────────────────────────
 
-  it("Medicaid submission fails closed with no letter request, and an acknowledgment-letter render request still renders", async () => {
+  it("Medicaid submission fails closed before adapter dispatch, while an independently published acknowledgment letter renders", async () => {
     const claimId = randomUUID();
     const submissionId = randomUUID();
     await admin.query(
@@ -570,6 +570,7 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
       [submissionId, ORG_A, claimId, providerOf[ORG_A]],
     );
 
+    let adapterSubmitCalls = 0;
     const fakeAdapter: MedicaidAdapter = {
       state: "OR",
       vendor: "fake-mmis",
@@ -593,15 +594,18 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
         channel: "direct_mmis",
         mcoId: null,
       }),
-      submit: async () => ({
-        result: "accepted_sync",
-        vendorTransactionId: "vendor-tx-1",
-        ack277ca: {
-          kind: "sync_277ca",
-          outcome: "accepted",
-          payerClaimControlNumber: "PAYER-MCD-1",
-        },
-      }),
+      submit: async () => {
+        adapterSubmitCalls += 1;
+        return {
+          result: "accepted_sync",
+          vendorTransactionId: "vendor-tx-1",
+          ack277ca: {
+            kind: "sync_277ca",
+            outcome: "accepted",
+            payerClaimControlNumber: "PAYER-MCD-1",
+          },
+        };
+      },
       poll: async () => {
         throw new Error("not used in this test");
       },
@@ -672,7 +676,11 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
     // false for every route): the worker records the refusal and never reaches the adapter, so it emits
     // no acknowledgment and no letter request.
     const emitted = await outboxFor(claimId);
+    expect(adapterSubmitCalls).toBe(0);
     expect(emitted.map((e) => e.type)).toEqual(["m24.medicaid_claim.submission_failed"]);
+    expect(emitted.map((e) => e.type)).not.toContain(
+      "m24.medicaid_billing.document_render_requested",
+    );
     const failure = (
       await admin.query(
         `SELECT payload->>'reason' AS reason FROM outbox_event
@@ -681,10 +689,16 @@ describe.skipIf(!DB_URL)("F-144 — M13/M23/M24/M25 render-request producers, LI
       )
     ).rows[0];
     expect(failure.reason).toMatch(/^MEDICAID_/);
-    const submission = (
-      await admin.query("SELECT result FROM medicaid_submission WHERE id=$1", [submissionId])
-    ).rows[0];
-    expect(submission.result).toBe("transport_failure");
+    const claim = await admin.query("SELECT state FROM medicaid_claim WHERE id=$1", [claimId]);
+    const submission = await admin.query(
+      "SELECT result, error_code FROM medicaid_submission WHERE id=$1",
+      [submissionId],
+    );
+    expect(claim.rows[0].state).toBe("SUBMITTED");
+    expect(submission.rows[0]).toMatchObject({
+      result: "transport_failure",
+      error_code: "MEDICAID_PROGRAM_UNRESOLVED",
+    });
     expect(await documentsFor(claimId)).toHaveLength(0);
 
     // The render side is still proven: the producer (`publishAcknowledgmentLetterRequest`, not exported and
