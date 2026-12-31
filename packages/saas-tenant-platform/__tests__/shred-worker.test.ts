@@ -99,6 +99,8 @@ function makeShredPorts(
     verifyThrows?: Error;
     /** What the gateway claims it deleted. */
     objectsDeleted?: number;
+    /** The eraser-set guard refuses with this error (default: ready). */
+    notReady?: Error;
   } = {},
 ) {
   const calls: string[] = [];
@@ -198,6 +200,10 @@ function makeShredPorts(
     },
     assertCertApprovedAndNoHold: async () => {
       calls.push("assertCertApprovedAndNoHold");
+    },
+    assertEraserSetReady: async () => {
+      calls.push("assertEraserSetReady");
+      if (opts.notReady) throw opts.notReady;
     },
   };
 
@@ -563,6 +569,69 @@ describe("M34 §3.5 — the key is destroyed only after the storage scope is ver
 
     expect(result.outcome).toBe("destroyed");
     expect(count(retry.calls, "destructive.destroyTenantKeyRing")).toBe(1);
+  });
+});
+
+describe("M34 — the shred refuses to start unless the eraser set is ready", () => {
+  it("records the block and calls no eraser, storage or key port, and writes no phase marker", async () => {
+    const notReady = new Error("eraser set not ready");
+    const { ports, calls, log } = makeShredPorts({ notReady });
+
+    await expect(runTenantShred(JOB, ports)).rejects.toBe(notReady);
+
+    expect(log).toEqual([]);
+    expect(calls).toEqual([
+      "keyRing.findByTenantAccountId",
+      "keyRing.listDestructionLog",
+      "assertCertApprovedAndNoHold",
+      "assertEraserSetReady",
+      "audit.recordDestructionBlocked:eraser_set_not_ready",
+    ]);
+  });
+
+  it("asks again on a replay whose erasers completed, and destroys neither storage nor key", async () => {
+    const notReady = new Error("eraser set not ready");
+    const { ports, calls, log } = makeShredPorts({
+      notReady,
+      seedLog: [{ destructionPhase: SHRED_PHASES.erasersComplete }],
+    });
+
+    await expect(runTenantShred(JOB, ports)).rejects.toBe(notReady);
+
+    expect(log).toHaveLength(1);
+    expect(calls).toEqual([
+      "keyRing.findByTenantAccountId",
+      "keyRing.listDestructionLog",
+      "assertCertApprovedAndNoHold",
+      "assertEraserSetReady",
+      "audit.recordDestructionBlocked:eraser_set_not_ready",
+    ]);
+  });
+
+  it("does not ask when the ring is destroyed but its marker rolled back with the job", async () => {
+    const { ports, calls } = makeShredPorts({
+      notReady: new Error("eraser set not ready"),
+      ring: makeRing({ destroyedAt: FIXED_NOW, currentDekKekWrappedCiphertext: null }),
+    });
+
+    await expect(runTenantShred(JOB, ports)).resolves.toMatchObject({ outcome: "destroyed" });
+
+    expect(calls).not.toContain("assertEraserSetReady");
+  });
+
+  it("does not ask once the key is already destroyed, so the certificate can still be filed", async () => {
+    const { ports, calls } = makeShredPorts({
+      notReady: new Error("eraser set not ready"),
+      seedLog: [
+        { destructionPhase: SHRED_PHASES.erasersComplete },
+        { destructionPhase: SHRED_PHASES.minioDestroyed },
+        { destructionPhase: SHRED_PHASES.deksZeroized },
+      ],
+    });
+
+    await expect(runTenantShred(JOB, ports)).resolves.toMatchObject({ outcome: "destroyed" });
+
+    expect(calls).not.toContain("assertEraserSetReady");
   });
 });
 

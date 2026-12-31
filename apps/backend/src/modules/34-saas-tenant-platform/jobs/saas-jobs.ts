@@ -65,7 +65,10 @@ import { sql } from "drizzle-orm";
 import { getSeam } from "../../../bootstrap/index";
 import { upsertRepeatingJob } from "../../../bootstrap/queue-scheduler";
 import { acceptBaseUrlForOrg, mintInvitationToken } from "../invitation-token";
-import { createTenantShredEraserCallback } from "../shred-eraser-adapter";
+import {
+  assertTenantShredEraserSetReady,
+  createTenantShredEraserCallback,
+} from "../shred-eraser-adapter";
 import { assertM34ShredPreflight } from "../shred-preflight";
 import { createTenantExportBundleSink } from "../tenant-export-bundle-sink";
 import { recordExportRefusal } from "./export-blocked-alert";
@@ -596,6 +599,7 @@ export function buildM34WorkerPorts(deps: M34WorkerDeps): {
   };
   const shred: ShredWorkerPorts = {
     now,
+    assertEraserSetReady: async () => assertTenantShredEraserSetReady(),
     keyRing: keyRingRepo,
     erasers: shredErasers,
     destructive: shredDestructive,

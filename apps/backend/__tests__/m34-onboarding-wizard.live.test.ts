@@ -26,7 +26,11 @@ import {
 import { createDbClient } from "@chartwarden/db";
 import type { AlertEmitter } from "@chartwarden/messaging";
 import { OnboardingRepository } from "@chartwarden/saas-tenant-platform";
-import { registerPlatformJob, withPlatformContext } from "@chartwarden/tenancy";
+import {
+  registerPlatformJob,
+  runWithRequestContext,
+  withPlatformContext,
+} from "@chartwarden/tenancy";
 import { ChartWardenError, type ResolvedActor, STEP_UP_POLICY } from "@chartwarden/types";
 import { sql } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
@@ -4755,5 +4759,46 @@ describe.skipIf(!DB_URL)("M34 onboarding wizard v2, LIVE Postgres on the real ro
         resetRbacEngine();
       }
     });
+  });
+
+  it("a refused shred request leaves a data.destruction_blocked audit row, written by the real platform login", async () => {
+    const org = "99999999-9999-4999-8999-999999997709";
+    const certificate = "33333333-3333-4333-8333-333333337709";
+    await admin.query(
+      `INSERT INTO organization (id,slug,legal_name,display_name,status) VALUES ($1,'wiz-shred','Shred Hospice LLC','Shred Hospice','active')`,
+      [org],
+    );
+    await admin.query(
+      `INSERT INTO tenant_account (organization_id,status,legal_business_name,billing_contact_email,breach_notification_email)
+       VALUES ($1,'destruction_pending','Shred Hospice LLC','billing@shred.test','breach@shred.test')`,
+      [org],
+    );
+
+    await expect(
+      runWithRequestContext(
+        { organizationId: org, userId: OPS_USER, correlationId: "wiz-shred-refusal" },
+        () =>
+          backend().service.requestShred("wiz-shred", OPS_MEMBERSHIP, {
+            transitionReason: "retention window elapsed",
+            destructionCertificateId: certificate,
+          }),
+      ),
+    ).rejects.toMatchObject({ code: "SHRED_ERASER_SET_NOT_READY" });
+
+    const { rows } = await admin.query(
+      `SELECT organization_id, actor_user_id, correlation_id, outcome, severity, context FROM audit_event
+        WHERE event_type = 'data.destruction_blocked' AND resource_id = $1`,
+      [certificate],
+    );
+    expect(rows).toEqual([
+      {
+        organization_id: org,
+        actor_user_id: OPS_USER,
+        correlation_id: "wiz-shred-refusal",
+        outcome: "failure",
+        severity: "critical",
+        context: { actorMembershipId: OPS_MEMBERSHIP, reasonCode: "eraser_set_not_ready" },
+      },
+    ]);
   });
 });

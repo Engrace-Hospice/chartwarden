@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { EraserReceipt, ShredEraserCallbackPort } from "@chartwarden/saas-tenant-platform";
-import type { DataClass, DataEraser } from "@chartwarden/types";
+import { ChartWardenError, type DataClass, type DataEraser } from "@chartwarden/types";
 import { getEraser } from "../../bootstrap/erasers/registry";
 
 /**
@@ -48,6 +48,33 @@ export const TENANT_SHRED_ERASER_SUBJECT = {
   medicaid_billing_record: "patient",
   cap: "patient",
 } as const satisfies Record<DataClass, "organization" | "patient" | "sole_tenant_user">;
+
+/**
+ * The erase classes proven to work as production binds them. A tenant shred is refused while any class in
+ * {@link TENANT_SHRED_ERASER_SUBJECT} is missing here. Add a class only together with its live proof.
+ */
+export const TENANT_SHRED_PROVEN_ERASER_CLASSES: readonly DataClass[] = [];
+
+export class ShredEraserSetNotReady extends ChartWardenError {
+  constructor(readonly classes: readonly string[]) {
+    super(
+      "SHRED_ERASER_SET_NOT_READY",
+      `Shred refused before any erasure: the eraser set is not ready (classes: ${classes.join(", ")}). Nothing was deleted by this run.`,
+      409,
+    );
+    this.name = "ShredEraserSetNotReady";
+  }
+}
+
+/** Every readiness check a tenant shred passes before anything is queued or erased; further checks go here. */
+export function assertTenantShredEraserSetReady(
+  proven: readonly DataClass[] = TENANT_SHRED_PROVEN_ERASER_CLASSES,
+): void {
+  const unproven = Object.keys(TENANT_SHRED_ERASER_SUBJECT).filter(
+    (dataClass) => !(proven as readonly string[]).includes(dataClass),
+  );
+  if (unproven.length > 0) throw new ShredEraserSetNotReady(unproven);
+}
 
 export interface TenantShredSubjectEnumerator {
   patientIds(orgId: string): Promise<readonly string[]>;
