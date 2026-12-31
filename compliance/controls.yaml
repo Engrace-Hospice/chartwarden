@@ -143,7 +143,7 @@ controls:
       - file: apps/backend/src/modules/25-remittance/ingest/isolated-evaluator-server.ts
       - file: apps/backend/src/modules/25-remittance/ingest/claimmd-era-store.ts
       - file: apps/backend/__tests__/m25-rls-isolation.live.test.ts
-      - file: packages/db/migrations/1625_m40_physician_license_evidence.sql
+      - file: packages/db/migrations/1637_m40_physician_license_evidence.sql
       - file: apps/backend/__tests__/gap-173-m40-license.live.test.ts
       - script: test:gap-173:live
 
@@ -2496,7 +2496,7 @@ controls:
       # images; the live suite is the only guard. Parity with before: the M25, M28 and M34 audit functions scrub no object keys.
       - file: packages/db/migrations/1546_object_key_column_rename.sql
       - script: test:db:migrate:live
-      - file: packages/db/migrations/1625_m40_physician_license_evidence.sql
+      - file: packages/db/migrations/1637_m40_physician_license_evidence.sql
       - file: apps/backend/__tests__/gap-173-m40-license.live.test.ts
       - script: test:gap-173:live
 

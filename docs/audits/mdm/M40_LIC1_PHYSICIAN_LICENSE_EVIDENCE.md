@@ -14,7 +14,7 @@ This does not establish an automated state-board lookup. A human verifier must i
 
 ## Data and authorization
 
-Migration `1625_m40_physician_license_evidence.sql` creates `mdm_physician_license_evidence` with organization and canonical physician identity, state, optional license identifier, inclusive validity dates, verification status, source and provenance, verifier/recorder identity, and revision links. Foreign keys retain user identity. The table is forced through organization RLS. Existing expiry scanning and `mdm_license_record` rows are unchanged and never imply verification.
+Migration `1637_m40_physician_license_evidence.sql` creates `mdm_physician_license_evidence` with organization and canonical physician identity, state, optional license identifier, inclusive validity dates, verification status, source and provenance, verifier/recorder identity, and revision links. Foreign keys retain user identity. The table is forced through organization RLS. Existing expiry scanning and `mdm_license_record` rows are unchanged and never imply verification.
 
 Evidence rows are immutable except for a single supersession transition. New evidence supersedes the current row in the same organization, physician, and state chain. Revocation creates a new revoked revision. SQL triggers bind actors to the transaction context, prevent application-role creation or mutation of synthetic evidence, and write audit records with the license identifier scrubbed.
 
@@ -55,7 +55,7 @@ For routine or continuous home-care periods only, M5 returns state-only spans fr
 - Generated OpenAPI and `client:check`: **passed** using the already-installed primary-checkout `openapi-typescript` executable; no package installation was attempted.
 - Scripts-project TypeScript check was attempted and did not pass: 149 diagnostics arise from referenced package outputs and TSX source being pulled into the isolated scripts project without its JSX configuration. No diagnostics referenced the changed tenancy checker or OpenAPI enrichment. This broad project check is therefore reported as unavailable for this isolated worktree, not as a pass.
 
-The Postgres test used a fresh task-owned container on an internal Docker network and a test runner with only the synthetic database URL. It did not access the protected qualification databases. No genuine credentials were loaded. The selected migration ordinal, 1625, was checked against the full current migration inventory; there is no collision with the historical Stedi ordinals or current main.
+The Postgres test used a fresh task-owned container on an internal Docker network and a test runner with only the synthetic database URL. It did not access the protected qualification databases. No genuine credentials were loaded. The originally proposed migration ordinal, 1625, was checked against the full current migration inventory at that time; the centrally coordinated allocation is now 1637 (see the BIL-INT2C follow-up below).
 
 ## Remaining limits
 
@@ -70,4 +70,23 @@ Implementation is isolated in the task-owned M40 worktree and branch. The primar
 
 ## Review and publication
 
-An independent read-only code/security review reported no material findings. A compliance review identified that earlier test fixtures represented fabricated source evidence as genuine. The affected unit and disposable-Postgres tests were changed to avoid writing through the genuine verification workflow; route tests stub persistence; the live fixture carries explicit synthetic provenance and is accepted only in isolated-test composition. The compliance re-review confirmed the finding closed. PR #1406 is open and not Draft; at the time of the check, Secret and PHI scan, Compliance gates, and Repo-wide lint were in progress, with no completed failures. No Stedi or Claim.MD end-to-end qualification is claimed by this M40 change.
+An independent read-only code/security review reported no material findings. A compliance review identified that earlier test fixtures represented fabricated source evidence as genuine. The affected unit and disposable-Postgres tests were changed to avoid writing through the genuine verification workflow; route tests stub persistence; the live fixture carries explicit synthetic provenance and is accepted only in isolated-test composition. The compliance re-review confirmed the finding closed. PR #1406 is open and not Draft. Current review and check state is recorded in the BIL-INT2C follow-up below. No Stedi or Claim.MD end-to-end qualification is claimed by this M40 change.
+
+## BIL-INT2C synchronized source and migration allocation (2026-12-31)
+
+The PR branch was synchronized with `origin/main` at `1533af6a764c7ba306975266195f1dd3e5a3696b` by merge commit `4295e4d5826fe3c1b6c861b06a79e42507123ed9`. The deployed test-environment migration ledger was independently validated from the private CSV: 858 applied rows, SHA-256 `067752580b319a6d0d86dfdd9c427812bab4d7f5bc0e53171c504fc62a2778f8`, and highest applied ordinal 1636. It contains no applied migration at 1637, and the existing 1632–1636 filenames/checksums match current main. The two applied historical ordinal-1624 entries were preserved without renumbering.
+
+The M40 migration is now named `1637_m40_physician_license_evidence.sql`, the next slot after the verified applied ceiling and before the coordinated Stedi, Claim.MD, Billing, and reserved Clinical ranges. Its executable SQL is unchanged; the ordinal comment now matches the coordinated filename. The final SHA-256 is recorded with the integration allocation. The migration has not been run against the VPS. The filename reference was updated in this report, the M40 module specification, and the compliance evidence register.
+
+Follow-up focused verification on the synchronized branch:
+
+- `bun run test --maxWorkers=1 --no-file-parallelism packages/mdm/__tests__/physician-license-evidence.test.ts apps/backend/__tests__/mdm-routes.test.ts apps/backend/__tests__/mdm-seam.test.ts`: **3 files, 38 tests passed**.
+- `bun run test --maxWorkers=1 --no-file-parallelism apps/backend/src/modules/23-billing-medicare/__tests__/clinical-participants-names.test.ts`: **1 file, 6 tests passed**.
+- `bun run arch:migration-numbering`: passed; 858 migration files, including the repository's frozen historical duplicate pairs.
+- `bun run arch:migration-compat`: passed.
+- `bun run arch:compliance`: passed.
+- Changed-path `harness:phi-scan`: **4 files clean**.
+- `git diff --check`: passed.
+- Biome was attempted on the changed YAML and Markdown paths; Biome processed zero files because those extensions are outside its configured lint set. No TS/JS files changed in this follow-up.
+
+The existing unit and disposable-PostgreSQL qualification above remains the evidence for M40 persistence and RLS behavior. This follow-up did not rerun a live suite or any full-repository qualification. No database, application runtime, genuine credentials, or vendor transport was used.

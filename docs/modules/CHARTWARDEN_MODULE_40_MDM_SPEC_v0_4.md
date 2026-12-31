@@ -2144,7 +2144,7 @@ Five spec refinements worth recording:
 **Spec author:** Architecture (Fabrice V. Adjam, FabWebDev)
 **Date:** 2026-06-10
 **Decisions in force:** D1 through D12
-**Schema:** Existing canonical/overlay and supporting tables plus tenant-scoped `mdm_physician_license_evidence`; `mdm_license_record` remains expiry-only. Migrations `0040_mdm`, `0038_m40_v03_seams.sql`, and `1625_m40_physician_license_evidence.sql`.
+**Schema:** Existing canonical/overlay and supporting tables plus tenant-scoped `mdm_physician_license_evidence`; `mdm_license_record` remains expiry-only. Migrations `0040_mdm`, `0038_m40_v03_seams.sql`, and `1637_m40_physician_license_evidence.sql`.
 **Seams published:** `MdmEntityProvider` (omnibus), `BaaStatusProvider` (focused, with `asOf` time-travel + sendingFacility lookup)
 **Outbox consumers:** `m29.nppes.provider_synced`, `m29.nppes.provider_deactivated`, `m29.nppes_sync_run.completed`
 **Workflows:** §7.1–§7.8 plus W-M40-10 through W-M40-13
