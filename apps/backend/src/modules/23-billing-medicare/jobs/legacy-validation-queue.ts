@@ -114,6 +114,9 @@ export async function sweepLegacyValidationRunQueue(
   const legacy = new Queue(M23_LEGACY_VALIDATION_RUN_QUEUE, { connection });
   const target = new Queue(M23_QUEUES.validationRun, { connection });
   try {
+    // Never close a queue that is still connecting (`target` is unused when nothing moves): ioredis then raises an
+    // unhandled "Connection is closed" and the process exits during boot.
+    await Promise.all([legacy.waitUntilReady(), target.waitUntilReady()]);
     return await migrateLegacyValidationRunJobs(legacy, target);
   } finally {
     await Promise.all([legacy.close(), target.close()]);

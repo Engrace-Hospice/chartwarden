@@ -376,6 +376,7 @@ describe.skipIf(!DB_URL)("F-220 — M31 lazy telehealth room mint — LIVE Postg
       },
       roomCipher: cipher,
       events,
+      consentActive: async () => true,
       platformSwitchEnabled: async () => {
         if (switchState === "unreadable") throw new Error("flag store down");
         return switchState === "on";

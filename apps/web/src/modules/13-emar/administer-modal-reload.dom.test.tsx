@@ -1,7 +1,7 @@
 // #1449 -- a reload of the orders list (a new array) while the administer dialog is open. The five-rights ticks
 // belong to one order with one content: an identical reload keeps them, anything else clears them.
 import { ApiClientProvider, createApiClient } from "@chartwarden/ui";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { SessionProvider } from "../../shell/session";
@@ -157,13 +157,92 @@ describe("administer modal -- orders reload (#1449)", () => {
     expect(ticked()).toBe(0);
   });
 
-  it("starts over when the picked order is no longer listed", () => {
+  // #1453 -- a discontinued pick is never replaced by another drug; the user is told and picks again.
+  const gone = () => screen.queryByText(/no longer available/i);
+  const commitDisabled = () =>
+    (screen.getAllByRole("button", { name: "Record administration" }).at(-1) as HTMLButtonElement)
+      .disabled;
+  const expectNoPick = () => {
+    expect(medication().selectedOptions[0]?.textContent).toBe("Select a medication");
+    expect(gone()).not.toBeNull();
+    tickAll();
+    expect(commitDisabled()).toBe(true);
+  };
+
+  it("selects nothing and says so when the picked order is no longer listed", () => {
     const view = render(modal(bothOrders()));
     pickSecondAndFill();
     view.rerender(modal([order(FIRST_ID)]));
-    expect(medication().value).toBe(FIRST_ID);
     expect(ticked()).toBe(0);
     expect(notes().value).toBe("");
+    expectNoPick();
+  });
+
+  it("drops the notice once the user picks again", () => {
+    const view = render(modal(bothOrders()));
+    pickSecondAndFill();
+    view.rerender(modal([order(FIRST_ID)]));
+    fireEvent.change(medication(), { target: { value: FIRST_ID } });
+    expect(gone()).toBeNull();
+    tickAll();
+    expect(commitDisabled()).toBe(false);
+  });
+
+  it("does not pick a drug when the list comes back after being empty", () => {
+    const view = render(modal(bothOrders()));
+    pickSecondAndFill();
+    view.rerender(modal([]));
+    expect(gone()).not.toBeNull();
+    view.rerender(modal([order(FIRST_ID)]));
+    expectNoPick();
+  });
+
+  it("does not move when the selected dose disappears along with its order", () => {
+    const view = render(modal(bothOrders(), SECOND_ID));
+    view.rerender(modal([order(FIRST_ID)]));
+    expectNoPick();
+  });
+
+  it.each(["administer", "refuse"] as const)(
+    "never sends the dropped drug's scheduled dose with another drug (%s)",
+    async (intent) => {
+      const posts: Record<string, unknown>[] = [];
+      const fetch = async (input: RequestInfo | URL) => {
+        posts.push(JSON.parse(await (input as Request).clone().text()));
+        return new Response("{}", { status: 201 });
+      };
+      const dosed = (orders: ActiveMedicationOrder[]) => (
+        <ApiClientProvider client={createApiClient({ baseUrl: "http://localhost", fetch })}>
+          <SessionProvider session={SESSION}>
+            <AdministerModal
+              open
+              patientId={PATIENT}
+              orders={orders}
+              initialOrderId={SECOND_ID}
+              scheduledDoseId="dose-of-second"
+              intent={intent}
+              onClose={() => {}}
+              onRecorded={() => {}}
+            />
+          </SessionProvider>
+        </ApiClientProvider>
+      );
+      const view = render(dosed(bothOrders()));
+      view.rerender(dosed([order(FIRST_ID)]));
+      fireEvent.change(medication(), { target: { value: FIRST_ID } });
+      if (intent === "administer") tickAll();
+      const name = intent === "administer" ? "Record administration" : "Record refusal";
+      fireEvent.click(screen.getAllByRole("button", { name }).at(-1) as Element);
+      await waitFor(() => expect(posts.length).toBe(1));
+      expect(posts[0]?.medicationOrderId).toBe(FIRST_ID);
+      expect(posts[0]).not.toHaveProperty("scheduledDoseId");
+    },
+  );
+
+  it("keeps the picked drug when only the selected dose disappears", () => {
+    const view = render(modal(bothOrders(), SECOND_ID));
+    view.rerender(modal(bothOrders()));
+    expect(medication().value).toBe(SECOND_ID);
   });
 
   it("drops the picked order and its fields when the reloaded list is empty", () => {
@@ -187,10 +266,7 @@ describe("administer modal -- orders reload (#1449)", () => {
   it("never shows another drug, or allows a commit, for a pre-selected order that is not listed", () => {
     render(modal([order(FIRST_ID)], SECOND_ID));
     expect(medication().value).toBe(SECOND_ID);
-    expect(medication().selectedOptions[0]?.textContent).toBe("Select a medication");
-    tickAll();
-    const commit = screen.getAllByRole("button", { name: "Record administration" }).at(-1);
-    expect((commit as HTMLButtonElement).disabled).toBe(true);
+    expectNoPick();
   });
 
   it("clears the ticks when another medication is picked, and does not bring them back", () => {

@@ -69,7 +69,7 @@ export interface ConsentRevokedGrantCascadeConsumerDeps {
   /** GAP-159 - same-tx `m31.portal_access_grant.revoked` emit (absent in slice/tests). */
   readonly events?: M31EventEmitter;
   /** Ends the patient's open video visits when `telehealth_consent` is revoked (absent in slice/tests). */
-  readonly endTelehealthVisits?: (organizationId: string, patientId: string) => Promise<void>;
+  readonly endTelehealthVisits?: (organizationId: string, patientId: string) => Promise<unknown>;
   /**
    * GAP-171 — records M31's `m31_portal` ACK on M39's revocation cascade. Injected (the composition root binds
    * M39's org-explicit `recordCascadeAckForOrg`) so M31 never writes M39's `consent_revocation` table nor

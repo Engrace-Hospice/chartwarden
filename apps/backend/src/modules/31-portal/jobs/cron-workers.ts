@@ -79,7 +79,7 @@ export async function scheduleM31LateJoinWatchdogJob(
   return queue;
 }
 
-/** The every-minute Worker that ends open video visits while the platform video switch is off. */
+/** The every-minute Worker that ends open video visits: all while the video switch is off, else lapsed consent. */
 export function registerM31VendorSwitchOffWorker(
   deps: VendorSwitchOffSweepDeps & { readonly connection: ConnectionOptions },
 ): Worker {
@@ -89,7 +89,7 @@ export function registerM31VendorSwitchOffWorker(
     async () => {
       const result = await sweep();
       // Fail the job after every organization has had its turn, so anything left open raises the alert.
-      if (result.failed > 0) throw new Error(`video switch-off: ${result.failed} not closed`);
+      if (result.failed > 0) throw new Error(`video visit close: ${result.failed} not closed`);
       return result;
     },
     {

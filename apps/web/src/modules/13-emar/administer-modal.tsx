@@ -178,8 +178,12 @@ export function AdministerModal({
     setUnit(dose ? dose.unit : "");
   }
 
-  function resetForm(): void {
-    setOrderId(initialOrderId ?? orders[0]?.id ?? "");
+  // The picked order was dropped from a reload. Nothing is picked until the clinician picks again (#1453).
+  const [dropped, setDropped] = useState(false);
+
+  function resetForm(nextOrderId = initialOrderId ?? orders[0]?.id ?? ""): void {
+    setOrderId(nextOrderId);
+    setDropped(false);
     setAt(nowLocalInput());
     setNotes("");
     setConfirmed({});
@@ -194,19 +198,28 @@ export function AdministerModal({
     setBusy(false);
   }
 
-  // Reset per opening — a ceremony must never inherit the previous dose's fields.
+  // Reset per opening — a ceremony must never inherit the previous dose's fields. Not on `initialOrderId`:
+  // a reload that loses the selected dose would move an open form to another drug (#1453).
   // biome-ignore lint/correctness/useExhaustiveDependencies: per opening only, never per orders reload (#1449)
   useEffect(() => {
     if (open) resetForm();
-  }, [open, initialOrderId]);
+  }, [open]);
 
-  // The picked order left a (re)loaded list, or the first list arrived with nothing picked: start over.
+  // The picked order left a (re)loaded list: clear the form and pick nothing. A first list arriving with
+  // nothing picked yet still selects its first order.
   const listedId = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: judged on each orders reload and pick only
   useEffect(() => {
-    const dropped = order === null && listedId.current === orderId;
+    const left = order === null && listedId.current === orderId;
     listedId.current = order?.id ?? null;
-    if (open && (dropped || (orderId === "" && orders.length > 0))) resetForm();
+    if (!open) return;
+    if (left) {
+      resetForm("");
+      setRoute("");
+      setAmount("");
+      setUnit("");
+      setDropped(true);
+    } else if (!dropped && orderId === "" && orders.length > 0) resetForm();
   }, [orders, orderId]);
 
   // Route/dose/unit default from the selected order so the common case is a confirmation rather than
@@ -229,6 +242,7 @@ export function AdministerModal({
   const administering = intent === "administer";
   // An id the loaded list does not hold must never be shown as, or committed beside, another drug.
   const unlisted = orders.length > 0 && order === null;
+  const unavailable = order === null && (orderId === "" ? dropped : unlisted);
   const commitReady =
     orderId.length > 0 &&
     !unlisted &&
@@ -247,6 +261,8 @@ export function AdministerModal({
       return;
     }
     setBusy(true);
+    // The selected dose belongs to its own order: another drug must never be charted against it (#1453).
+    const doseId = orderId === initialOrderId ? scheduledDoseId : undefined;
     const iso = new Date(at).toISOString();
     if (!administering) {
       const { error: err } = await recordRefusal(client, {
@@ -254,7 +270,7 @@ export function AdministerModal({
         medicationOrderId: orderId,
         medClass,
         refusedAt: iso,
-        ...(scheduledDoseId ? { scheduledDoseId } : {}),
+        ...(doseId ? { scheduledDoseId: doseId } : {}),
         ...(notes.trim() ? { refusalReason: notes.trim() } : {}),
       });
       setBusy(false);
@@ -285,7 +301,7 @@ export function AdministerModal({
         ...(amount.trim() ? { administeredAmount: Number(amount) } : {}),
         ...(unit.trim() ? { administeredUnit: unit.trim() } : {}),
       },
-      ...(scheduledDoseId ? { scheduledDoseId } : {}),
+      ...(doseId ? { scheduledDoseId: doseId } : {}),
       ...(isPrn
         ? { prn: { triggeringPrnReason: prnReason.trim(), requestedByKind: prnRequestedBy } }
         : {}),
@@ -339,6 +355,12 @@ export function AdministerModal({
           <p style={meta}>
             Your account cannot read this patient's medication orders, so the drug list is
             unavailable. Enter the medication order id directly.
+          </p>
+        ) : null}
+
+        {unavailable ? (
+          <p role="alert" style={alert}>
+            The medication order you picked is no longer available. Pick the medication again.
           </p>
         ) : null}
 
