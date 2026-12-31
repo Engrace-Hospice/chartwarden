@@ -798,6 +798,13 @@ export interface PatientResidenceSpan {
   readonly effectiveTo: string | null;
 }
 
+/** PHI-minimal state jurisdiction coverage for an inclusive patient service period. */
+export interface PatientServiceJurisdictionSpan {
+  readonly jurisdiction: string;
+  readonly serviceFrom: string;
+  readonly serviceTo: string;
+}
+
 /**
  * The patient's CURRENT PRIMARY street address, for a consumer that must snapshot a delivery/service
  * address onto its own row (F-229 — M21 supply-request `deliveryAddress`). PHI: hold it in memory only;
@@ -858,6 +865,16 @@ export interface PatientAddressReader {
     from: string,
     to: string,
   ): Promise<readonly PatientResidenceSpan[]>;
+  /**
+   * The contiguous primary-address state coverage for a service period, clipped to the requested dates.
+   * Returns null for a gap, overlap, missing state, or non-US address. It exposes no street/city/postal data.
+   */
+  serviceJurisdictionsBetween?(
+    organizationId: string,
+    patientId: string,
+    from: string,
+    to: string,
+  ): Promise<readonly PatientServiceJurisdictionSpan[] | null>;
   /**
    * Same PHI-minimal interval projection on a caller-owned org transaction. The implementation must
    * assert the transaction's organization scope and must not open a second transaction. Optional during

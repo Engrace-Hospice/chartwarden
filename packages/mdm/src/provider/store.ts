@@ -22,6 +22,7 @@ import type {
   SearchSpec,
 } from "../interfaces/entity-provider";
 import type { MdmEntityKind } from "../interfaces/kinds";
+import type { PhysicianLicenseEvidence } from "../physician-license/evidence";
 import type { CanonicalRedirectRow } from "../resolve/follow-merge";
 
 /**
@@ -78,6 +79,13 @@ export interface MdmStore {
     serviceFrom: string,
     serviceTo: string,
   ): Promise<readonly MedicaidPayerProgramClassification[]>;
+
+  /** Tenant-scoped evidence history for one canonical physician and state. */
+  physicianLicenseEvidence(
+    orgId: string,
+    canonicalPhysicianId: string,
+    jurisdiction: string,
+  ): Promise<readonly PhysicianLicenseEvidence[]>;
 }
 
 // ── in-memory slice default ─────────────────────────────────────────────────────────────────
@@ -118,6 +126,7 @@ export interface InMemoryMdmSeed {
   readonly relationships?: readonly SeedRelationship[];
   readonly baas?: readonly SeedBaa[];
   readonly medicaidPayerProgramClassifications?: readonly MedicaidPayerProgramClassification[];
+  readonly physicianLicenseEvidence?: readonly PhysicianLicenseEvidence[];
 }
 
 /** Compound map key — space-joined; ids are uuids so no collision with the kind token. */
@@ -149,6 +158,8 @@ export function createInMemoryMdmStore(seed: InMemoryMdmSeed = {}): { store: Mdm
   for (const b of seed.baas ?? []) baas.set(key(b.orgId, b.kind, b.canonicalId), b.result);
 
   let provisionalSeq = 0;
+
+  const licenseEvidence = [...(seed.physicianLicenseEvidence ?? [])];
 
   const store: MdmStore = {
     async canonicalRedirect(kind, id) {
@@ -216,6 +227,15 @@ export function createInMemoryMdmStore(seed: InMemoryMdmSeed = {}): { store: Mdm
       // superseded row before the window lies outside it, and the consumer needs it to see the row is not current.
       return (seed.medicaidPayerProgramClassifications ?? []).filter(
         (r) => r.canonicalPayerId === canonicalPayerId && r.stateCode === stateCode,
+      );
+    },
+
+    async physicianLicenseEvidence(orgId, canonicalPhysicianId, jurisdiction) {
+      return licenseEvidence.filter(
+        (record) =>
+          record.organizationId === orgId &&
+          record.physicianId === canonicalPhysicianId &&
+          record.jurisdiction === jurisdiction,
       );
     },
   };

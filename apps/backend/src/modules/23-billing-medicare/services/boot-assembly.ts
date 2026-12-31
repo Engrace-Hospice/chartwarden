@@ -12,6 +12,7 @@ import { buildM23CapProjectionAdapter } from "./cap-projection-adapter";
 import { type ClaimAssemblyService, buildClaimAssemblyService } from "./claim-assembly";
 import {
   type M18ComplianceStatesReader,
+  type M23PhysicianLicenseJurisdictionReader,
   type M6ClaimRangeReader,
   type M7ClaimDiagnosesReader,
   type M8BillableEncountersReader,
@@ -163,6 +164,8 @@ export interface M23BootAssemblyPorts {
    *  (e.g. in a unit test that only exercises the earlier `patientPayer` gate), the five M6 seams stay
    *  the fail-closed `unbound()` deny-stubs below. */
   readonly m6ClaimRange?: M6ClaimRangeReader;
+  /** M5 state-only address spans; used only for RHC/CHC claims and otherwise fails closed. */
+  readonly physicianLicenseJurisdiction?: M23PhysicianLicenseJurisdictionReader;
   /** F-122 (#251) — M8's two new range-shaped seam functions, injected by the composition root. Absent,
    *  `billableEncounters`/`signedEncounters` stay their fail-closed `unbound()` deny-stubs below. */
   readonly m8BillableEncounters?: M8BillableEncountersReader;
@@ -255,8 +258,12 @@ export function buildM23BootAssemblySeams(
       // port (extended, no new port) + M40's registered `MdmEntityProvider`; `placeOfService` via the injected
       // F-213 ports (null when unresolvable — `place-of-service-resolver.ts`).
       resolveClinicalParticipants: ports.m6ClaimRange
-        ? buildM23ClinicalParticipantsAdapter(ports.m6ClaimRange, undefined, ports.placeOfService)
-            .resolveClinicalParticipants
+        ? buildM23ClinicalParticipantsAdapter(
+            ports.m6ClaimRange,
+            undefined,
+            ports.placeOfService,
+            ports.physicianLicenseJurisdiction,
+          ).resolveClinicalParticipants
         : () => unbound("MdmEntityProvider"),
     },
     // REAL (#251, F-124) — over the registered M38 `TerminologyProvider` seam's bulk `expand()`; needs no

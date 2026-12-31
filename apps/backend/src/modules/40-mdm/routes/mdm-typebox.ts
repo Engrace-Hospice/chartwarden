@@ -114,6 +114,24 @@ export const LicenseBodySchema = Type.Object({
   expiresOn: Type.String({ format: "date" }),
 });
 
+// Genuine, manually reviewed physician-license evidence. Synthetic fixture records have no API schema.
+export const PhysicianLicenseVerificationBodySchema = Type.Object({
+  canonicalPhysicianId: Type.String({ format: "uuid" }),
+  jurisdiction: Type.String({ pattern: "^[A-Za-z]{2}$" }),
+  licenseIdentifier: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+  validFrom: Type.String({ format: "date" }),
+  validThrough: Type.String({ format: "date" }),
+  evidenceSourceType: Type.Union([
+    Type.Literal("manual_state_board_review"),
+    Type.Literal("documented_license_copy"),
+  ]),
+  sourceReference: Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$" }),
+});
+
+export const PhysicianLicenseRevocationBodySchema = Type.Object({
+  sourceReference: Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$" }),
+});
+
 // --- POST /admin/mdm/merge-requests/:id/reject (§4.2) ------------------------------------------
 export const RejectBodySchema = Type.Object({
   reason: Type.String({ minLength: 1, maxLength: 500 }),
@@ -222,6 +240,11 @@ export const MdmBaaCreatedResponseSchema = Type.Object({ id: Type.String() });
 
 /** POST /mdm/license/manual — the manual-entry ack. */
 export const MdmLicenseRecordedResponseSchema = Type.Object({ recorded: Type.Literal(true) });
+
+/** Created verification/revocation evidence id; license identifiers are never returned. */
+export const MdmPhysicianLicenseEvidenceCreatedResponseSchema = Type.Object({
+  id: Type.String({ format: "uuid" }),
+});
 
 /** A merge-request row (§2.4.2) — the platform-ops surface. */
 const MergeRequestRowResponseSchema = Type.Object({

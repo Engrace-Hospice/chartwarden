@@ -440,6 +440,7 @@ export * from "./mdm/facilities";
 export * from "./mdm/mdm-baa-records";
 export * from "./mdm/mdm-baa-required";
 export * from "./mdm/mdm-license-records";
+export * from "./mdm/mdm-physician-license-evidence";
 export * from "./mdm/mdm-provisional";
 export * from "./mdm/medicaid-payer-classifications";
 export * from "./mdm/merge-requests";

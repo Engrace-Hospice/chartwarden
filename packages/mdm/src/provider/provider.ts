@@ -23,6 +23,10 @@ import type {
   SearchSpec,
 } from "../interfaces/entity-provider";
 import type { MdmEntityKind } from "../interfaces/kinds";
+import {
+  type PhysicianLicenseAssessmentContext,
+  assessPhysicianLicenseEvidence,
+} from "../physician-license/evidence";
 import { followMerge, joinOverlay } from "../resolve";
 import type { MdmStore } from "./store";
 
@@ -53,12 +57,29 @@ async function resolveOne<K extends MdmEntityKind>(
  * Build the real {@link MdmEntityProvider} over an injected {@link MdmStore}. The boot slice passes
  * the in-memory store; production passes the Drizzle/Valkey-backed store (T07).
  */
-export function createMdmEntityProvider(store: MdmStore): MdmEntityProvider {
+export interface MdmEntityProviderOptions {
+  /** Compile-time composition for a task-owned isolated test; production omits this and fails synthetic evidence closed. */
+  readonly physicianLicenseAssessmentContext?: PhysicianLicenseAssessmentContext;
+}
+
+export function createMdmEntityProvider(
+  store: MdmStore,
+  options: MdmEntityProviderOptions = {},
+): MdmEntityProvider {
+  const licenseAssessmentContext = options.physicianLicenseAssessmentContext ?? "production";
   const resolveKind = <K extends MdmEntityKind>(orgId: string, kind: K, id: string) =>
     resolveOne(store, orgId, kind, id);
 
   return {
     resolvePhysician: (orgId, id) => resolveKind(orgId, "physician", id),
+    async assessPhysicianLicense(request) {
+      const evidence = await store.physicianLicenseEvidence(
+        request.organizationId,
+        request.physicianId,
+        request.jurisdiction.trim().toUpperCase(),
+      );
+      return assessPhysicianLicenseEvidence(evidence, request, licenseAssessmentContext);
+    },
     resolveFacility: (orgId, id) => resolveKind(orgId, "facility", id),
     resolvePharmacy: (orgId, id) => resolveKind(orgId, "pharmacy", id),
     resolveReferralSource: (orgId, id) => resolveKind(orgId, "referral_source", id),

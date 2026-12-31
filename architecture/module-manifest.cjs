@@ -351,6 +351,7 @@ exports.MODULES = [
       "mdm_baa_record",
       "mdm_baa_required",
       "mdm_license_record",
+      "mdm_physician_license_evidence",
       "mdm_provisional",
       "merge_request",
       "nppes_sync_coordination",

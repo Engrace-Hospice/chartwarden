@@ -11,9 +11,69 @@
 // `is_primary` flag M5 maintains as at most one true row per patient.
 import { type DbClient, schema } from "@chartwarden/db";
 import { withOrgContext } from "@chartwarden/tenancy";
-import type { PatientAddressReader } from "@chartwarden/types";
+import type { PatientAddressReader, PatientServiceJurisdictionSpan } from "@chartwarden/types";
 import { and, asc, desc, eq, gte, isNull, lte, or } from "drizzle-orm";
 import { assertTxScopedToOrg } from "../../bootstrap/onboarding-credential-port";
+
+type ServiceJurisdictionAddress = {
+  readonly country: string;
+  readonly state: string | null;
+  readonly effectiveFrom: string;
+  readonly effectiveTo: string | null;
+};
+
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function nextIsoDate(value: string): string {
+  return new Date(new Date(`${value}T00:00:00.000Z`).getTime() + 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** Convert address history to state-only service-jurisdiction spans; gaps and overlaps deny the answer. */
+export function serviceJurisdictionSpansFromAddressHistory(
+  rows: readonly ServiceJurisdictionAddress[],
+  from: string,
+  to: string,
+): readonly PatientServiceJurisdictionSpan[] | null {
+  if (!isIsoDate(from) || !isIsoDate(to) || from > to) return null;
+  const sorted = [...rows].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  const spans: PatientServiceJurisdictionSpan[] = [];
+  let expected = from;
+  for (const row of sorted) {
+    if (
+      !isIsoDate(row.effectiveFrom) ||
+      (row.effectiveTo !== null && !isIsoDate(row.effectiveTo))
+    ) {
+      return null;
+    }
+    if (row.effectiveTo !== null && row.effectiveTo < row.effectiveFrom) return null;
+    const start = row.effectiveFrom < from ? from : row.effectiveFrom;
+    const end = row.effectiveTo === null || row.effectiveTo > to ? to : row.effectiveTo;
+    if (start > end || end < from || start > to) continue;
+    if (
+      start !== expected ||
+      row.country !== "US" ||
+      !row.state ||
+      !/^[A-Za-z]{2}$/.test(row.state)
+    ) {
+      return null;
+    }
+    const jurisdiction = row.state.toUpperCase();
+    const previous = spans.at(-1);
+    if (previous?.jurisdiction === jurisdiction) {
+      spans[spans.length - 1] = { ...previous, serviceTo: end };
+    } else {
+      spans.push({ jurisdiction, serviceFrom: start, serviceTo: end });
+    }
+    expected = nextIsoDate(end);
+  }
+  return expected > to && spans.length > 0 ? spans : null;
+}
 
 export function buildPatientAddressReader(db: DbClient): PatientAddressReader {
   const ADDRESS = schema.patientAddresses;
@@ -151,6 +211,30 @@ export function buildPatientAddressReader(db: DbClient): PatientAddressReader {
           effectiveTo: r.effectiveTo ?? null,
         }));
       });
+    },
+    async serviceJurisdictionsBetween(organizationId, patientId, from, to) {
+      if (!isIsoDate(from) || !isIsoDate(to) || from > to) return null;
+      const rows = await withOrgContext(db, { organizationId, userId: "system" }, (tx) =>
+        tx
+          .select({
+            country: ADDRESS.country,
+            state: ADDRESS.state,
+            effectiveFrom: ADDRESS.effectiveFrom,
+            effectiveTo: ADDRESS.effectiveTo,
+          })
+          .from(ADDRESS)
+          .where(
+            and(
+              eq(ADDRESS.organizationId, organizationId),
+              eq(ADDRESS.patientId, patientId),
+              eq(ADDRESS.isPrimary, true),
+              lte(ADDRESS.effectiveFrom, to),
+              or(isNull(ADDRESS.effectiveTo), gte(ADDRESS.effectiveTo, from)),
+            ),
+          )
+          .orderBy(asc(ADDRESS.effectiveFrom), asc(ADDRESS.createdAt)),
+      );
+      return serviceJurisdictionSpansFromAddressHistory(rows, from, to);
     },
     async residencesBetweenInTransaction(transaction, organizationId, patientId, from, to) {
       const tx = transaction as DbClient;

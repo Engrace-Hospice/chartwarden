@@ -76,6 +76,7 @@ const PERMISSION_SEED = [
     ],
   },
   { userId: "compliance_1", permissions: ["mdm.baa.read", "mdm.baa.manage"] },
+  { userId: "license_verifier_1", permissions: ["mdm.license.manage"] },
   {
     userId: "ops_1",
     permissions: ["mdm.merge.read", "mdm.merge.approve", "mdm.canonical.write"],
@@ -83,7 +84,11 @@ const PERMISSION_SEED = [
 ];
 
 function makeServer(
-  options: { syntheticBillingTestAccess?: () => Promise<boolean>; fixtureNpi?: string | null } = {},
+  options: {
+    syntheticBillingTestAccess?: () => Promise<boolean>;
+    fixtureNpi?: string | null;
+    stepUpFresh?: boolean;
+  } = {},
 ) {
   const { store, service } = createInMemoryMdmBackend({
     canonicals: [
@@ -117,7 +122,7 @@ function makeServer(
   for (const [name, predicate] of Object.entries(buildMdmAbacPredicates())) {
     registry.register(name, predicate);
   }
-  registry.register("step_up_recent", async () => false);
+  registry.register("step_up_recent", async () => options.stepUpFresh === true);
   registerMdmRoutes(app, {
     provider,
     service,
@@ -136,6 +141,11 @@ const INTAKE = {
 };
 const COMPLIANCE = {
   "x-test-user": "compliance_1",
+  "x-test-org": ORG,
+  "x-test-roles": "compliance",
+};
+const LICENSE_VERIFIER = {
+  "x-test-user": "license_verifier_1",
   "x-test-org": ORG,
   "x-test-roles": "compliance",
 };
@@ -402,6 +412,69 @@ describe("M40-T07 — MDM routes (§4.1–4.2, §4.4 gating)", () => {
     expect(list.json().entries).toHaveLength(1);
     expect(list.json().entries[0].baaStatus).toBe("executed");
     await app.close();
+  });
+
+  it("physician-license verification requires permission and fresh step-up and returns only the evidence id", async () => {
+    const deniedServer = makeServer();
+    const payload = {
+      canonicalPhysicianId: PHYS,
+      jurisdiction: "OR",
+      validFrom: "2025-01-01",
+      validThrough: "2027-12-31",
+      evidenceSourceType: "manual_state_board_review",
+      sourceReference: "opaque-evidence-reference-1",
+    };
+    const denied = await deniedServer.app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/license/verification",
+      headers: INTAKE,
+      payload,
+    });
+    expect(denied.statusCode).toBe(403);
+    const noStepUp = await deniedServer.app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/license/verification",
+      headers: LICENSE_VERIFIER,
+      payload,
+    });
+    expect(noStepUp.statusCode).toBe(403);
+    await deniedServer.app.close();
+
+    const authorizedServer = makeServer({ stepUpFresh: true });
+    const recordVerification = vi
+      .spyOn(authorizedServer.service, "recordPhysicianLicenseVerification")
+      .mockResolvedValue({ id: "evidence-test-id" });
+    const accepted = await authorizedServer.app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/license/verification",
+      headers: LICENSE_VERIFIER,
+      payload: { ...payload, jurisdiction: "or", licenseIdentifier: "OR-MD-TEST-1" },
+    });
+    expect(accepted.statusCode).toBe(201);
+    expect(accepted.json()).toEqual({ id: "evidence-test-id" });
+    expect(accepted.json()).not.toHaveProperty("licenseIdentifier");
+    expect(recordVerification).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({
+        canonicalPhysicianId: PHYS,
+        jurisdiction: "OR",
+        evidenceSourceType: "manual_state_board_review",
+      }),
+      "license_verifier_1",
+    );
+
+    const synthetic = await authorizedServer.app.inject({
+      method: "POST",
+      url: "/api/v1/mdm/license/verification",
+      headers: LICENSE_VERIFIER,
+      payload: {
+        ...payload,
+        evidenceSourceType: "synthetic_test_fixture",
+        sourceReference: "test-fixture-license-1",
+      },
+    });
+    expect(synthetic.statusCode).toBe(422);
+    await authorizedServer.app.close();
   });
 
   it("GAP-172: holding the admin keys is NOT enough without the platform_ops role", async () => {

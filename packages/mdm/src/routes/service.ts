@@ -17,6 +17,7 @@ import type {
   OverlayPhysicianFields,
 } from "../interfaces/entity-provider";
 import type { MdmEntityKind, MdmMergeStatus } from "../interfaces/kinds";
+import type { PhysicianLicenseEvidence } from "../physician-license/evidence";
 import type { MdmStore, SeedCanonical } from "../provider/store";
 import type { CanonicalRedirectRow } from "../resolve/follow-merge";
 
@@ -49,6 +50,47 @@ export interface NppesSyncRun {
   readonly outcome: "success" | "partial" | "failure";
 }
 
+/** Human-reviewed genuine evidence. Synthetic evidence has no public route-service input type. */
+export interface PhysicianLicenseVerificationInput {
+  readonly canonicalPhysicianId: string;
+  readonly jurisdiction: string;
+  readonly licenseIdentifier?: string;
+  readonly validFrom: string;
+  readonly validThrough: string;
+  readonly evidenceSourceType: "manual_state_board_review" | "documented_license_copy";
+  /** Opaque evidence-store or board-record reference; never a presigned URL or raw document. */
+  readonly sourceReference: string;
+}
+
+const SAFE_LICENSE_EVIDENCE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:-]{5,127}$/;
+
+function realIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function assertPhysicianLicenseVerificationInput(
+  input: PhysicianLicenseVerificationInput,
+  actorUserId: string,
+): string {
+  const jurisdiction = input.jurisdiction.trim().toUpperCase();
+  if (
+    !actorUserId ||
+    !input.canonicalPhysicianId ||
+    !/^[A-Z]{2}$/.test(jurisdiction) ||
+    !realIsoDate(input.validFrom) ||
+    !realIsoDate(input.validThrough) ||
+    input.validFrom > input.validThrough ||
+    !SAFE_LICENSE_EVIDENCE_REFERENCE.test(input.sourceReference) ||
+    (input.licenseIdentifier !== undefined &&
+      (input.licenseIdentifier.trim() === "" || input.licenseIdentifier.trim().length > 64))
+  ) {
+    throw new Error("physician license verification input is invalid");
+  }
+  return jurisdiction;
+}
+
 /** The write/admin surface the routes call (reads go through the `MdmEntityProvider` seam). */
 export interface MdmRouteService {
   /** Upsert this tenant's physician overlay for a canonical row (§4.1 PATCH overlay; Phase-1 kind). */
@@ -75,6 +117,21 @@ export interface MdmRouteService {
     input: { kind: MdmEntityKind; canonicalId: string; licenseState: string; expiresOn: string },
     actorUserId: string,
   ): Promise<{ recorded: true }>;
+
+  /** Record a manual M40 review as genuine evidence; the actor and verification time are server-bound. */
+  recordPhysicianLicenseVerification(
+    orgId: string,
+    input: PhysicianLicenseVerificationInput,
+    actorUserId: string,
+  ): Promise<{ id: string }>;
+
+  /** Append a revocation revision for the current genuine record. */
+  revokePhysicianLicenseEvidence(
+    orgId: string,
+    evidenceId: string,
+    sourceReference: string,
+    actorUserId: string,
+  ): Promise<{ id: string }>;
 
   /** Pending merges (§4.1 GET /admin/mdm/merge-requests; platform-ops). */
   listMergeRequests(): Promise<readonly MergeRequestRow[]>;
@@ -109,6 +166,7 @@ export interface InMemoryMdmBackendSeed {
   readonly provisionalCanonicalIds?: Readonly<Record<string, string>>; // provisionalId → canonical id on promote
   readonly nppesByNpi?: Readonly<Record<string, string>>; // npi → canonical id
   readonly syncLog?: readonly NppesSyncRun[];
+  readonly physicianLicenseEvidence?: readonly PhysicianLicenseEvidence[];
 }
 
 function key(...parts: string[]): string {
@@ -132,8 +190,10 @@ export function createInMemoryMdmBackend(seed: InMemoryMdmBackendSeed = {}): {
   for (const m of seed.mergeRequests ?? []) merges.set(m.id, m);
   const baa = new Map<string, BaaRegisterEntry[]>(); // orgId → entries
   const syncLog: NppesSyncRun[] = [...(seed.syncLog ?? [])];
+  const licenseEvidence: PhysicianLicenseEvidence[] = [...(seed.physicianLicenseEvidence ?? [])];
   let baaSeq = 0;
   let provisionalSeq = 0;
+  let licenseEvidenceSeq = 0;
 
   /** Replace a canonical's redirect projection in place (merge mutation). */
   function setRedirect(kind: MdmEntityKind, id: string, redirect: CanonicalRedirectRow): void {
@@ -151,6 +211,14 @@ export function createInMemoryMdmBackend(seed: InMemoryMdmBackendSeed = {}): {
     async medicaidPayerProgramClassifications() {
       // The route-service slice has no source-backed classification fixtures; absence must stay unresolved.
       return [];
+    },
+    async physicianLicenseEvidence(orgId, canonicalPhysicianId, jurisdiction) {
+      return licenseEvidence.filter(
+        (row) =>
+          row.organizationId === orgId &&
+          row.physicianId === canonicalPhysicianId &&
+          row.jurisdiction === jurisdiction,
+      );
     },
     async overlay<K extends MdmEntityKind>(kind: K, orgId: string, canonicalId: string) {
       if (kind !== "physician") return null;
@@ -224,6 +292,105 @@ export function createInMemoryMdmBackend(seed: InMemoryMdmBackendSeed = {}): {
 
     async recordLicense() {
       return { recorded: true };
+    },
+
+    async recordPhysicianLicenseVerification(orgId, input, actorUserId) {
+      const jurisdiction = assertPhysicianLicenseVerificationInput(input, actorUserId);
+      const physician = canonicals.get(key("physician", input.canonicalPhysicianId));
+      if (physician?.redirect.status !== "active" || physician.redirect.mergedIntoId !== null) {
+        throw new Error("canonical physician not found");
+      }
+      const current = licenseEvidence.filter(
+        (row) =>
+          row.organizationId === orgId &&
+          row.physicianId === input.canonicalPhysicianId &&
+          row.jurisdiction === jurisdiction &&
+          row.verificationStatus !== "superseded",
+      );
+      if (current.length > 1) throw new Error("physician license evidence chain is ambiguous");
+      const previous = current[0];
+      if (previous?.provenance === "synthetic_test") {
+        throw new Error("synthetic evidence cannot be promoted to genuine verification");
+      }
+      const now = new Date().toISOString();
+      if (previous) {
+        const index = licenseEvidence.indexOf(previous);
+        licenseEvidence[index] = {
+          ...previous,
+          verificationStatus: "superseded",
+          supersededAt: now,
+          supersededBy: actorUserId,
+        };
+      }
+      // biome-ignore lint/suspicious/noAssignInExpressions: in-memory sequence generates deterministic fixture IDs.
+      const id = `license_evidence_${(licenseEvidenceSeq += 1)}`;
+      licenseEvidence.push({
+        id,
+        organizationId: orgId,
+        physicianId: input.canonicalPhysicianId,
+        jurisdiction,
+        licenseIdentifier: input.licenseIdentifier?.trim() ?? null,
+        validFrom: input.validFrom,
+        validThrough: input.validThrough,
+        verificationStatus: "verified",
+        evidenceSourceType: input.evidenceSourceType,
+        sourceReference: input.sourceReference,
+        verifiedAt: now,
+        verifiedBy: actorUserId,
+        provenance: "genuine",
+        supersedesEvidenceId: previous?.id ?? null,
+        supersededAt: null,
+        supersededBy: null,
+        revokedAt: null,
+        revokedBy: null,
+        recordedAt: now,
+        recordedBy: actorUserId,
+      });
+      return { id };
+    },
+
+    async revokePhysicianLicenseEvidence(orgId, evidenceId, sourceReference, actorUserId) {
+      if (!actorUserId || !SAFE_LICENSE_EVIDENCE_REFERENCE.test(sourceReference)) {
+        throw new Error("physician license revocation evidence is invalid");
+      }
+      const previous = licenseEvidence.find(
+        (row) =>
+          row.id === evidenceId &&
+          row.organizationId === orgId &&
+          row.verificationStatus === "verified" &&
+          row.provenance === "genuine",
+      );
+      if (!previous) {
+        throw new Error("current genuine physician license evidence not found");
+      }
+      const now = new Date().toISOString();
+      const index = licenseEvidence.indexOf(previous);
+      licenseEvidence[index] = {
+        ...previous,
+        verificationStatus: "superseded",
+        supersededAt: now,
+        supersededBy: actorUserId,
+      };
+      // biome-ignore lint/suspicious/noAssignInExpressions: in-memory sequence generates deterministic fixture IDs.
+      const id = `license_evidence_${(licenseEvidenceSeq += 1)}`;
+      licenseEvidence.push({
+        ...previous,
+        id,
+        licenseIdentifier: null,
+        verificationStatus: "revoked",
+        evidenceSourceType: "manual_state_board_review",
+        sourceReference,
+        verifiedAt: null,
+        verifiedBy: null,
+        supersedesEvidenceId: previous.id,
+        supersededAt: null,
+        supersededBy: null,
+        recordedAt: now,
+        recordedBy: actorUserId,
+        revokedAt: now,
+        revokedBy: actorUserId,
+      });
+      return { id };
     },
 
     async listMergeRequests() {
