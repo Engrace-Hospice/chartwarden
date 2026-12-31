@@ -191,7 +191,7 @@ describe("createScheduleProbe", () => {
     createScheduleProbe({
       connection: {},
       makeQueue: (name) => ({
-        getRepeatableJobs: async () => {
+        getJobSchedulers: async () => {
           if (fail) throw new Error("valkey down");
           return (present[name] ?? []).map((pattern) => ({ pattern }));
         },
@@ -233,7 +233,7 @@ describe("createScheduleProbe", () => {
           const q = { closed: false, disconnected: false };
           made.push(q);
           return {
-            getRepeatableJobs: () => new Promise<never>(() => undefined), // never settles
+            getJobSchedulers: () => new Promise<never>(() => undefined), // never settles
             getWorkers: () => new Promise<never>(() => undefined),
             close: async () => {
               q.closed = true;
@@ -278,7 +278,7 @@ describe("createScheduleProbe", () => {
             const id = next++;
             live.add(id);
             return {
-              getRepeatableJobs: () => new Promise<never>(() => undefined),
+              getJobSchedulers: () => new Promise<never>(() => undefined),
               getWorkers: () => new Promise<never>(() => undefined),
               close: () => new Promise<void>(() => undefined), // hangs forever, as BullMQ's does against a dead store
               disconnect: async () => {
@@ -310,7 +310,7 @@ describe("createScheduleProbe", () => {
           makeQueue: (name) => {
             made.push(name);
             return {
-              getRepeatableJobs: () =>
+              getJobSchedulers: () =>
                 new Promise((resolve) => {
                   release = () => resolve([{ pattern: M41_JOB_SCHEDULES.submissionDrain }]);
                 }),

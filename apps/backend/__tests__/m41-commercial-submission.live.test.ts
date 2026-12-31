@@ -2956,8 +2956,9 @@ describe.skipIf(!DB_URL)("M41 commercial submission - LIVE Postgres", () => {
       const c2 = await readyClaim();
       const ackQueue = ackQueues[0];
       if (!ackQueue) throw new Error("no ack queue");
-      for (const job of await ackQueue.getRepeatableJobs())
-        await ackQueue.removeRepeatableByKey(job.key);
+      for (const scheduler of await ackQueue.getJobSchedulers()) {
+        await ackQueue.removeJobScheduler(scheduler.key);
+      }
       const after = await failure(api.submit(actor, c2.claimId, `key-${randomUUID()}`));
       expect(after?.code).toBe("COMMERCIAL_DRAIN_NOT_SCHEDULED");
       expect(await submissionCount(c2.claimId)).toBe(0);

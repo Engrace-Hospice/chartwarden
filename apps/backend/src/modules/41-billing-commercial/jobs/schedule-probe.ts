@@ -1,4 +1,4 @@
-// apps/backend/src/modules/41-billing-commercial/jobs/schedule-probe.ts - ask the shared queue store whether the M41 repeatable schedules
+// apps/backend/src/modules/41-billing-commercial/jobs/schedule-probe.ts - ask the shared queue store whether the M41 Job Schedulers
 // exist. The API process of a split deployment (PROCESS_ROLE=api) never registers them (TASK-040A: an API replica must not re-register
 // crons or compete for jobs; the worker process does), so it READS them instead. Read-only: nothing is created, nothing is removed.
 import { type ConnectionOptions, Queue } from "bullmq";
@@ -17,8 +17,8 @@ export const M41_EXPECTED_SCHEDULES: readonly ExpectedSchedule[] = [
 ];
 
 /** The slice of a BullMQ queue the probe uses (injectable for tests). */
-export interface RepeatableLister {
-  getRepeatableJobs(): Promise<readonly { readonly pattern?: string | null }[]>;
+export interface JobSchedulerLister {
+  getJobSchedulers(): Promise<readonly { readonly pattern?: string | null }[]>;
   /** The consumers currently connected to this queue (BullMQ `Queue.getWorkers`, a CLIENT LIST by queue name; no job data, no PHI). */
   getWorkers(): Promise<readonly unknown[]>;
   close(): Promise<void>;
@@ -45,7 +45,7 @@ export const SCHEDULE_PROBE_TIMEOUT_MS = 2_000;
 export function createScheduleProbe(options: {
   readonly connection: ConnectionOptions;
   readonly expected?: readonly ExpectedSchedule[];
-  readonly makeQueue?: (name: string, connection: ConnectionOptions) => RepeatableLister;
+  readonly makeQueue?: (name: string, connection: ConnectionOptions) => JobSchedulerLister;
   readonly timeoutMs?: number;
 }): ScheduleProbe {
   const timeoutMs = options.timeoutMs ?? SCHEDULE_PROBE_TIMEOUT_MS;
@@ -56,9 +56,9 @@ export function createScheduleProbe(options: {
    * frees both against a dead store; ending the one client we own frees everything, at once, in every state.
    */
   let owned: IORedis | undefined;
-  const make =
+  const make: (name: string, connection: ConnectionOptions) => JobSchedulerLister =
     options.makeQueue ??
-    ((name: string, connection: ConnectionOptions): RepeatableLister => {
+    ((name: string, connection: ConnectionOptions): JobSchedulerLister => {
       if (!owned) {
         owned = new IORedis({ ...(connection as RedisOptions), maxRetriesPerRequest: null });
         owned.on("error", () => undefined); // a down store is reported through the probe's rejection, not an unhandled 'error'
@@ -67,14 +67,13 @@ export function createScheduleProbe(options: {
       queue.on("error", () => undefined);
       return queue;
     });
-  const queues = new Map<string, RepeatableLister>();
-  const queueFor = (name: string): RepeatableLister => {
-    let q = queues.get(name);
-    if (!q) {
-      q = make(name, options.connection);
-      queues.set(name, q);
-    }
-    return q;
+  const queues = new Map<string, JobSchedulerLister>();
+  const queueFor = (name: string): JobSchedulerLister => {
+    const cached = queues.get(name);
+    if (cached) return cached;
+    const created = make(name, options.connection);
+    queues.set(name, created);
+    return created;
   };
   /**
    * Drop every cached queue so the next probe builds a fresh one (a queue whose connection failed is never reused) and TEAR IT DOWN.
@@ -82,7 +81,7 @@ export function createScheduleProbe(options: {
    * while the client retries forever. `disconnect()` ends the client at once, but waits on a connection that never became ready, where
    * `close()` is the call that disconnects. Both are started (allSettled, and a probe's own reset never waits for it), so every state is covered.
    */
-  const teardown = (q: RepeatableLister): Promise<unknown> =>
+  const teardown = (q: JobSchedulerLister): Promise<unknown> =>
     Promise.allSettled([q.disconnect(), q.close()]);
   const reset = (): Promise<unknown> => {
     const open = [...queues.values()];
@@ -96,8 +95,8 @@ export function createScheduleProbe(options: {
       // a probe that already timed out must not build a new queue behind the reset (it would be cached and never torn down)
       if (abandoned()) throw new Error("schedule probe abandoned");
       const q = queueFor(queue); // held: after a reset, queueFor would build (and cache) a fresh queue behind the teardown
-      const jobs = await q.getRepeatableJobs();
-      if (!jobs.some((j) => j.pattern === pattern)) return false;
+      const schedulers = await q.getJobSchedulers();
+      if (!schedulers.some((scheduler) => scheduler.pattern === pattern)) return false;
       if (abandoned()) throw new Error("schedule probe abandoned");
       if ((await q.getWorkers()).length === 0) return false;
     }

@@ -16,6 +16,7 @@ import { pageQuery } from "@chartwarden/shared/route-kit";
 // VALIDATION_FAILED envelope). Org/actor/owner binding is ALWAYS server-side (request.context) — the
 // body never carries an organization_id or an owner membership id.
 import { type Static, type TSchema, Type } from "@sinclair/typebox";
+import { M33_MAX_CRON_EXPRESSION_LENGTH } from "./cron-constraints";
 
 // Defence-in-depth format registration (idempotent) — `./reporting-typebox` registers these on load
 // too, but a route file may import this module first.
@@ -102,7 +103,9 @@ export const ViewListQuery = Type.Object({
 
 /** #25 PATCH /schedules/:id — edit a schedule's cron/timezone/format/recipients. */
 export const UpdateScheduleRequest = Type.Object({
-  cronExpression: Type.Optional(Type.String({ pattern: "^[0-9*/,\\- ]+$" })),
+  cronExpression: Type.Optional(
+    Type.String({ maxLength: M33_MAX_CRON_EXPRESSION_LENGTH, pattern: "^[0-9*/,\\- ]+$" }),
+  ),
   tenantTimezone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
   format: Type.Optional(lit(["pdf", "xlsx", "csv"] as const)),
   recipientMembershipIds: Type.Optional(

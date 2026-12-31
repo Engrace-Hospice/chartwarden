@@ -1233,15 +1233,15 @@ describe.skipIf(!DB_URL)("WP 2.6 - scheduled send - LIVE Postgres", () => {
       beforeAll(wipeQueue);
       afterAll(wipeQueue);
 
-      it("registers one per-minute repeatable and the worker sends a due message when a tick runs", async () => {
+      it("registers one per-minute scheduler and the worker sends a due message when a tick runs", async () => {
         await wipe();
         const created = await schedule(alice);
         await makeDue(created.id);
         const before = (await messagesIn(dm)).length;
         const queues = await scheduleM36ScheduledSendJobs(connection);
-        const repeatables = await queues[0]!.getRepeatableJobs();
-        expect(repeatables).toHaveLength(1);
-        expect(repeatables[0]?.pattern).toBe(MESSAGING_JOB_SCHEDULES.scheduledSend);
+        const schedulers = await queues[0]!.getJobSchedulers();
+        expect(schedulers).toHaveLength(1);
+        expect(schedulers[0]?.pattern).toBe(MESSAGING_JOB_SCHEDULES.scheduledSend);
         const workers = registerM36ScheduledSendWorker({
           connection,
           dispatcher,

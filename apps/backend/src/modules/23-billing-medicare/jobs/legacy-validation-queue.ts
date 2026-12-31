@@ -11,9 +11,11 @@
 //   - Only jobs whose id starts `m23:` move (M27's job ids never do), so M27's own work is untouched.
 //   - The job id is preserved (`m23JobId` is queue-rename-stable), so BullMQ's jobId dedupe makes a repeat add a no-op:
 //     add-then-remove means a crash between the two steps re-runs harmlessly, and a restart sweeps again for free.
-//   - Waiting, delayed, prioritized, paused and FAILED jobs move; a failed M23 job there failed only because the wrong
-//     module's worker ran it (it was never executed by M23), and the validation-run executor settles a stale or repeated
-//     run quietly (GAP-070), so re-running is the correct recovery. Fresh attempts/backoff come from the M23 catalog.
+//   - Waiting (including jobs in a paused queue), delayed, prioritized and FAILED jobs move. BullMQ 6 removed `paused`
+//     as a separate public JobType; its waiting getter reads the held jobs in either queue state. A failed M23 job there
+//     failed only because the wrong module's worker ran it (it was never executed by M23), and the validation-run executor
+//     settles a stale or repeated run quietly (GAP-070), so re-running is the correct recovery. Fresh attempts/backoff
+//     come from the M23 catalog.
 //   - An ACTIVE job is locked by a live worker and cannot be removed; it is skipped and reported, and the next boot's
 //     sweep (or its own failure landing in `failed`) picks it up.
 import { type ConnectionOptions, type Job, type JobType, Queue } from "bullmq";
@@ -48,7 +50,7 @@ export interface LegacyValidationMigrationResult {
   readonly leftForOtherModules: number;
 }
 
-const MOVABLE_STATES: JobType[] = ["waiting", "delayed", "prioritized", "paused", "failed"];
+const MOVABLE_STATES: JobType[] = ["waiting", "delayed", "prioritized", "failed"];
 const PAGE = 200;
 const M23_JOB_ID_PREFIX = "m23:";
 

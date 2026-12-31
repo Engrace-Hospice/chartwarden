@@ -17,23 +17,11 @@ interface UpsertCall {
   };
 }
 const upserts: UpsertCall[] = [];
-const removed: Array<{ queue: string; key: string }> = [];
 const closed: string[] = [];
 const failure = { upsert: false };
 vi.mock("bullmq", () => ({
   Queue: class {
     constructor(public readonly name: string) {}
-    async getRepeatableJobs() {
-      return [
-        { key: "legacy-hash-key", name: "scheduled", pattern: "0 4 * * *" },
-        { key: `${this.name}.schedule`, name: "scheduled", pattern: "x" },
-        { key: "someone-elses", name: "other", pattern: "x" },
-      ];
-    }
-    async removeRepeatableByKey(key: string) {
-      removed.push({ queue: this.name, key });
-      return true;
-    }
     async close() {
       closed.push(this.name);
     }
@@ -78,18 +66,19 @@ describe("M36 integrity job scheduling (audit F8)", () => {
     expect(byQueue.get(MESSAGING_QUEUES.hashVerify)?.attempts).toBe(1);
   });
 
-  it("removes a legacy repeatable (any key but its own scheduler id) before upserting, so only one schedule remains", async () => {
+  it("upserts stable scheduler ids on repeat registration", async () => {
     upserts.length = 0;
-    removed.length = 0;
     await scheduleM36IntegrityJobs({});
-    expect(removed).toEqual([
-      { queue: MESSAGING_QUEUES.hashVerify, key: "legacy-hash-key" },
-      { queue: MESSAGING_QUEUES.retentionScan, key: "legacy-hash-key" },
+    await scheduleM36IntegrityJobs({});
+    expect(upserts.map((u) => [u.queue, u.schedulerId])).toEqual([
+      [MESSAGING_QUEUES.hashVerify, `${MESSAGING_QUEUES.hashVerify}.schedule`],
+      [MESSAGING_QUEUES.retentionScan, `${MESSAGING_QUEUES.retentionScan}.schedule`],
+      [MESSAGING_QUEUES.hashVerify, `${MESSAGING_QUEUES.hashVerify}.schedule`],
+      [MESSAGING_QUEUES.retentionScan, `${MESSAGING_QUEUES.retentionScan}.schedule`],
     ]);
   });
 
-  it("keeps the legacy trigger when the upsert fails (never zero schedules) and closes the queues it opened", async () => {
-    removed.length = 0;
+  it("closes the queues it opened when a scheduler upsert fails", async () => {
     closed.length = 0;
     failure.upsert = true;
     try {
@@ -97,7 +86,6 @@ describe("M36 integrity job scheduling (audit F8)", () => {
     } finally {
       failure.upsert = false;
     }
-    expect(removed).toEqual([]);
     expect(closed).toEqual([MESSAGING_QUEUES.hashVerify]);
   });
 

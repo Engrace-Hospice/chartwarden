@@ -1,8 +1,5 @@
-// M10 §4.8 cron registration: the repeatables are registered with `upsertJobScheduler` under ONE scheduler id per queue,
-// so a change of attempts / backoff / cron takes effect on an environment that already has the repeatable stored, and a
-// repeatable an earlier deploy registered with `queue.add({ repeat })` is removed. (The real-BullMQ behaviour this relies
-// on, a legacy repeatable keeping its stored options for ever, is the one `m36-integrity-jobs.live.test.ts` observed
-// against BullMQ 5.81; this test pins what M10 asks of the Queue.)
+// M10 §4.8 cron registration uses BullMQ Job Schedulers, under one stable id per queue. The BullMQ 5 bridge release
+// removes legacy repeat metadata before the v6 runtime is introduced.
 import { describe, expect, it, vi } from "vitest";
 
 interface UpsertCall {
@@ -20,28 +17,12 @@ interface UpsertCall {
     };
   };
 }
-const calls: string[] = [];
 const upserts: UpsertCall[] = [];
-const removed: Array<{ queue: string; key: string }> = [];
 const closed: string[] = [];
 const failure = { upsertOn: null as string | null };
 vi.mock("bullmq", () => ({
   Queue: class {
     constructor(public readonly name: string) {}
-    async getRepeatableJobs() {
-      return [
-        // What an earlier deploy left in Redis: a `queue.add({ repeat })` trigger carrying its old attempts.
-        { key: "legacy-repeat-key", name: "scheduled", pattern: "*/15 * * * *" },
-        // The scheduler this registration upserts (BullMQ lists schedulers beside legacy repeatables).
-        { key: `${this.name}.schedule`, name: "scheduled", pattern: "x" },
-        { key: "someone-elses", name: "other", pattern: "x" },
-      ];
-    }
-    async removeRepeatableByKey(key: string) {
-      calls.push(`remove:${this.name}:${key}`);
-      removed.push({ queue: this.name, key });
-      return true;
-    }
     async close() {
       closed.push(this.name);
     }
@@ -51,7 +32,6 @@ vi.mock("bullmq", () => ({
       template: UpsertCall["template"],
     ) {
       if (failure.upsertOn === this.name) throw new Error("redis blip");
-      calls.push(`upsert:${this.name}`);
       upserts.push({ queue: this.name, schedulerId, repeat, template });
     }
   },
@@ -62,9 +42,7 @@ import { m10SchedulerId, scheduleM10Jobs } from "../src/modules/10-hope/jobs/cro
 import { M10_JOB_PARAMS, M10_JOB_SCHEDULES, M10_QUEUES } from "../src/modules/10-hope/jobs/index";
 
 const reset = () => {
-  calls.length = 0;
   upserts.length = 0;
-  removed.length = 0;
   closed.length = 0;
   failure.upsertOn = null;
 };
@@ -112,31 +90,22 @@ describe("scheduleM10Jobs", () => {
     expect(upserts.map((u) => u.template.name)).toEqual(["scheduled", "scheduled", "scheduled"]);
   });
 
-  it("removes a repeatable an earlier deploy registered (any 'scheduled' key but its own scheduler id), and nothing else, AFTER the upsert", async () => {
+  it("uses the same scheduler ids across repeated registration", async () => {
     reset();
 
     await scheduleM10Jobs({});
-
-    expect(removed).toEqual([
-      { queue: M10_QUEUES.windows, key: "legacy-repeat-key" },
-      { queue: M10_QUEUES.sfv, key: "legacy-repeat-key" },
-      { queue: M10_QUEUES.retention, key: "legacy-repeat-key" },
-    ]);
-    for (const queue of [M10_QUEUES.windows, M10_QUEUES.sfv, M10_QUEUES.retention]) {
-      expect(calls.indexOf(`upsert:${queue}`)).toBeLessThan(
-        calls.indexOf(`remove:${queue}:legacy-repeat-key`),
-      );
-    }
+    const firstIds = upserts.map((u) => [u.queue, u.schedulerId]);
+    upserts.length = 0;
+    await scheduleM10Jobs({});
+    expect(upserts.map((u) => [u.queue, u.schedulerId])).toEqual(firstIds);
   });
 
-  it("keeps the legacy repeatable when an upsert fails (never zero schedules) and closes the queues it opened", async () => {
+  it("closes the queues it opened when an upsert fails", async () => {
     reset();
     failure.upsertOn = M10_QUEUES.sfv;
 
     await expect(scheduleM10Jobs({})).rejects.toThrow("redis blip");
 
-    // The windows queue was upserted and its legacy trigger removed; the sfv queue failed BEFORE any removal.
-    expect(removed).toEqual([{ queue: M10_QUEUES.windows, key: "legacy-repeat-key" }]);
     expect(closed).toEqual([M10_QUEUES.windows, M10_QUEUES.sfv]);
   });
 });
