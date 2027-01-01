@@ -32,6 +32,7 @@
 import { resolveTemplate } from "@chartwarden/hearthnote";
 import { VOCABULARY } from "@chartwarden/narrative-vocab";
 import { Client } from "pg";
+import { addDays } from "./cop27/dates";
 import { ScenarioLog, type WxSession, findPatientIdByLastName, signIn } from "./lib/api-session";
 import { stepUpSession } from "./lib/step-up";
 
@@ -1060,7 +1061,7 @@ async function main(): Promise<void> {
           scaleType,
           vendor: "Demo Vendor",
           effectiveDate: "2024-01-01",
-          expiresAt: "2027-01-01",
+          expiresAt: addDays(today(), 365),
         } as never,
       });
     }
