@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
  * Run:     bun run db:seed:scenario-field-ops
  */
 import { Client } from "pg";
+import { addDays } from "./cop27/dates";
 import { ScenarioLog, type WxSession, findPatientIdByLastName, signIn } from "./lib/api-session";
 import { firstRow } from "./lib/query-rows";
 
@@ -376,7 +377,7 @@ async function main(): Promise<void> {
           validFrom: "2024-01-01",
           // `validUntil` is a REQUIRED, nullable field (`InstantN`) — omitting it 422s; `null` is the
           // one-time-credential value.
-          validUntil: gateKind === "initial_training" ? null : "2027-01-01",
+          validUntil: gateKind === "initial_training" ? null : addDays(nowIso().slice(0, 10), 365),
         },
       });
       if (gate.error)

@@ -35,6 +35,7 @@
  */
 import { resolveTemplate } from "@chartwarden/hearthnote";
 import { Client } from "pg";
+import { addDays } from "./cop27/dates";
 import type { WxSession } from "./lib/api-session";
 import { ScenarioLog, findPatientIdByLastName, signIn } from "./lib/api-session";
 import { stepUpSession } from "./lib/step-up";
@@ -452,7 +453,7 @@ async function main(): Promise<void> {
         scaleType: "pps",
         vendor: "Demo Vendor",
         effectiveDate: "2024-01-01",
-        expiresAt: "2027-01-01",
+        expiresAt: addDays(today(), 365),
       },
     });
     await admin.client.POST("/api/v1/admin/scales/licenses", {
@@ -460,7 +461,7 @@ async function main(): Promise<void> {
         scaleType: "fast",
         vendor: "Demo Vendor",
         effectiveDate: "2024-01-01",
-        expiresAt: "2027-01-01",
+        expiresAt: addDays(today(), 365),
       },
     });
 

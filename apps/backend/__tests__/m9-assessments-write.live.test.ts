@@ -42,6 +42,8 @@ const USER2 = "33333333-3333-3333-3333-333333333334";
 const PATIENT = "44444444-4444-4444-4444-444444444444";
 const ADMISSION = "55555555-5555-5555-5555-555555555555";
 const CAPTURED_AT = "2026-01-20T12:00:00.000Z";
+/** A year ahead of the run date, so the granted licence is still current whenever the suite runs. */
+const LICENSE_EXPIRES = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
 /** A PAINAD payload scoring 5/10 (each of the five items 0..2). */
 const PAINAD = {
   breathing: 1,
@@ -276,7 +278,7 @@ describe.skipIf(!DB_URL)("M9 assessment write pipeline — LIVE Postgres (M9L)",
       scaleType: "pps" as never,
       vendor: "PPS Vendor",
       effectiveDate: "2026-01-01",
-      expiresAt: "2027-01-01",
+      expiresAt: LICENSE_EXPIRES,
     });
     const v = await svc.recordAssessment(
       ORG_A,
@@ -542,7 +544,7 @@ describe.skipIf(!DB_URL)("M9 assessment write pipeline — LIVE Postgres (M9L)",
       scaleType: "braden" as never,
       vendor: "Braden Vendor",
       effectiveDate: "2026-01-01",
-      expiresAt: "2027-01-01",
+      expiresAt: LICENSE_EXPIRES,
     };
     await svc.createLicense(ORG_A, license);
 
